@@ -3712,6 +3712,7 @@ enum class CityRivalInteraction { None, Feeding, VenomFeedingPlayer };
 struct CityPadInput {
     std::array<float,2> movement{}, look{};
     WORD held = 0, pressed = 0;
+    bool confirm_pressed = false;
     unsigned triggers_pressed = 0;
     bool climb = false, traversal = false, grapple = false;
 };
@@ -3719,6 +3720,7 @@ struct CityPadInput {
 struct CityGamepad {
     std::optional<DWORD> slot;
     std::optional<WORD> buttons;
+    bool confirm_held = false;
     unsigned triggers = 0;
     ULONGLONG next_search = 0;
     const openusm::world::input::Bindings* layout = nullptr;  // N22: which button does what; none, the default
@@ -3767,6 +3769,11 @@ struct CityGamepad {
             return layout->pad_button(static_cast<in::Action>(&info-in::actions().data())) == std::uint16_t{0x1A};
         });
         input.grapple = spare && (state.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER);
+        // Dialogs use physical A even if Jump is rebound. Keep sampling the
+        // gameplay layout too, so accepting cannot queue a jump or an attack.
+        const bool confirm = (state.wButtons & XINPUT_GAMEPAD_A) != 0;
+        input.confirm_pressed = buttons.has_value() && confirm && !confirm_held;
+        confirm_held = confirm;
         if (layout) state = arranged(state);
         input.movement = stick(state.sThumbLX,state.sThumbLY);
         input.look = stick(state.sThumbRX,state.sThumbRY);
@@ -8396,7 +8403,8 @@ void draw_dialog_box(HudCanvas& canvas, const HudTutorial& tutorial, float secon
             log.texts_found += std::any_of(panel.texts.begin(),panel.texts.end(),[&](const auto& t) { return t.name == name; });
         ++log.count;
     }
-    const std::string confirm = yes_no ? std::string{} : (links[2].empty() ? tutorial.confirm : links[2])+(canvas.sink ? "  [Enter]" : " - ENTER");
+    const std::string confirm = yes_no ? std::string{} : (links[2].empty() ? tutorial.confirm : links[2])+
+        (canvas.sink ? "  [Enter / A]" : " - ENTER / A");
     if (canvas.sink) {
         canvas.sink->dialog(title,body,yes_no ? links[0] : confirm,
                             yes_no ? std::string_view(links[1]) : std::string_view{},left_selected || !yes_no,
@@ -29309,6 +29317,30 @@ struct App {
             update_city();
         }
         if (g_logged_hints.empty() || (city->igc || mission_movie || mission_screen_covered())) fail("Father's Pride did not reach the fight");
+        // Use the interactive modal path in the hidden Original menu test.
+        // A second box must wait for a new press, not the first box's hold.
+        {
+            auto& dialog = script_state()->dialog;
+            auto saved_dialog = std::move(dialog);
+            tips_test = true;
+            const auto ask = [&] { dialog = ViewerMissionState::Dialog{"TUTORIAL","Press A",false,0,{}}; };
+            ask();
+            XINPUT_GAMEPAD pad{};
+            update_city(&pad);
+            pad.wButtons = XINPUT_GAMEPAD_A;
+            update_city(&pad);
+            if (!dialog || !dialog->answer || city->jump_pressed) fail("A did not confirm the tutorial cleanly");
+            ask();
+            update_city(&pad);
+            if (!dialog || dialog->answer || city->jump_pressed) fail("Held A skipped the next tutorial");
+            pad.wButtons = 0;
+            update_city(&pad);
+            SendMessageW(window,WM_KEYDOWN,VK_RETURN,0);
+            if (!dialog || !dialog->answer) fail("Enter did not confirm the tutorial");
+            dialog = std::move(saved_dialog);
+            tips_test = false;
+            std::puts("TUTORIAL_CONFIRM pad_a=1 enter=1 held_ignored=1 jump=0");
+        }
         frame(L"opening-skipped");
         front_pause();
         if (frontend->page != FrontPage::Pause) fail("Gameplay did not open the menu");
@@ -37098,14 +37130,14 @@ struct App {
             (city->campaign || city->vitals_hud);
     }
     bool modal_pause = false, medal_enter = false, death_enter = false;
-    bool campaign_key(WPARAM key, bool from_pad = false) {
+    bool campaign_key(WPARAM key) {
         if (!city) return false;
         // hero_death's dialog: Enter / A answers with the selected link, N / B
         // with the second. Outside the dialog the sequence keeps the keys (it
         // cannot be skipped).
         if (city->death && (key == VK_RETURN || key == 'N' || key == VK_LEFT || key == VK_RIGHT)) {
             if (city->death->single_button() && explicit_accept()) {
-                if (!from_pad && key == VK_RETURN && accept_box()) {
+                if (key == VK_RETURN && accept_box()) {
                     city->death->answer(true);
                     death_enter = true;
                 }
@@ -37121,7 +37153,7 @@ struct App {
             (key == VK_RETURN || key == 'N' || key == VK_LEFT || key == VK_RIGHT)) {
             auto& dialog = *script->dialog;
             if (!dialog.yes_no && explicit_accept()) {
-                if (!from_pad && key == VK_RETURN && accept_box()) {
+                if (key == VK_RETURN && accept_box()) {
                     dialog.answer = dialog_link_key(key,false);
                     hud_state.reset();
                     audio.play("ALIASED_SOUND_FE_MM_ACCEPT",1,0,1,AudioLayer::Interface);
@@ -43647,12 +43679,15 @@ struct App {
             walk.camera.mouse_x = walk.camera.mouse_y = 0;
             walk.jump_pressed = walk.grab_pressed = walk.zip_pressed = walk.zip_down = false;
             walk.attack_pressed = CityAttack::None;
+            CityPadInput pad;
             if (test_pad) {
                 walk.gamepad.layout = nullptr;
-                static_cast<void>(walk.gamepad.sample(*test_pad));
+                pad = walk.gamepad.sample(*test_pad);
             } else if (GetForegroundWindow()==window) {
-                static_cast<void>(walk.gamepad.poll(GetTickCount64()));
+                walk.gamepad.layout = &bindings;
+                pad = walk.gamepad.poll(GetTickCount64());
             }
+            if (pad.confirm_pressed) campaign_key(VK_RETURN);
             return;
         }
         if (std::exchange(walk.reset_requested, false)) {
@@ -43679,8 +43714,8 @@ struct App {
             walk.camera.clear_look_input();
             if (GetForegroundWindow() == window) {
                 const auto pad = walk.gamepad.poll(GetTickCount64());
-                if (pad.pressed & XINPUT_GAMEPAD_A) campaign_key(VK_RETURN,true);
-                if (pad.pressed & XINPUT_GAMEPAD_B) campaign_key('N',true);
+                if (pad.pressed & XINPUT_GAMEPAD_A) campaign_key(VK_RETURN);
+                if (pad.pressed & XINPUT_GAMEPAD_B) campaign_key('N');
                 if (pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT) campaign_key(VK_LEFT);
                 if (pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) campaign_key(VK_RIGHT);
             }
@@ -43776,15 +43811,15 @@ struct App {
         }
         watch_script_box();
         if ((pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) && !walk.zoom_map.active()) static_cast<void>(remaster_close_tip());
-        if ((walk.campaign || (walk.roam && walk.roam->state->dialog)) && (pad.pressed & XINPUT_GAMEPAD_A)) campaign_key(VK_RETURN,true);
+        if ((walk.campaign || (walk.roam && walk.roam->state->dialog)) && (pad.pressed & XINPUT_GAMEPAD_A)) campaign_key(VK_RETURN);
         if (walk.death && (pad.pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))
-            campaign_key((pad.pressed & XINPUT_GAMEPAD_A) ? VK_RETURN : 'N',true);
+            campaign_key((pad.pressed & XINPUT_GAMEPAD_A) ? VK_RETURN : 'N');
         // N04: the selection of a yes/no box (death or script dialog).
         if ((walk.death || (script_state() && script_state()->dialog)) &&
             (pad.pressed & (XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT)))
             campaign_key((pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT) ? VK_LEFT : VK_RIGHT);
         if (script_state() && script_state()->dialog && (pad.pressed & XINPUT_GAMEPAD_B))
-            campaign_key('N',true);
+            campaign_key('N');
         poll_mission_cut();
         // The wind loop's sound frame (0x559380) only runs while the world
         // does: a movie, a cut, a menu or a pause holds the hero still.
@@ -49106,7 +49141,7 @@ int run(HINSTANCE instance) {
             pad_state.sThumbRX = 500;
             pad_state.wButtons = XINPUT_GAMEPAD_A;
             auto pad = pad_test.sample(pad_state);
-            if (pad.pressed || pad.movement != std::array<float,2>{} || pad.look != std::array<float,2>{})
+            if (pad.pressed || pad.confirm_pressed || pad.movement != std::array<float,2>{} || pad.look != std::array<float,2>{})
                 fail("City gamepad deadzone or connection baseline failed");
             pad_state.wButtons = 0;
             pad_test.sample(pad_state);
@@ -49117,7 +49152,8 @@ int run(HINSTANCE instance) {
             pad_state.bLeftTrigger = 255;
             pad_state.bRightTrigger = 255;
             pad = pad_test.sample(pad_state);
-            if (pad.pressed != XINPUT_GAMEPAD_A || pad_test.sample(pad_state).pressed ||
+            const auto held_pad = pad_test.sample(pad_state);
+            if (pad.pressed != XINPUT_GAMEPAD_A || !pad.confirm_pressed || held_pad.pressed || held_pad.confirm_pressed ||
                 std::abs(std::hypot(pad.movement[0],pad.movement[1])-1.0f) > 0.001f ||
                 pad.look[0] <= 0 || pad.look[0] >= 1 || !pad.climb || !pad.traversal)
                 fail("City gamepad analog input or button edges failed");
