@@ -1,52 +1,70 @@
 # Third-party notices
 
-The [project license](LICENSE) covers only material licensed by its contributors. Retain the licenses below when distributing the corresponding components.
+USMProject uses the components listed below. Keep the license texts and copyright notices with the components you distribute. The project license covers only the material its contributors release under those terms.
 
-## Work included in this repository
+## Licenses in the Windows build
 
-| What | Where | Origin and licence |
-|---|---|---|
-| OpenUSM container reader | `openusm/engine/format/{generic_mash,generic_mash_header,mash_info_struct}.{h,cpp}` | New implementation. See the [provenance record](docs/LICENSING.md#container-reader-and-provenance) for the preceding GPL-3.0 code and the replacement method. |
-| Vulkan headers 1.3.204 | `openusm/third_party/vulkan/` | [Khronos](https://github.com/KhronosGroup/Vulkan-Headers), Apache-2.0, copyright (c) 2014-2022 The Khronos Group Inc. Full text in that folder |
-| Volk 1.2.198 | `openusm/third_party/volk/` | [zeux/volk](https://github.com/zeux/volk), MIT, copyright (c) 2018-2019 Arseny Kapoulkine. Full text at the end of `volk.h`. It is compiled into the Windows program |
-| Desktop mod manager | `modtool/` | Adapted from USM Mod Tool, MIT, copyright (c) 2026 USM Mod Tool contributors. Full text in `modtool/LICENSE` |
+Full Windows builds place these files alongside this notice in the `licenses/` folder. The links open the corresponding texts in the source repository.
 
-## Used to build, not included
+| Component | License | Packaged file |
+| --- | --- | --- |
+| USMProject engine | [OpenUSM Noncommercial License 1.0][engine] | `OpenUSM.txt` |
+| Desktop mod manager | [MIT][manager] | `Mod-manager-MIT.txt` |
+| volk 1.2.198 | [MIT][volk] | `Volk-MIT.txt` |
+| Vulkan headers 1.3.204 | [Apache-2.0][vulkan] | `Vulkan-Apache-2.0.txt` |
 
-These are installed by whoever builds the project.
+## Bundled components
 
-| What | Licence |
-|---|---|
-| Visual Studio or its Build Tools, and the Windows SDK | Microsoft's terms |
-| [glslang](https://github.com/KhronosGroup/glslang), only to change a shader | BSD, Apache-2.0 and others |
-| [MinGW-w64](https://www.mingw-w64.org/) and the GCC runtime libraries, only for the build from Linux or WSL | Their own terms, with the GCC runtime library exception |
+- **Desktop mod manager** (`modtool/`). Adapted from USM Mod Tool. Copyright (c) 2026 USM Mod Tool contributors. The native animation library `usm_anim.dll` also links the engine. See [Code and distribution][scope] for the terms that apply to each part.
+- **[volk 1.2.198](https://github.com/zeux/volk/tree/1.2.198)** (`openusm/third_party/volk/`). Copyright (c) 2018-2019 Arseny Kapoulkine. The Windows Vulkan renderer links this loader statically. Include its MIT notice with the executable.
+- **[Vulkan headers 1.3.204](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.3.204)** (`openusm/third_party/vulkan/`). Copyright (c) 2014-2022 The Khronos Group Inc.
 
-If you distribute the compiled program, include the notice of Volk with it.
+## Build tools and runtime libraries
 
-## Used while running, never included
+- **Windows.** Visual Studio or Build Tools, the Windows SDK and the .NET Framework compiler are provided under Microsoft's terms. CMake can use the precompiled shader headers when they match the shader sources. Rebuilding shaders requires `glslangValidator`. See the [glslang licenses](https://github.com/KhronosGroup/glslang/blob/main/LICENSE.txt).
+- **Linux and WSL.** To build for Windows, `scripts/build.sh` requires CMake, Ninja, [MinGW-w64](https://www.mingw-w64.org/) and `glslangValidator`. It links `libgcc` and `libstdc++` statically. Review the [GCC runtime licensing terms](https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html), including the GCC Runtime Library Exception, when distributing these builds.
 
-- The data files of the original game and its movie library `binkw32.dll` are read from the copy each player owns.
+## Game files and artwork
 
-## Numbers that come from the original program
+Players supply their own PC installation of *Ultimate Spider-Man* (2005). USMProject reads the game data, movies, audio and `binkw32.dll` from that installation. Keep those files out of distributions.
 
-The project documents technical details from the PC game for compatibility. These include the following data and observations. Their provenance should be considered separately when preparing a release.
+The launcher uses a screenshot from `docs/media/screenshots/rooftop.jpg` by default. It can display the loading comic from a verified installation. A local build can embed an alternate cover or the installed `GameIcon.ico`. Review rights to these images and other gameplay captures in `docs/media/` before redistribution.
 
-- `openusm/engine/format/pcanim_residual_table.inc`: the code tables of the animation decoder (about 4,500 numbers).
-- `openusm/engine/world/hero_vitals.cpp`: which neighbourhood each district belongs to (116 pairs).
-- `openusm/engine/world/input_bindings.cpp`: the default keys.
-- `openusm/engine/resource/resource_key_table.h`: 700 resource descriptors reconstructed from the PS2 executable, organized in ten groups of 70.
-- `launcher/pc-files.tsv`: 761 relative PC file paths with lengths and digests for local installation checks.
-- Many single constants, such as speeds, times and distances, each with its address in a comment.
+The game, trademarks, characters, music and artwork belong to their respective owners. Screenshots document gameplay. The modding catalog lists identifiers and technical metadata. Neither grants a license to the underlying assets.
 
-## Media and local build inputs
+## Compatibility data
 
-Gameplay captures in `docs/media/` include original game artwork. The launcher embeds a project screenshot as its initial background and can read the comic from a verified installation. Windows builds can embed the installed game icon. The optional launcher cover is a local build input. Check rights to these materials separately before distributing binaries or artwork.
+### PC installation checks
 
-## References and historical sources
+The launcher embeds `launcher/pc-files.tsv` as `pc.tsv` and accepts either resource name. The manifest lists 761 relative paths, file sizes and SHA-256 digests. For `string_hash_dictionary.txt`, `launcher/Game.cs` also recognizes a second verified size and digest. Both checks use the player's local file.
 
-- [UltimateSpider-Man/USM_src_code](https://github.com/UltimateSpider-Man/USM_src_code) is published under GPL-3.0. The external source tree is not bundled. Previous versions of the container reader were attributed to this project. Their licensing is unchanged. The source project also references decompiled game code and extracted data. Its license alone does not establish permission to redistribute third-party material.
-- Some format and behavior descriptions draw on that reference. Examples include `format/amalgapak.h`, `format/pcmesh.h`, `format/pc_scene.cpp`, `format/pc_script.cpp`, `format/pcanim_preview.cpp` and `resource/texture.h` under `openusm/engine/`. The tests also record historical compatibility expectations. Retain attribution and review these uses separately.
-- Engine comments also cite observations from the PC program and scripts, including `core/chuck_vm.h`, `render/material_depth.h`, `world/aeps_sim.h` and `world/progression.h`. These references are outside the scope of the reader replacement.
-- [krystalgamer/usm-debug-menu](https://github.com/krystalgamer/usm-debug-menu), MIT, copyright (c) 2021 Jose Silva, was consulted for research.
+### PC and PlayStation 2 research
 
-The game and its trademarks, characters, music and artwork belong to their respective owners. Screenshots document gameplay. The modding catalog lists identifiers and technical metadata. Neither grants a license to the underlying assets.
+The following paths are relative to `openusm/engine/`. Review the provenance of these values separately when preparing a release.
+
+- `format/pcanim_residual_table.inc` contains three animation decoder tables from the PC executable.
+- `world/hero_vitals.cpp` records 116 district-to-neighborhood mappings from the PC game.
+- `world/input_bindings.cpp` records the default PC key bindings.
+- `resource/resource_key_table.h` groups 700 resource descriptors reconstructed from the PlayStation 2 executable into ten sets of 70.
+
+Source comments also record addresses for individual values such as speeds, timings and distances.
+
+## Container reader and research credits
+
+The USMProject container reader replaces an earlier implementation attributed to [UltimateSpider-Man/USM_src_code](https://github.com/UltimateSpider-Man/USM_src_code) (GPL-3.0). The [provenance record][reader] describes how the replacement was written. It covers the headers and source files for `generic_mash`, `generic_mash_header` and `mash_info_struct` in `openusm/engine/format/`.
+
+The earlier code retains its original license. USMProject does not bundle the external source tree. That project references decompiled game code and extracted data, and its license alone does not grant permission to redistribute third-party material.
+
+Other references in `openusm/engine/` fall outside the reader replacement. Retain their attribution and review them separately.
+
+- **File formats and behavior.** Descriptions in `format/amalgapak.h`, `format/pcmesh.h`, `format/pc_scene.cpp`, `format/pc_script.cpp`, `format/pcanim_preview.cpp` and `resource/texture.h` draw on the external project. Tests also record historical compatibility expectations.
+- **PC executable and scripts.** Comments in `core/chuck_vm.h`, `render/material_depth.h`, `world/aeps_sim.h` and `world/progression.h` cite observations from the game.
+
+Research also drew on [krystalgamer/usm-debug-menu](https://github.com/krystalgamer/usm-debug-menu). [MIT license](https://github.com/krystalgamer/usm-debug-menu/blob/master/LICENSE). Copyright (c) 2021 Jose Silva.
+
+[engine]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/LICENSE
+[manager]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/modtool/LICENSE
+[volk]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/openusm/third_party/volk/LICENSE.txt
+[vulkan]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/openusm/third_party/vulkan/LICENSE-Apache-2.0.txt
+[scope]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/docs/LICENSING.md
+[reader]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/docs/LICENSING.md#container-reader-and-provenance
