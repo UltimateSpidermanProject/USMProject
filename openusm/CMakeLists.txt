@@ -60,7 +60,7 @@ set(OPENUSM_WARNINGS)
 if(MSVC)
   # MinGW is the build that is kept free of warnings; here only the common ones.
   list(APPEND OPENUSM_WARNINGS /W3 /permissive-)
-  add_compile_options(/utf-8 /bigobj)
+  add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8;/bigobj>")
   add_compile_definitions(NOMINMAX= _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
   # Some corpus walks and the viewer need more than the 1 MB of stack that this linker gives.
   add_link_options(/STACK:16777216)
@@ -277,7 +277,7 @@ target_compile_options(openusm_core PRIVATE ${OPENUSM_WARNINGS})
 # 32-bit GCC defaults to x87 floating point. Collision, skinning and the panel
 # canvas are float-heavy, and SSE2 also matches the rounding of 64-bit builds.
 if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  target_compile_options(openusm_core PUBLIC -msse2 -mfpmath=sse)
+  target_compile_options(openusm_core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-msse2;-mfpmath=sse>")
 endif()
 
 set_target_properties(openusm_core PROPERTIES
@@ -470,15 +470,13 @@ if(OPENUSM_BUILD_TOOLS)
   # Shared asset editing: copies only, original DDS header/layout preserved.
   add_executable(pack_texture tools/pack_texture.cpp)
   add_executable(pack_model tools/pack_model.cpp)
-  target_link_libraries(pack_model PRIVATE openusm_core)
-  target_compile_options(pack_model PRIVATE ${OPENUSM_WARNINGS})
-  target_link_libraries(pack_texture PRIVATE openusm_core)
-  target_compile_options(pack_texture PRIVATE ${OPENUSM_WARNINGS})
   get_filename_component(OPENUSM_REPOSITORY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
-  target_compile_definitions(pack_texture PRIVATE
-    OPENUSM_REPOSITORY_ROOT="${OPENUSM_REPOSITORY_ROOT}")
-  target_compile_definitions(pack_model PRIVATE
-    OPENUSM_REPOSITORY_ROOT="${OPENUSM_REPOSITORY_ROOT}")
+  foreach(tool IN ITEMS pack_model pack_texture)
+    target_link_libraries(${tool} PRIVATE openusm_core)
+    target_compile_options(${tool} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
+    target_compile_definitions(${tool} PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:OPENUSM_REPOSITORY_ROOT=\"${OPENUSM_REPOSITORY_ROOT}\">")
+  endforeach()
 
   # mash_dump: inspect a retail mash asset against the extracted parser.
   add_executable(mash_dump tools/mash_dump.cpp)
@@ -557,17 +555,6 @@ if(OPENUSM_BUILD_TOOLS)
     target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
     target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 windowscodecs ole32 uuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
-    # Keep the PC icon outside the source tree. Both editions share this target.
-    set(OPENUSM_GAME_ICON "" CACHE FILEPATH "GameIcon.ico from a local PC installation")
-    if(OPENUSM_GAME_ICON AND EXISTS "${OPENUSM_GAME_ICON}")
-      enable_language(RC)
-      configure_file("${OPENUSM_GAME_ICON}" "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico" COPYONLY)
-      file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.rc"
-           CONTENT "101 ICON \"${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico\"\n")
-      set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.rc"
-           PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico")
-      target_sources(asset_viewer_win32 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.rc")
-    endif()
     # The viewer holds a whole district, its audio banks and the 2D canvases;
     # a 32-bit build can use 4 GB on 64-bit Windows when marked for it.
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -575,7 +562,7 @@ if(OPENUSM_BUILD_TOOLS)
       add_executable(movie_bridge32 WIN32 tools/movie_bridge32.cpp)
       target_link_libraries(movie_bridge32 PRIVATE shell32)
       target_compile_features(movie_bridge32 PRIVATE cxx_std_17)
-      target_compile_options(movie_bridge32 PRIVATE ${OPENUSM_WARNINGS})
+      target_compile_options(movie_bridge32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
       if(MINGW)
         target_link_options(movie_bridge32 PRIVATE -municode -static)
       endif()
@@ -584,6 +571,27 @@ if(OPENUSM_BUILD_TOOLS)
       else()
         target_link_options(asset_viewer_win32 PRIVATE -Wl,--large-address-aware)
       endif()
+    endif()
+    # The packaged executables share one local icon. The 64-bit build scripts
+    # also use this resource script for the separately compiled 32-bit helper.
+    set(OPENUSM_GAME_ICON "" CACHE FILEPATH "GameIcon.ico from a local PC installation")
+    if(NOT OPENUSM_GAME_ICON)
+      set(OPENUSM_GAME_ICON "$ENV{OPENUSM_GAME_ICON}")
+    endif()
+    if(NOT "${OPENUSM_GAME_ICON}" STREQUAL "")
+      if(NOT EXISTS "${OPENUSM_GAME_ICON}" OR IS_DIRECTORY "${OPENUSM_GAME_ICON}")
+        message(FATAL_ERROR "OPENUSM_GAME_ICON file not found: ${OPENUSM_GAME_ICON}")
+      endif()
+      enable_language(RC)
+      configure_file("${OPENUSM_GAME_ICON}" "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico" COPYONLY)
+      set(icon_rc "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.rc")
+      file(GENERATE OUTPUT "${icon_rc}" CONTENT "101 ICON \"${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico\"\n")
+      set_source_files_properties("${icon_rc}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico")
+      foreach(tool IN ITEMS asset_viewer_win32 pack_model pack_texture movie_bridge32)
+        if(TARGET ${tool})
+          target_sources(${tool} PRIVATE "${icon_rc}")
+        endif()
+      endforeach()
     endif()
     if(OPENUSM_VULKAN)
       enable_language(C)

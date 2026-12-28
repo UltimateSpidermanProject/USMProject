@@ -9,7 +9,10 @@ $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror
 if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
 if($Portable -and $Compiler -match '[\\/]Roslyn[\\/]csc\.exe$'){$opts+='/deterministic+'}
-if(!$Portable){
+if($env:OPENUSM_GAME_ICON){
+    $icon=Get-Item -LiteralPath $env:OPENUSM_GAME_ICON
+    $opts+="/win32icon:$($icon.FullName)"
+}elseif(!$Portable){
     if(!$GameRoot -and (Test-Path -LiteralPath (Join-Path $Destination "game_folder.txt"))){
         $GameRoot=[IO.File]::ReadAllText((Join-Path $Destination "game_folder.txt")).Trim()
     }

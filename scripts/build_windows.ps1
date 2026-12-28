@@ -171,9 +171,16 @@ function Test-NinjaManifest {
 
 Write-BuildMessage '[1/4] Preparing the build'
 Use-ToolEnvironment 'x64'
-$gameForIcon=Find-Game
 $iconPath=''
-if ($gameForIcon) { $iconPath=Join-Path $gameForIcon 'GameIcon.ico' }
+if ($env:OPENUSM_GAME_ICON) {
+  if (!(Test-Path -LiteralPath $env:OPENUSM_GAME_ICON -PathType Leaf)) { Stop-Build 'OPENUSM_GAME_ICON must point to an existing .ico file.' }
+  $iconPath=(Get-Item -LiteralPath $env:OPENUSM_GAME_ICON).FullName
+  $env:OPENUSM_GAME_ICON=$iconPath
+  $original['OPENUSM_GAME_ICON']=$iconPath
+} else {
+  $gameForIcon=Find-Game
+  if ($gameForIcon -and [IO.File]::Exists("$gameForIcon\GameIcon.ico")) { $iconPath=Join-Path $gameForIcon 'GameIcon.ico' }
+}
 $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)",
     '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl', '-DOPENUSM_VULKAN=ON', "-DOPENUSM_GAME_ICON=$iconPath")
 $targets = if ($What -eq 'all') { @() } else { @('--target', 'asset_viewer_win32', 'usm_anim', 'pack_texture', 'pack_model') }
@@ -198,8 +205,14 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
 
 Write-BuildMessage '[3/4] Building the movie helper'
 Use-ToolEnvironment 'x64_x86'  # the decoder that comes with the game has 32 bits
-if (Invoke-Logged 'cl.exe' @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE', "/Fo$obj\bridge\", "/Fe$obj\bridge\movie_bridge32.exe",
-    "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')) {
+$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE', "/Fo$obj\bridge\", "/Fe$obj\bridge\movie_bridge32.exe",
+    "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')
+if ($iconPath) {
+  $resource = "$obj\bridge\OpenUSM.res"
+  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, "$obj\OpenUSM.rc")) { Stop-Build 'Could not compile the movie helper icon.' }
+  $bridgeArgs += $resource
+}
+if (Invoke-Logged 'cl.exe' $bridgeArgs) {
   Stop-Build 'Could not build the movie helper.'
 }
 foreach ($name in $original.Keys) { [Environment]::SetEnvironmentVariable($name, $original[$name]) }
