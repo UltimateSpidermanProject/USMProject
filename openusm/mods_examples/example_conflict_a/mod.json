@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.conflicto_a",
+  "name": "Day Sky A",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "texture",
+  "description": {
+    "en": "Adds red bands to the daytime sky. Enable Day Sky B to compare load order.",
+    "es": "Añade franjas rojas al cielo diurno. Activá Day Sky B para probar el orden de carga.",
+    "fr": "Ajoute des bandes rouges au ciel de jour. Activez Day Sky B pour comparer les priorités.",
+    "de": "Fügt dem Taghimmel rote Streifen hinzu. Aktiviere Day Sky B, um die Ladereihenfolge zu testen.",
+    "it": "Aggiunge strisce rosse al cielo diurno. Attiva Day Sky B per provare l'ordine di caricamento."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "texture",
+      "target": "NAT_SKY_DAY",
+      "file": "sample.png"
+    }
+  ]
+}

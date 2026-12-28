@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "example.modelo_huesos",
+  "name": "Jointed Mannequin",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "model",
+  "description": {
+    "en": "Adds a block mannequin to the costume list to demonstrate how named joints follow animations.",
+    "es": "Añade un maniquí de bloques a Trajes para mostrar cómo se animan los huesos con nombre.",
+    "fr": "Ajoute un mannequin articulé aux costumes pour montrer le mouvement des os nommés.",
+    "de": "Ergänzt die Kostüme um eine Gliederpuppe und zeigt, wie benannte Knochen den Animationen folgen.",
+    "it": "Aggiunge un manichino ai costumi per mostrare come le ossa con nome seguono le animazioni."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "model",
+      "target": "ultimate_spiderman000",
+      "pack": "ULTIMATE_SPIDERMAN",
+      "file": "model.glb"
+    },
+    {
+      "kind": "model",
+      "target": "ultimate_spiderman000",
+      "pack": "PK_V03_THROW_DOWN",
+      "file": "model.glb"
+    }
+  ]
+}

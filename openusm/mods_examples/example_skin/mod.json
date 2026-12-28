@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.skin",
+  "name": "Midnight",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "skin",
+  "description": {
+    "en": "Adds a blue and gold fabric option to the Spider-Man costume list.",
+    "es": "Añade una variante de tela azul y dorada a los trajes de Spider-Man.",
+    "fr": "Ajoute une variante bleue et dorée aux costumes de Spider-Man.",
+    "de": "Ergänzt Spider-Mans Kostüme um eine blau-goldene Stoffvariante.",
+    "it": "Aggiunge una variante in tessuto blu e oro ai costumi di Spider-Man."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "texture",
+      "target": "US_BODY_HIGH",
+      "file": "sample.png"
+    }
+  ]
+}

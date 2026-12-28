@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.sonido",
+  "name": "Confirm Click",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "sound",
+  "description": {
+    "en": "Plays a short click when you confirm a menu choice.",
+    "es": "Reproduce un clic breve al confirmar una opción del menú.",
+    "fr": "Fait entendre un bref clic quand vous validez un choix du menu.",
+    "de": "Spielt beim Bestätigen eines Menüeintrags ein kurzes Klicken ab.",
+    "it": "Riproduce un breve clic quando confermi una voce del menu."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "sound",
+      "target": "ALIASED_SOUND_FE_MM_ACCEPT",
+      "file": "sample.wav"
+    }
+  ]
+}

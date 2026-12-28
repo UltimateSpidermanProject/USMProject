@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.coleccion",
+  "name": "Cinema Pass",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "ui",
+  "description": {
+    "en": "Adds a filmstrip banner to the Extras tab in the Remaster gallery.",
+    "es": "Añade una tira de película a la pestaña Extras de la galería del Remaster.",
+    "fr": "Ajoute une pellicule à l'onglet Extras de la galerie du Remaster.",
+    "de": "Zeigt im Remaster einen Filmstreifen im Bereich Extras der Galerie.",
+    "it": "Aggiunge una pellicola alla scheda Extra della galleria del Remaster."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "ui",
+      "target": "collector",
+      "file": "pass.png"
+    }
+  ]
+}

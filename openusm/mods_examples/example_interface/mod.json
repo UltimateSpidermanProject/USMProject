@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "id": "example.interfaz",
+  "name": "Diamond and Skyline",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "ui",
+  "description": {
+    "en": "Adds a diamond to the health display and a night skyline to Remaster loading screens.",
+    "es": "Añade un rombo al indicador de vida y una ciudad nocturna a la carga del Remaster.",
+    "fr": "Ajoute un losange à la jauge de vie et une ville de nuit au chargement du Remaster.",
+    "de": "Zeigt eine Raute in der Lebensanzeige und eine nächtliche Skyline beim Laden im Remaster.",
+    "it": "Aggiunge un rombo alla barra della vita e una città di notte ai caricamenti del Remaster."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "ui",
+      "target": "I_HG_SPIDERMAN_ICON",
+      "file": "sample.png"
+    },
+    {
+      "kind": "ui",
+      "target": "loading",
+      "file": "loading.png"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.textura",
+  "name": "Street Grid",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "texture",
+  "description": {
+    "en": "Paints a turquoise grid on the asphalt.",
+    "es": "Marca el asfalto con una cuadrícula turquesa.",
+    "fr": "Dessine un quadrillage turquoise sur la chaussée.",
+    "de": "Legt ein türkisfarbenes Raster über den Asphalt.",
+    "it": "Disegna una griglia turchese sull'asfalto."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "texture",
+      "target": "STR_STREETMID",
+      "file": "sample.png"
+    }
+  ]
+}

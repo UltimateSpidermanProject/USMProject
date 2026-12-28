@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "id": "example.texto",
+  "name": "Menu Wording",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "text",
+  "description": {
+    "en": "Changes the Continue and New Game labels in English and Spanish.",
+    "es": "Cambia los textos de Continuar y Nueva partida en inglés y español.",
+    "fr": "Modifie les libellés Continuer et Nouvelle partie en anglais et en espagnol.",
+    "de": "Ändert die Menütexte für Fortsetzen und Neues Spiel auf Englisch und Spanisch.",
+    "it": "Cambia le voci Continua e Nuova partita in inglese e in spagnolo."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "text",
+      "target": "es",
+      "file": "es.json"
+    },
+    {
+      "kind": "text",
+      "target": "en",
+      "file": "en.json"
+    }
+  ]
+}
