@@ -215,8 +215,7 @@
         remaster_run(2,[&] { return remaster_tips.empty(); });
         remaster_expect(away() && remaster_tips.empty(),"the key does not close the notice");
         SendMessageW(window,WM_KEYDOWN,VK_RETURN,1);
-        // A held key, a controller button or normal movement cannot acknowledge
-        // the single-action dialog. The camera and fighter stay put until Enter.
+        // Only a fresh Enter or A can acknowledge a single-action dialog.
         raise(first);
         remaster_run(3,[&] { return cards[kAskCard].shown >= 1; });
         const auto waiting = [&] { return script.dialog && !script.dialog->answer; };
@@ -229,12 +228,12 @@
         update_city(&controls);
         controls.sThumbLY = 32767;
         controls.sThumbRX = 30000;
-        for (const auto button : {XINPUT_GAMEPAD_A,XINPUT_GAMEPAD_B,XINPUT_GAMEPAD_X,XINPUT_GAMEPAD_DPAD_DOWN}) {
+        for (const auto button : {XINPUT_GAMEPAD_B,XINPUT_GAMEPAD_X,XINPUT_GAMEPAD_DPAD_DOWN}) {
             controls.wButtons = static_cast<WORD>(button);
             update_city(&controls);
             controls.wButtons = 0;
             update_city(&controls);
-            remaster_expect(waiting(),"a gamepad button closed the confirmation");
+            remaster_expect(waiting(),"an unrelated gamepad button closed the confirmation");
         }
         SendMessageW(window,WM_KEYDOWN,'N',1);
         SendMessageW(window,WM_KEYDOWN,VK_SPACE,1);
@@ -243,10 +242,19 @@
         remaster_expect(waiting() && cards[kAskCard].want,"an unrelated or repeated key closed the confirmation");
         remaster_expect(city->hero.body.position == hero_before && city->hero.health == health_before &&
                         city->camera.rig.view().eye == eye_before,"the city advanced while the confirmation was open");
+        controls = {};
+        controls.wButtons = XINPUT_GAMEPAD_A;
+        update_city(&controls);
+        remaster_expect(script.dialog && script.dialog->answer && !city->jump_pressed,"A did not confirm without jumping");
+        raise(first);
+        update_city(&controls);
+        remaster_expect(waiting(),"held A skipped a second confirmation");
+        controls.wButtons = 0;
+        update_city(&controls);
         SendMessageW(window,WM_KEYDOWN,VK_RETURN,1);
         remaster_run(1,[&] { return !waiting() && cards[kAskCard].shown <= 0; });
         remaster_expect(!waiting() && !cards[kAskCard].want,"a fresh Enter did not close the confirmation");
-        std::puts("REMASTER_CONFIRM paused=1 pad_ignored=1 repeat_ignored=1 enter=1");
+        std::puts("REMASTER_CONFIRM paused=1 pad_a=1 repeat_ignored=1 enter=1 jump=0");
         // A question needs an answer: it stays, and its key still gives it.
         script.dialog.reset();
         constexpr const char* race_question = "\xBFQuieres correr contra Johnny Storm?";
