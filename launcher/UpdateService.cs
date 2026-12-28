@@ -17,6 +17,7 @@ internal sealed class UpdateService:IDisposable {
     internal DateTime? CheckedAt {get;private set;}
     internal bool Automatic {get;private set;}
     internal UpdatePhase Phase {get;private set;}
+    internal RepairResult BuildStatus {get;private set;}
     internal int Percent {get;private set;}
     internal event Action Changed;
     bool disposed;
@@ -33,7 +34,27 @@ internal sealed class UpdateService:IDisposable {
         Phase=phase;
         if(!disposed && Changed!=null)Changed();
     }
-    internal void Start(){
+    internal static RepairResult RepairBuild(){
+        var args=Environment.GetCommandLineArgs();
+        if((args.Length>1 && args[1]=="--rollback") || !BuildRepair.IsSource(Game.Home))
+            return RepairResult.Unchanged;
+        try{
+            using(WaitForInstaller(CancellationToken.None))return BuildRepair.Run(Game.Home);
+        }catch(IOException){return RepairResult.Retry;}
+         catch(UnauthorizedAccessException){return RepairResult.Retry;}
+    }
+    internal async void Start(){
+        // Shown has already acknowledged a successful restart. Wait for the
+        // previous installer to release its lock without blocking the window.
+        // v1 launchers can also install on exit, so check on offline starts too.
+        if(BuildRepair.IsSource(Game.Home)){
+            BuildStatus=await Task.Run(()=>RepairBuild());
+            if(disposed)return;
+            if(pending!=null || Phase!=UpdatePhase.Idle){
+                if(Changed!=null)Changed();
+                return;
+            }
+        }
         if(Automatic)CheckNow(true);else Show(UpdatePhase.Disabled);
     }
     internal void SetAutomatic(bool enabled){

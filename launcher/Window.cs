@@ -458,6 +458,11 @@ sealed partial class MenuWindow:Form {
             else if(updateMenu){
                 note=updates.CheckedAt.HasValue && (updates.Phase==UpdatePhase.Current || updates.Phase==UpdatePhase.Ahead)?
                     T(TextId.LastCheck)+"   "+updates.CheckedAt.Value.ToString("t"):T(TextId.Updates);
+                switch(updates.BuildStatus){
+                    case RepairResult.Repaired:note=T(TextId.BuildRepaired);break;
+                    case RepairResult.Preserved:note=T(TextId.BuildPreserved);break;
+                    case RepairResult.Retry:note=T(TextId.BuildRetry);tint=Color.LightSalmon;break;
+                }
                 detail=UpdateHint();
             }
             else if(!String.IsNullOrWhiteSpace(status)){note=T(TextId.Error);detail=status;tint=Color.LightSalmon;}

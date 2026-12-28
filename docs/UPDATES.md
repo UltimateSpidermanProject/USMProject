@@ -15,6 +15,14 @@ At startup, portable builds check the latest stable GitHub Release in the backgr
 
 The updater checks the signed manifest, version, edition, archive size, SHA-256 and [exact package entries](../launcher/update-files.txt). Game data, saves, installed mods, profiles and settings are outside those destinations. A normal installation error or failed launcher startup test triggers rollback. If a file cannot be restored, keep the backup folder named in `.launcher/updates/failed.txt`. Close other programs before retrying **Check now**. If necessary, extract a fresh portable ZIP to a new folder.
 
+## Repairing a source download
+
+If a Windows source build stops at `rules.ninja` or fails to link the movie helper with `LNK1181`, open the updated launcher in that source folder. On startup it restores missing or known older versions of `BUILD.bat` and `scripts\build_windows.ps1`. Look in **Updates** for the repair result. Close the launcher before running `BUILD.bat` again. You can keep your existing `build` folder.
+
+The launcher carries both files inside the verified update. After installation it can repair them offline, even with automatic downloads disabled. It leaves custom scripts, Git checkouts and standalone portable installations alone. If a script is locked or read-only, close the other build or restore write access and open the launcher again.
+
+Repair only changes the two build scripts. Running them compiles the source version in your folder. For all the latest source changes download a fresh snapshot or update your Git checkout. If the first build failed before creating any launcher, use the [manual patch for older source downloads](https://github.com/UltimateSpidermanProject/USMProject/releases/download/v1.0.4/USMProject-Fix-LNK1181.zip) or the [portable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest).
+
 ## Antivirus warnings
 
 If Avast, Microsoft Defender or SmartScreen blocks a file, stop there. Keep protection enabled and leave quarantined files in place. An [unrecognized app warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) concerns publisher or file reputation. A named threat detection requires separate investigation.
@@ -42,11 +50,13 @@ The package script signs staged EXE and DLL files once with SHA-256 and verifies
 ## Publishing a stable version
 
 1. Choose a new three-part package version in [version.txt](../launcher/version.txt) on both source editions. Each version corresponds to one immutable tag such as `v1.0.0`. Keep the version, public key and package layout compatible with installed launchers.
-2. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep it set for both builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
+2. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep it set for both builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1`, `scripts\test_build_repair.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
 3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and the same command with `-Original` in the original checkout, using the same output folder. Each edition produces two ZIPs. Scan both archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing. Test the `-Portable.zip` for new installs and the update ZIP for existing installs. They must contain identical binaries. The update ZIP retains the filenames required by older launchers. The portable ZIP uses the new filenames for the launcher, mod manager and both copies of the project license. The installer maps the verified files to the names used by the installation.
 4. On the publishing computer run `scripts\sign_windows.ps1 -Directory <output-folder>` in Windows PowerShell. It requires the release key protected for the publishing Windows account. Keep that key outside the repository and release. Only the public key belongs in the launcher.
 5. Create a draft GitHub release on the matching main commit. Attach the four ZIPs, the two matching `.update` files and `SHA256SUMS.txt`. Verify all seven uploaded files. Link players to the two `-Portable.zip` assets, publish as latest and check the public links above. Keep the previous release available to players.
 
 The signed update ZIPs retain the exact filenames required by version 1 clients. New installations use `USMProject.exe`. The installer maps the verified launcher entry to the current installation name so updates and rollbacks preserve existing shortcuts.
+
+Keep the build scripts embedded in the launcher. Existing clients reject extra ZIP entries. When a published script needs replacement, add its SHA-256 to [BuildRepair.cs](../launcher/BuildRepair.cs) using UTF-8 with LF line endings, including the final newline. Test a repair from that release before publishing.
 
 The launcher reads `releases/latest/download/USMProject-Windows.update` or `USMProject-Original.update`, then downloads the ZIP from the signed version's tag. Never replace an existing version in place. Drafts, commits and prereleases do not advance this channel. Publish a higher version to roll out a correction. A signing key change or a change to the list of files needs a compatible transition release first.

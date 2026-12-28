@@ -12,7 +12,8 @@ internal enum TextId {
     PlayHint, AutoHint, ManualHint, Installed, Published, Available, Latest, ReadyToInstall,
     LastCheck, ManualMode,
     Appearance, Background, ChooseImage, SelectionColor, AccentColor, ResetAppearance,
-    Automatic, Rooftop, CustomImage, BackgroundHint, ImageHint, ColorHint, ResetHint, BadImage
+    Automatic, Rooftop, CustomImage, BackgroundHint, ImageHint, ColorHint, ResetHint, BadImage,
+    BuildRepaired, BuildPreserved, BuildRetry
 }
 internal static class Words {
     internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano"};
@@ -35,7 +36,8 @@ internal static class Words {
             "Customize","Background","Choose image…","Selection color","Accent color","Restore defaults",
             "Automatic","Rooftop","My image","Automatic shows the comic once your copy is verified.",
             "Choose or drop a PNG, JPG or BMP here.","Use ← → for presets or Enter to pick a color.",
-            "Restore the default background and both colors.","Use a valid PNG, JPG or BMP up to 32 MB and 36 megapixels."
+            "Restore the default background and both colors.","Use a valid PNG, JPG or BMP up to 32 MB and 36 megapixels.",
+            "Build scripts repaired","Custom build script preserved","Build repair will retry on next launch"
         },
         new[]{
             "Jouer à Original","Jouer au Remaster","Choisir un dossier","Langue","Vérifier les fichiers","Voir le rapport","Quitter","Valider","Retour",
@@ -54,7 +56,8 @@ internal static class Words {
             "Personnaliser","Fond","Choisir une image…","Sélection","Couleur d’accent","Valeurs par défaut",
             "Automatique","Toit","Mon image","Le mode automatique affiche la BD après vérification.",
             "Choisissez ou déposez ici un fichier PNG, JPG ou BMP.","← → pour les couleurs prédéfinies, Entrée pour choisir.",
-            "Rétablit le fond et les deux couleurs par défaut.","Utilisez un PNG, JPG ou BMP valide de 32 Mo et 36 Mpx maximum."
+            "Rétablit le fond et les deux couleurs par défaut.","Utilisez un PNG, JPG ou BMP valide de 32 Mo et 36 Mpx maximum.",
+            "Scripts de compilation réparés","Script de compilation personnalisé conservé","Nouvelle tentative de réparation au démarrage"
         },
         new[]{
             "Original spielen","Remaster spielen","Ordner wählen","Sprache","Dateien überprüfen","Bericht anzeigen","Beenden","Wählen","Zurück",
@@ -73,7 +76,8 @@ internal static class Words {
             "Anpassen","Hintergrund","Bild auswählen…","Auswahlfarbe","Akzentfarbe","Zurücksetzen",
             "Automatisch","Dach","Eigenes Bild","Automatisch zeigt nach der Prüfung das Comicbild.",
             "PNG, JPG oder BMP auswählen oder hier ablegen.","← → für Vorgaben, Eingabe für die Farbauswahl.",
-            "Hintergrund und beide Farben zurücksetzen.","Gültiges PNG, JPG oder BMP mit maximal 32 MB und 36 MP wählen."
+            "Hintergrund und beide Farben zurücksetzen.","Gültiges PNG, JPG oder BMP mit maximal 32 MB und 36 MP wählen.",
+            "Build-Skripte repariert","Eigenes Build-Skript beibehalten","Neuer Reparaturversuch beim nächsten Start"
         },
         new[]{
             "Jugar Original","Jugar Remaster","Elegir carpeta","Idioma","Verificar archivos","Ver informe","Salir","Aceptar","Volver",
@@ -92,7 +96,8 @@ internal static class Words {
             "Personalizar","Fondo","Elegir imagen…","Selección","Detalles","Restaurar valores",
             "Automático","Azotea","Mi imagen","El modo automático muestra el cómic al verificar tu copia.",
             "Elegí o soltá acá una imagen PNG, JPG o BMP.","Usá ← → para cambiar de color o Enter para elegir uno.",
-            "Restaurá el fondo y los dos colores originales.","Usá un PNG, JPG o BMP válido de hasta 32 MB y 36 megapíxeles."
+            "Restaurá el fondo y los dos colores originales.","Usá un PNG, JPG o BMP válido de hasta 32 MB y 36 megapíxeles.",
+            "Scripts de compilación reparados","Se conservó el script de compilación personalizado","Se reintentará la reparación al volver a abrir"
         },
         new[]{
             "Gioca a Original","Gioca a Remaster","Scegli cartella","Lingua","Verifica file","Mostra rapporto","Esci","Conferma","Indietro",
@@ -111,7 +116,8 @@ internal static class Words {
             "Personalizza","Sfondo","Scegli immagine…","Selezione","Colore accento","Ripristina predefiniti",
             "Automatico","Tetto","Immagine","In automatico il fumetto appare dopo la verifica.",
             "Scegli o trascina qui un file PNG, JPG o BMP.","Usa ← → per i colori predefiniti o Invio per sceglierne uno.",
-            "Ripristina lo sfondo e i due colori originali.","Usa un PNG, JPG o BMP valido di massimo 32 MB e 36 megapixel."
+            "Ripristina lo sfondo e i due colori originali.","Usa un PNG, JPG o BMP valido di massimo 32 MB e 36 megapixel.",
+            "Script di compilazione riparati","Script di compilazione personalizzato conservato","Nuovo tentativo di riparazione al prossimo avvio"
         }
     };
     internal static int Current=3;

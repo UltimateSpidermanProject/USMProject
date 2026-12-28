@@ -8,6 +8,8 @@ $exe=Join-Path $Destination "USMProject.exe"
 $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',"/out:$exe","/resource:$PSScriptRoot\pc-files.tsv,pc.tsv")
 if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
+# Keep v1's exact ZIP layout. The verified launcher carries the two source repair files.
+$opts+=@("/resource:$PSScriptRoot\..\BUILD.bat,BUILD.bat","/resource:$PSScriptRoot\..\scripts\build_windows.ps1,build_windows.ps1","$PSScriptRoot\BuildRepair.cs")
 if($Portable -and $Compiler -match '[\\/]Roslyn[\\/]csc\.exe$'){$opts+='/deterministic+'}
 if($env:OPENUSM_GAME_ICON){
     $icon=Get-Item -LiteralPath $env:OPENUSM_GAME_ICON

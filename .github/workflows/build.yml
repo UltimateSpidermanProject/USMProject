@@ -41,6 +41,9 @@ jobs:
       - name: Signed update package tests
         shell: powershell
         run: scripts\test_updates.ps1
+      - name: Launcher build script repair
+        shell: powershell
+        run: scripts\test_build_repair.ps1
       - name: Unit tests
         shell: powershell
         run: scripts\test.ps1

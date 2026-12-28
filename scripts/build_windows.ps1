@@ -259,7 +259,10 @@ $bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOM
     "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')
 if ($iconPath) {
   $resource = "$obj\bridge\USMProject.res"
-  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, "$obj\USMProject.rc")) { Stop-Build 'Could not compile the movie helper icon.' }
+  # A repaired source download can still have the earlier CMakeLists.txt.
+  $iconScript = "$obj\USMProject.rc"
+  if (![IO.File]::Exists($iconScript)) { $iconScript = "$obj\OpenUSM.rc" }
+  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, $iconScript)) { Stop-Build 'Could not compile the movie helper icon.' }
   $bridgeArgs += $resource
 }
 if (Invoke-Logged 'cl.exe' $bridgeArgs) {
@@ -278,13 +281,13 @@ $iconArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$work\launch
 $iconGame = Find-Game
 if ($iconGame) { $iconArgs += @('-GameRoot', $iconGame) }
 if (Invoke-Logged 'powershell.exe' $iconArgs) {
-  Stop-Build 'Could not build the launcher (USMProject.exe).'
+  Stop-Build 'Could not build the launcher.'
 }
 } finally { if ($drive) { Set-Location -LiteralPath $PSScriptRoot; & subst.exe $drive /D } }
 Write-BuildMessage ('Build completed in {0:h\:mm\:ss}.' -f $clock.Elapsed) 'Green'
 if (Find-Game) {
   Write-BuildMessage 'Double-click Play.cmd to play or Mods.cmd to manage mods.'
 } else {
-  Write-BuildMessage 'Run USMProject.exe and select the game folder containing USM.exe and Data.' 'Yellow'
+  Write-BuildMessage 'Run the launcher and select the game folder containing USM.exe and Data.' 'Yellow'
 }
 exit 0
