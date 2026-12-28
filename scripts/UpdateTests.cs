@@ -87,8 +87,11 @@ public sealed class UpdateTests {
         var data=Archive(paths);
         var valid=Package(data);
         Check(valid.Newer && valid.Target==Next,"newer version across minor digit boundary");
-        Check(!Package(data,"1.9.7").Newer,"same version");
-        Check(!Package(data,"1.9.6").Newer,"older version");
+        var same=Package(data,"1.9.7");
+        var older=Package(data,"1.9.6");
+        Check(!same.Newer && same.MatchesInstalled,"same version");
+        Check(!older.Newer && !older.MatchesInstalled,"local build ahead of release");
+        Check(!valid.MatchesInstalled,"pending update is not installed");
         Extract(valid,data,"ok");
         string stage=Path.Combine(root,"ok");
         Check(UpdatePackage.IsPortable(stage) && Directory.GetFiles(stage,"*",SearchOption.AllDirectories).Length==paths.Length

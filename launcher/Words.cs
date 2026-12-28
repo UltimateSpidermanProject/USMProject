@@ -8,8 +8,9 @@ internal enum TextId {
     Checking, NoCopy, InvalidFolder, OneFile, BadFiles, Verified, NotBuilt, Build, Error,
     Missing, Size, Changed, LaunchError, OnlyOriginal, SelectLang, Hint, SaveFailed,
     Updates, CheckNow, AutoDownload, Restart, On, Off, Idle, Searching, Downloading, Ready, Current,
-    Offline, Failed, Busy, Manual, InstallOnExit, RestartHint, OfflineHint, BusyHint, FailedHint,
-    PlayHint, AutoHint, ManualHint
+    Offline, Failed, Busy, Ahead, InstallOnExit, RestartHint, OfflineHint, BusyHint, FailedHint,
+    PlayHint, AutoHint, ManualHint, Installed, Published, Available, Latest, ReadyToInstall,
+    LastCheck, ManualMode
 }
 internal static class Words {
     internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano"};
@@ -22,11 +23,13 @@ internal static class Words {
             "Check one file","Check these files ({0})","Copy verified   /   {0} files","USMProject needs to be built",
             "Run BUILD.bat and reopen the launcher.","Unable to continue","Missing","Incorrect size","Content mismatch",
             "Could not start the game.","This edition only includes Original.","Language","Choose the language for the launcher and the game.","Could not save your choice.",
-            "Updates","Check now","Auto-download","Restart and update","On","Off","Not checked","Checking…","Downloading…","Ready","Up to date",
-            "Offline","Update failed","In use","Manual","Installs when you exit the launcher, unless you start the game.",
+            "Updates","Check now","Auto-download","Restart and update","On","Off","Not checked","Checking…","Downloading…","Update ready","Up to date",
+            "Offline","Update failed","In use","Local version is newer","Installs when you exit the launcher, unless you start the game.",
             "Restart the launcher to install the update.","Check your connection and try again.",
             "Close the game, mod manager and other launchers.","Try again or check your folder permissions.",
-            "You can play in the meantime.","The launcher downloads updates when it opens.","Choose Check now to find and download updates."
+            "You can play in the meantime.","The launcher downloads updates when it opens.","Choose Check now to find and download updates.",
+            "Installed","Latest release","Available","You have the latest version","Ready to install",
+            "Last checked","Automatic downloads are off."
         },
         new[]{
             "Jouer à Original","Jouer au Remaster","Choisir un dossier","Langue","Vérifier les fichiers","Voir le rapport","Quitter","Valider","Retour",
@@ -35,11 +38,13 @@ internal static class Words {
             "Un fichier à vérifier","Fichiers à vérifier ({0})","Jeu vérifié   /   {0} fichiers","Compilation requise",
             "Lancez BUILD.bat, puis rouvrez le lanceur.","Impossible de continuer","Fichier manquant","Taille incorrecte","Contenu différent",
             "Impossible de lancer le jeu.","Seule la version Original est incluse.","Langue","Choisissez la langue du lanceur et du jeu.","Impossible de mémoriser votre choix.",
-            "Mises à jour","Rechercher","Téléchargement auto.","Relancer et mettre à jour","Oui","Non","Non vérifié","Recherche…","Téléchargement…","Prête","À jour",
-            "Hors ligne","Échec","Occupé","Manuel","Installation à la fermeture, sauf si vous lancez le jeu.",
+            "Mises à jour","Rechercher","Téléchargement auto.","Relancer et mettre à jour","Oui","Non","Non vérifié","Recherche…","Téléchargement…","Mise à jour prête","À jour",
+            "Hors ligne","Échec de la mise à jour","Occupé","Version locale plus récente","Installation à la fermeture, sauf si vous lancez le jeu.",
             "Relancez le lanceur pour installer la mise à jour.","Vérifiez votre connexion et réessayez.",
             "Fermez le jeu, le gestionnaire de mods et les autres lanceurs.","Réessayez ou vérifiez les droits d’accès au dossier.",
-            "Vous pouvez jouer en attendant.","Le lanceur télécharge les mises à jour au démarrage.","Choisissez Rechercher pour télécharger les mises à jour."
+            "Vous pouvez jouer en attendant.","Le lanceur télécharge les mises à jour au démarrage.","Choisissez Rechercher pour télécharger les mises à jour.",
+            "Version installée","Dernière version","Disponible","Vous avez la dernière version","Prête à installer",
+            "Dernière vérification","Le téléchargement automatique est désactivé."
         },
         new[]{
             "Original spielen","Remaster spielen","Ordner wählen","Sprache","Dateien überprüfen","Bericht anzeigen","Beenden","Wählen","Zurück",
@@ -48,11 +53,13 @@ internal static class Words {
             "Eine Datei überprüfen","Dateien überprüfen ({0})","Spiel überprüft   /   {0} Dateien","USMProject muss kompiliert werden",
             "Führe BUILD.bat aus und öffne den Launcher erneut.","Vorgang fehlgeschlagen","Datei fehlt","Falsche Größe","Inhalt weicht ab",
             "Spiel konnte nicht gestartet werden.","Diese Ausgabe enthält nur das Original.","Sprache","Wähle die Sprache für Launcher und Spiel.","Auswahl konnte nicht gespeichert werden.",
-            "Updates","Jetzt suchen","Automatisch laden","Neustart und Update","An","Aus","Ungeprüft","Suche…","Download läuft…","Bereit","Aktuell",
-            "Offline","Fehler","In Benutzung","Manuell","Installation beim Schließen, außer beim Spielstart.",
+            "Updates","Jetzt suchen","Automatisch laden","Neustart und Update","An","Aus","Ungeprüft","Suche…","Download läuft…","Update bereit","Aktuell",
+            "Offline","Update fehlgeschlagen","In Benutzung","Lokale Version ist neuer","Installation beim Schließen, außer beim Spielstart.",
             "Starte den Launcher neu, um das Update zu installieren.","Prüfe die Verbindung und versuche es erneut.",
             "Schließe Spiel, Mod-Manager und weitere Launcher.","Versuche es erneut oder prüfe die Ordnerrechte.",
-            "Du kannst währenddessen spielen.","Beim Start lädt der Launcher Updates herunter.","Wähle „Jetzt suchen“, um Updates herunterzuladen."
+            "Du kannst währenddessen spielen.","Beim Start lädt der Launcher Updates herunter.","Wähle „Jetzt suchen“, um Updates herunterzuladen.",
+            "Installiert","Neueste Version","Verfügbar","Du hast die neueste Version","Bereit zur Installation",
+            "Zuletzt geprüft","Automatische Downloads sind deaktiviert."
         },
         new[]{
             "Jugar Original","Jugar Remaster","Elegir carpeta","Idioma","Verificar archivos","Ver informe","Salir","Aceptar","Volver",
@@ -61,11 +68,13 @@ internal static class Words {
             "Revisá un archivo","Revisá {0} archivos","Copia verificada   /   {0} archivos","Falta compilar USMProject",
             "Abrí BUILD.bat y volvé a iniciar el launcher.","No se pudo continuar","Falta","Tamaño incorrecto","No coincide el contenido",
             "No se pudo abrir el juego.","Esta edición incluye solo Original.","Idioma","Elegí el idioma del launcher y del juego.","No se pudo guardar la elección.",
-            "Actualizaciones","Buscar ahora","Descarga automática","Reiniciar y actualizar","Sí","No","Sin verificar","Buscando…","Descargando…","Lista","Al día",
-            "Sin conexión","Error","En uso","Manual","Se instala al cerrar el launcher, salvo que inicies el juego.",
+            "Actualizaciones","Buscar ahora","Descarga automática","Reiniciar y actualizar","Sí","No","Sin comprobar","Buscando…","Descargando…","Nueva versión lista","Última versión",
+            "Sin conexión","Falló la actualización","En uso","Tu versión es más reciente","Se instala al cerrar el launcher, salvo que inicies el juego.",
             "Reiniciá el launcher para instalar la actualización.","Revisá la conexión y volvé a intentarlo.",
             "Cerrá el juego, el gestor de mods y los otros launchers.","Volvé a intentarlo o revisá los permisos de la carpeta.",
-            "Podés jugar mientras tanto.","El launcher descarga actualizaciones al abrirse.","Elegí Buscar ahora para buscar y descargar actualizaciones."
+            "Podés jugar mientras tanto.","El launcher descarga actualizaciones al abrirse.","Elegí Buscar ahora para comprobar si hay una versión nueva.",
+            "Instalada","Última publicada","Disponible","Tenés la última versión","Lista para instalar",
+            "Última comprobación","La descarga automática está desactivada."
         },
         new[]{
             "Gioca a Original","Gioca a Remaster","Scegli cartella","Lingua","Verifica file","Mostra rapporto","Esci","Conferma","Indietro",
@@ -74,11 +83,13 @@ internal static class Words {
             "Controlla un file","File da controllare ({0})","Copia verificata   /   {0} file","È necessario compilare USMProject",
             "Esegui BUILD.bat e riapri il launcher.","Impossibile continuare","File mancante","Dimensione errata","Contenuto diverso",
             "Impossibile avviare il gioco.","Questa edizione include solo Original.","Lingua","Scegli la lingua del launcher e del gioco.","Impossibile salvare la scelta.",
-            "Aggiornamenti","Cerca ora","Download automatico","Riavvia e aggiorna","Sì","No","Non verificato","Ricerca…","Download in corso…","Pronto","Aggiornato",
-            "Offline","Errore","In uso","Manuale","Si installa alla chiusura, salvo quando avvii il gioco.",
+            "Aggiornamenti","Cerca ora","Download automatico","Riavvia e aggiorna","Sì","No","Non verificato","Ricerca…","Download in corso…","Aggiornamento pronto","Aggiornato",
+            "Offline","Aggiornamento non riuscito","In uso","Versione locale più recente","Si installa alla chiusura, salvo quando avvii il gioco.",
             "Riavvia il launcher per installare l’aggiornamento.","Controlla la connessione e riprova.",
             "Chiudi il gioco, il gestore di mod e gli altri launcher.","Riprova o verifica i permessi della cartella.",
-            "Nel frattempo puoi giocare.","Il launcher scarica gli aggiornamenti all’avvio.","Scegli Cerca ora per scaricare gli aggiornamenti."
+            "Nel frattempo puoi giocare.","Il launcher scarica gli aggiornamenti all’avvio.","Scegli Cerca ora per scaricare gli aggiornamenti.",
+            "Installata","Ultima versione","Disponibile","Hai l’ultima versione","Pronta per l’installazione",
+            "Ultimo controllo","Il download automatico è disattivato."
         }
     };
     internal static int Current=3;
