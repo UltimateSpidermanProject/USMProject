@@ -90,6 +90,13 @@ internal static class Game {
         using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan))
         using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","").ToLowerInvariant();
     }
+    // Each path has one or more (byte count, SHA-256) pairs. A null digest
+    // checks size only, before the file is opened for content verification.
+    static bool MatchesFile(string[] row,long length,string digest){
+        for(int i=1;i+1<row.Length;i+=2)
+            if(long.Parse(row[i])==length && (digest==null || row[i+1]==digest))return true;
+        return false;
+    }
     internal static Inspection Check(string input,bool full,Action<int,string> progress,CancellationToken token) {
         var result=new Inspection();
         try {
@@ -114,14 +121,16 @@ internal static class Game {
                 try{
                     var info=new FileInfo(Path.Combine(dir,file));
                     if(!info.Exists)errors[i]=Words.Get(TextId.Missing)+" "+file;
-                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file;
+                    else if(!MatchesFile(f,info.Length,null))errors[i]=Words.Get(TextId.Size)+" "+file;
                     else {
                         string k=file+"\t"+f[1]+"\t"+f[2]+"\t"+info.LastWriteTimeUtc.Ticks+"\t"+info.CreationTimeUtc.Ticks;
-                        if(full || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
+                        // Always hash files with known variants, even if timestamps were preserved.
+                        bool cacheable=f.Length==3 && !file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase);
+                        if(full || !cacheable || !known.Contains(k)) {
                             Interlocked.Increment(ref hashed);
-                            if(Hash(info.FullName)!=f[2])errors[i]=Words.Get(TextId.Changed)+" "+file;
+                            if(!MatchesFile(f,info.Length,Hash(info.FullName)))errors[i]=Words.Get(TextId.Changed)+" "+file;
                         }
-                        stamps[i]=k;
+                        if(cacheable)stamps[i]=k;
                     }
                 }catch(Exception ex){errors[i]=file+" — "+ex.Message;}
                 int n=Interlocked.Increment(ref done);
@@ -131,7 +140,7 @@ internal static class Game {
             result.Errors.AddRange(errors.Where(x=>x!=null));
             token.ThrowIfCancellationRequested();
             if(result.Valid) {
-                foreach(string s in stamps)next.AppendLine(s);
+                foreach(string s in stamps)if(s!=null)next.AppendLine(s);
                 Save(state,next.ToString());
             }
         }catch(OperationCanceledException){throw;}
