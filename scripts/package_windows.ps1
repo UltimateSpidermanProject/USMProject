@@ -1,8 +1,10 @@
-# Package an already built Windows tree. No game installation or signing key is used.
+# Package an already built Windows tree for players and the v1 updater.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Destination,
-    [switch]$Original
+    [switch]$Original,
+    [string]$SigningThumbprint = $env:USMPROJECT_SIGNING_THUMBPRINT,
+    [string]$TimestampUrl = $env:USMPROJECT_TIMESTAMP_URL
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -52,29 +54,50 @@ if (!$compiler) { throw 'Install the Roslyn C# compiler in Visual Studio Build T
 
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 [void][IO.Directory]::CreateDirectory($output)
-$target = Join-Path $output $asset
-$id = [Guid]::NewGuid().ToString('N')
-$pending = Join-Path $output ".$asset.$id.tmp"
-$work = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) "USMProject-package-$id"))
-$built = Join-Path $work 'launcher'
-$probe = Join-Path $work 'probe'
+# Sign temporary copies only. Never fall back to unsigned files on signing errors.
+$signing = $SigningThumbprint -or $TimestampUrl
+if ($signing) {
+    if ($SigningThumbprint -notmatch '^[0-9A-Fa-f]{40}$' -or $TimestampUrl -notmatch '^https://') {
+        throw 'Set a code-signing certificate thumbprint and an HTTPS RFC 3161 timestamp URL.'
+    }
+    $cert = Get-Item -LiteralPath "Cert:\CurrentUser\My\$SigningThumbprint" -ErrorAction Stop
+    if (!$cert.HasPrivateKey -or $cert.NotAfter -lt (Get-Date) -or $cert.NotBefore -gt (Get-Date)) {
+        throw 'The signing certificate is unavailable or outside its validity period.'
+    }
+    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
+    $tool = Get-ChildItem -Path "$kits\*\x64\signtool.exe" |
+        Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+    if (!$tool) { throw 'Install SignTool from the Windows SDK.' }
+} else {
+    Write-Warning 'No Authenticode certificate configured. Windows cannot verify the publisher of unsigned executables.'
+}
+
+function Set-PublisherSignature([string]$Path) {
+    & $tool.FullName sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $Path | Out-Host
+    if ($LASTEXITCODE) { throw "Authenticode signing failed for $Path." }
+    & $tool.FullName verify /pa /all /tw $Path | Out-Host
+    if ($LASTEXITCODE) { throw "Authenticode verification failed for $Path." }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint) {
+        throw "Unexpected publisher or missing trusted timestamp in $Path."
+    }
+}
+
+function New-WindowsArchive([bool]$portable) {
+$entryName = if ($portable) { 'USMProject.exe' } else { 'OpenUSM.exe' }
+$archiveName = if ($portable) { $asset.Replace('.zip','-Portable.zip') } else { $asset }
+$target = Join-Path $output $archiveName
+$pending = Join-Path $output ".$archiveName.$id.tmp"
+$probe = Join-Path $work $archiveName
 try {
     [void][IO.Directory]::CreateDirectory($probe)
-    & "$launcher\build.ps1" -Portable -Destination $built -Compiler $compiler -Original:$Original | Out-Host
-    [IO.File]::WriteAllText("$built\USMProject.edition",$edition,[Text.Encoding]::ASCII)
-
-    # The manifest is ordered. Never enumerate an output directory or include its metadata.
-    $sources = @{}
     $stamp = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
     $archive = [IO.Compression.ZipFile]::Open($pending,[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($name in $names) {
-            if ($name -cnotmatch '^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$' -or $sources.ContainsKey($name)) {
-                throw "Invalid or duplicate update path: $name"
-            }
-            $base = if ($name -cin 'OpenUSM.exe','USMProject.edition') { $built } else { $repo }
-            $sources[$name] = [IO.Path]::Combine($base,$name)
-            $entry = $archive.CreateEntry($name,[IO.Compression.CompressionLevel]::Optimal)
+            $pathInZip = if ($portable) { $name.Replace('OpenUSM','USMProject') } else { $name }
+            $entry = $archive.CreateEntry($pathInZip,[IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = $stamp
             $inputFile = [IO.File]::OpenRead($sources[$name])
             try {
@@ -93,11 +116,12 @@ try {
         for ($i=0; $i -lt $names.Length; ++$i) {
             $name = $names[$i]
             $entry = $archive.Entries[$i]
-            if ($entry.FullName -cne $name -or $entry.Length -le 0 -or $entry.Length -gt $remaining) {
+            $expectedName = if ($portable) { $name.Replace('OpenUSM','USMProject') } else { $name }
+            if ($entry.FullName -cne $expectedName -or $entry.Length -le 0 -or $entry.Length -gt $remaining) {
                 throw "Unexpected entry or size at $name"
             }
             $remaining -= $entry.Length
-            $path = [IO.Path]::Combine($probe,$name)
+            $path = [IO.Path]::Combine($probe,$expectedName)
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$path)
             if ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $sources[$name]).Hash) {
@@ -107,7 +131,7 @@ try {
         }
     } finally { $archive.Dispose() }
 
-    $info = [Diagnostics.ProcessStartInfo]::new("$probe\OpenUSM.exe","--update-probe $version $edition")
+    $info = [Diagnostics.ProcessStartInfo]::new("$probe\$entryName","--update-probe $version $edition")
     $info.WorkingDirectory = $probe
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -128,6 +152,37 @@ try {
     Write-Output $target
 } finally {
     if ([IO.File]::Exists($pending)) { Remove-Item -LiteralPath $pending -Force }
+}
+}
+
+# Both archive layouts must carry the same signed bytes, including timestamps.
+$id = [Guid]::NewGuid().ToString('N')
+$work = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) "USMProject-package-$id"))
+$built = Join-Path $work 'files'
+try {
+    & "$launcher\build.ps1" -Portable -Destination $built -Compiler $compiler -Original:$Original | Out-Host
+    [IO.File]::WriteAllText("$built\USMProject.edition",$edition,[Text.Encoding]::ASCII)
+    $sources = @{}
+    foreach ($name in $names) {
+        if ($name -cnotmatch '^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$' -or $sources.ContainsKey($name)) {
+            throw "Invalid or duplicate update path: $name"
+        }
+        $localName = $name.Replace('OpenUSM','USMProject')
+        $path = Join-Path $built $localName
+        if ($localName -cnotin 'USMProject.exe','USMProject.edition') {
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+            Copy-Item -LiteralPath (Join-Path $repo $localName) -Destination $path
+        }
+        $sources[$name] = $path
+    }
+    if ($signing) {
+        foreach ($name in $names) {
+            if ($name -match '\.(exe|dll)$') { Set-PublisherSignature $sources[$name] }
+        }
+    }
+    New-WindowsArchive $false
+    New-WindowsArchive $true
+} finally {
     if ([IO.Directory]::Exists($work) -and (Resolve-Path -LiteralPath $work).ProviderPath -eq $work) {
         Remove-Item -LiteralPath $work -Recurse -Force
     }

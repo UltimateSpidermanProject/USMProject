@@ -63,7 +63,7 @@ namespace UsmModTool.Gui
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(typeof(Shell).Assembly.Location);
             Theme.Dark = Ws.Settings["theme"] != "light";
             Theme.Scale = scale > 0 ? scale : Dpi() / 96f;
-            Text = "OpenUSM Mods"; AllowDrop = true; BackColor = Window;
+            Text = "USMProject Mods"; AllowDrop = true; BackColor = Window;
             var room = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(S(1280), room.Width - S(40)), Math.Min(S(780), room.Height - S(60)));
             Smallest();
@@ -296,7 +296,7 @@ namespace UsmModTool.Gui
         }
         internal void ChooseFile()
         {
-            using (var d = new OpenFileDialog { Filter = L.T("OpenUSM mods") + "|*.zip;mod.json", RestoreDirectory = true, Multiselect = true })
+            using (var d = new OpenFileDialog { Filter = L.T("USMProject mods") + "|*.zip;mod.json", RestoreDirectory = true, Multiselect = true })
                 if (d.ShowDialog(this) == DialogResult.OK) Import(d.FileNames);
         }
         internal void ChooseFolder()

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 
 namespace openusm::mods {
@@ -301,7 +302,7 @@ INT_PTR CALLBACK recovery_proc(HWND box,UINT msg,WPARAM wp,LPARAM) {
             return control;
         };
         const auto body=add(100,L"STATIC",
-            L"OpenUSM closed unexpectedly while mods were enabled.\n\n"
+            L"USMProject closed unexpectedly while mods were enabled.\n\n"
             L"Choose how to start this session. Your mod settings will not change.",
             SS_LEFT,{12,10,267,58});
         const auto safe=add(IDYES,L"BUTTON",L"Start without mods",WS_TABSTOP|BS_DEFPUSHBUTTON,{52,64,157,82});
@@ -327,13 +328,13 @@ bool start_without_mods() {
     struct Template {
         DLGTEMPLATE window;
         WORD menu,window_class;
-        WCHAR title[8];
+        WCHAR title[std::size(L"USMProject")];
         WORD point_size;
         WCHAR font[9];
     };
     alignas(DWORD) static const Template resources={
         {WS_POPUP|WS_CAPTION|DS_MODALFRAME|DS_CENTER|DS_SETFONT,0,0,0,0,279,93},
-        0,0,L"OpenUSM",9,L"Segoe UI"
+        0,0,L"USMProject",9,L"Segoe UI"
     };
     // A failed prompt must not immediately reload possibly broken mods.
     return DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&resources.window,nullptr,recovery_proc,0)!=IDNO;

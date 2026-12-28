@@ -106,6 +106,23 @@ OPENUSM_TEST(FootCapsule, steps_down_and_ledges) {
     CHECK(!stood && at[2] > 1.4f && at[2] < 2);  // over the 0.8 step, not over the 2.2 one
 }
 
+// A shallow approach to a long facade still has to take away the inward
+// component (0x6035D0), even when almost all the step is parallel to it.
+OPENUSM_TEST(FootCapsule, shallow_contact_keeps_both_heroes_outside_the_wall) {
+    auto s = floor_with(0);
+    slab(s,1,2,4);
+    for (const bool venom : {false,true}) {
+        const auto body = foot_capsule(venom,venom ? 0.95f : kOffset);
+        const Point from{4,0,1-body.radius-0.012f};
+        const Point to{4.2f,0,from[2]+0.016f};
+        Point velocity{12,0,0.96f};
+        const auto at = sweep_foot_capsule(CollisionSurface(s),body,from,to,&velocity);
+        CHECK(at[2] <= 1-body.radius && at[2] > from[2]);
+        CHECK(std::fabs(at[0]-to[0]) < 1e-3f);
+        CHECK(std::fabs(velocity[2]) < 1e-3f && std::fabs(velocity[0]-12) < 1e-3f);
+    }
+}
+
 OPENUSM_TEST(FootCapsule, slides_along_a_wall_and_stops_in_a_corner) {
     std::vector<Triangle> s = floor_with(0);
     append_box_surface(s,{5,2,0},{{{1,0,0},{0,2,0},{0,0,20}}});

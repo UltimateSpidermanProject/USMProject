@@ -1,4 +1,4 @@
-# Contributing to OpenUSM
+# Contributing to USMProject
 
 Use the issue forms to report a problem or suggest a change. A useful report includes the edition, build, Windows version, graphics card, exact steps, and what you expected to see. Mention which mods were enabled and whether you can reproduce the problem without them.
 

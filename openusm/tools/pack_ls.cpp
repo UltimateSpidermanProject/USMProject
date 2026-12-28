@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
 
     // openusm StringHash of the root, so a tool run can be keyed in a log.
     // NOT the retail string hash -- see core/string_hash.h.
-    std::printf("\nopenusm hash_string_view(root) = 0x%08X  (NOT the retail hash)\n",
+    std::printf("\nUSMProject hash_string_view(root) = 0x%08X  (NOT the retail hash)\n",
                 openusm::hash_string_view(root));
 
     return kExitOk;

@@ -1,12 +1,12 @@
-# OpenUSM Mods
+# USMProject Mods
 
 To choose an image for a texture mod, open the [asset browser](../docs/modding/index.html), choose the source pack and check **Shaders & materials**. See [Texture shaders and alpha](../docs/TEXTURE_SHADERS.md) for the channel layout, shared materials and differences between Original and Remaster.
 
-OpenUSM Mods brings the OpenUSM mod library, profiles, conflict resolution, mod creation and viewers for models, animations and textures into one window.
+USMProject Mods brings the USMProject mod library, profiles, conflict resolution, mod creation and viewers for models, animations and textures into one window.
 
-Run `Mods.cmd` in the OpenUSM folder or open `modtool\bin\OpenUSMMods.exe`. You need 64-bit Windows with .NET Framework 4.7.2 or later. Keep `OpenUSMMods.exe`, `usm_anim.dll` (used by the animation viewer) and `LICENSE` together.
+Run `Mods.cmd` in the USMProject folder or open `modtool\bin\USMProjectMods.exe`. You need 64-bit Windows with .NET Framework 4.7.2 or later. Keep `USMProjectMods.exe`, `usm_anim.dll` (used by the animation viewer) and `LICENSE` together.
 
-On first launch, OpenUSM Mods uses your Windows display language when available and falls back to English. Choose **English**, **Español**, **Deutsch**, **Français** or **Italiano** in the language selector next to the **Settings** gear at the top right. Your choice takes effect immediately and is saved for the next launch. This guide uses the English labels.
+On first launch, USMProject Mods uses your Windows display language when available and falls back to English. Choose **English**, **Español**, **Deutsch**, **Français** or **Italiano** in the language selector next to the **Settings** gear at the top right. Your choice takes effect immediately and is saved for the next launch. This guide uses the English labels.
 
 ## The window
 
@@ -45,7 +45,7 @@ Notifications appear at the bottom and disappear automatically. Error messages s
 2. To add your own mod or one you downloaded, use **Import a mod** for a ZIP or `mod.json`, or **Import folder** for an unpacked mod. You can also drop several files or folders onto the window at once. Each mod needs a unique ID. Dropping a texture, model or sound opens **New mod** with that file.
 3. In **Library**, switch on the mods you want. Search checks the name, author, ID, tags, target, pack and file.
 4. Clear the search and set the filter to **All** to drag rows into load order. You can also select a mod and press **Alt + ↑** or **Alt + ↓**, or use the arrow buttons below the list. When two enabled mods change the same resource, the one lower in the list wins.
-5. Choose the edition if the selector is visible, then click **Play**. This saves the list and runs `Play.cmd` with that edition. Use **Save** to keep your changes without launching the game. If OpenUSM was already open, restart it to apply all changes.
+5. Choose the edition if the selector is visible, then click **Play**. This saves the list and starts that edition through `USMProject.exe` in the portable package or `Play.cmd` in a source build. Use **Save** to keep your changes without launching the game. If USMProject was already open, restart it to apply all changes.
 6. Select added suit variants in the game's **Costumes** tab. The mod manager keeps your selection.
 
 ## Shortcuts
@@ -66,7 +66,7 @@ Notifications appear at the bottom and disappear automatically. Error messages s
 
 Use **Tab** and the arrow keys to navigate the entire app. When the 3D model has focus, the arrows rotate it, **+** and **−** zoom in and out, and **Home** centers it.
 
-If the game or another window changes the mod list, OpenUSM Mods reloads it when the window regains focus. If you also have unsaved changes, it warns you and leaves them untouched.
+If the game or another window changes the mod list, USMProject Mods reloads it when the window regains focus. If you also have unsaved changes, it warns you and leaves them untouched.
 
 ## Choosing an example
 
@@ -120,7 +120,7 @@ Click **New mod** on the toolbar, enter a name and author, then add or drop your
 | `sound` | WAV | Sound effect |
 | `pack` | PCPACK | Name of the entire pack |
 
-For an added Spider-Man suit, the in-game Costumes gallery renders a portrait from the model and its textures if you omit the image. To supply your own artwork for the gallery and the mod manager’s details pane, place `preview.png` beside `mod.json`. The limits are 4 MiB, 4096 pixels per side and 4,194,304 pixels total. The editor checks keys, types, format version 1, IDs, paths, extensions, file sizes and whether the files exist. OpenUSM checks actual asset compatibility at load time.
+For an added Spider-Man suit, the in-game Costumes gallery renders a portrait from the model and its textures if you omit the image. To supply your own artwork for the gallery and the mod manager’s details pane, place `preview.png` beside `mod.json`. The limits are 4 MiB, 4096 pixels per side and 4,194,304 pixels total. The editor checks keys, types, format version 1, IDs, paths, extensions, file sizes and whether the files exist. USMProject checks actual asset compatibility at load time.
 
 ## Original game viewer
 
@@ -136,17 +136,17 @@ The viewer reads the original packs and leaves them unchanged. If it can't find 
 
 ## Data and recovery
 
-Paths are relative to the executable's location. `<OpenUSM>` is the folder containing `modtool`.
+Paths are relative to the executable's location. `<USMProject>` is the folder containing `modtool`.
 
 | Purpose | Folder or file |
 | --- | --- |
-| Library | `<OpenUSM>\openusm\mods` |
+| Library | `<USMProject>\openusm\mods` |
 | Mod list read by the game | `%LOCALAPPDATA%\OpenUSM\mods.json` |
 | This app's language, theme and game folder | `%LOCALAPPDATA%\OpenUSM\modtool.json` |
-| Original game, read-only | `<OpenUSM>\pc\Ultimate Spider-Man` or the folder selected in Settings |
-| Profiles | `<OpenUSM>\modtool\Perfiles` |
-| Backups and removed mods | `<OpenUSM>\modtool\Respaldos` |
-| ZIP archives and exported assets | `<OpenUSM>\modtool\Exportaciones` |
+| Original game, read-only | `<USMProject>\pc\Ultimate Spider-Man` or the folder selected in Settings |
+| Profiles | `<USMProject>\modtool\Perfiles` |
+| Backups and removed mods | `<USMProject>\modtool\Respaldos` |
+| ZIP archives and exported assets | `<USMProject>\modtool\Exportaciones` |
 
 **Remove from the library** moves a disabled mod's entire folder into `Respaldos\Retirados`. Click **Restore mod** on the toolbar to open **Settings › Backups**. Select a removed mod and click **Put it back in the library**. It returns disabled if its ID is available. The editor and profile saver back up the previous version before replacing it.
 
@@ -164,7 +164,7 @@ powershell -ExecutionPolicy Bypass -File modtool\build.ps1 -Test
 
 The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into `modtool\bin`, alongside `usm_anim.dll` if you've already built the game. Animation playback requires this library. The examples from `openusm\mods_examples` are embedded in the executable. Rebuild the tool when they change.
 
-`-Test` runs `OpenUSMMods.exe --self-test` without opening any windows. It uses a separate library and profile in `build\modtool` and writes the result to `build\modtool\test.log`. To capture every page, use `--captures --size 1280x780 --scale 1.5 --lang en --theme dark --out FOLDER`. **Do not publish screenshots from the viewer** because they contain game material.
+`-Test` runs `USMProjectMods.exe --self-test` without opening any windows. It uses a separate library and profile in `build\modtool` and writes the result to `build\modtool\test.log`. To capture every page, use `--captures --size 1280x780 --scale 1.5 --lang en --theme dark --out FOLDER`. **Do not publish screenshots from the viewer** because they contain game material.
 
 ## Interface code
 
@@ -183,4 +183,4 @@ The toolbar draws its own icons. Other controls use Windows fonts. No external i
 
 ## Credits
 
-Adapted from **USM Mod Tool**, copyright © 2026 USM Mod Tool contributors, under the MIT license included in `LICENSE` and `bin\LICENSE`. OpenUSM Mods retains the viewer, pack reader, exporter, icon, Windows manifest and animation library. This version manages mods through the OpenUSM library.
+Adapted from **USM Mod Tool**, copyright © 2026 USM Mod Tool contributors, under the MIT license included in `LICENSE` and `bin\LICENSE`. USMProject Mods retains the viewer, pack reader, exporter, icon, Windows manifest and animation library. This version manages mods through the USMProject library.

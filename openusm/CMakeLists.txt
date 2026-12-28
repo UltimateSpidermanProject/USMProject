@@ -378,6 +378,7 @@ if(OPENUSM_BUILD_TESTS)
     tests/test_ai_team.cpp
     tests/test_mission_text.cpp
     tests/test_control_texts.cpp
+    tests/test_controller_state.cpp
     tests/test_combat_rules.cpp
     tests/test_hero_vitals.cpp
     tests/test_combat_motion.cpp
@@ -448,8 +449,12 @@ if(OPENUSM_BUILD_TESTS)
     tests/test_unlockables.cpp
     tests/test_save_game.cpp
     tests/test_save_load_menu.cpp
+    tests/test_vulkan_devices.cpp
   )
 
+  # The enumeration tests use only the bundled Vulkan types, without a loader or GPU.
+  set_source_files_properties(tests/test_vulkan_devices.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan")
   target_include_directories(openusm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(openusm_tests PRIVATE openusm_core)
   if(MSVC)  # game folders with accents: the tests read their path from the environment as UTF-8
@@ -548,12 +553,12 @@ if(OPENUSM_BUILD_TOOLS)
   if(WIN32)
     add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp
                    tools/mods_runtime.cpp tools/collector_session.cpp tools/collector_video.cpp # MODS: in-memory resources and collector extras
-                   tools/ui_language.cpp)
+                   tools/ui_language.cpp tools/controller_win32.cpp)
     if(OPENUSM_REMASTER)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()
     target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
-    target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 windowscodecs ole32 uuid)
+    target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
     # The viewer holds a whole district, its audio banks and the 2D canvases;
     # a 32-bit build can use 4 GB on 64-bit Windows when marked for it.
@@ -583,10 +588,10 @@ if(OPENUSM_BUILD_TOOLS)
         message(FATAL_ERROR "OPENUSM_GAME_ICON file not found: ${OPENUSM_GAME_ICON}")
       endif()
       enable_language(RC)
-      configure_file("${OPENUSM_GAME_ICON}" "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico" COPYONLY)
-      set(icon_rc "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.rc")
-      file(GENERATE OUTPUT "${icon_rc}" CONTENT "101 ICON \"${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico\"\n")
-      set_source_files_properties("${icon_rc}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/OpenUSM.ico")
+      configure_file("${OPENUSM_GAME_ICON}" "${CMAKE_CURRENT_BINARY_DIR}/USMProject.ico" COPYONLY)
+      set(icon_rc "${CMAKE_CURRENT_BINARY_DIR}/USMProject.rc")
+      file(GENERATE OUTPUT "${icon_rc}" CONTENT "101 ICON \"${CMAKE_CURRENT_BINARY_DIR}/USMProject.ico\"\n")
+      set_source_files_properties("${icon_rc}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/USMProject.ico")
       foreach(tool IN ITEMS asset_viewer_win32 pack_model pack_texture movie_bridge32)
         if(TARGET ${tool})
           target_sources(${tool} PRIVATE "${icon_rc}")
@@ -699,7 +704,7 @@ endif()
 
 # Prepare the notices for CMake installs and both Windows build paths.
 set(license_dir "${CMAKE_CURRENT_BINARY_DIR}/licenses")
-configure_file(../LICENSE "${license_dir}/OpenUSM.txt" COPYONLY)
+configure_file(../LICENSE "${license_dir}/USMProject.txt" COPYONLY)
 configure_file(../modtool/LICENSE "${license_dir}/Mod-manager-MIT.txt" COPYONLY)
 configure_file(third_party/volk/LICENSE.txt "${license_dir}/Volk-MIT.txt" COPYONLY)
 configure_file(third_party/vulkan/LICENSE-Apache-2.0.txt "${license_dir}/Vulkan-Apache-2.0.txt" COPYONLY)
@@ -726,7 +731,7 @@ install(DIRECTORY engine/
 # Configuration summary
 # ---------------------------------------------------------------------------
 message(STATUS "")
-message(STATUS "openusm ${PROJECT_VERSION}")
+message(STATUS "USMProject ${PROJECT_VERSION}")
 message(STATUS "  build type   : ${CMAKE_BUILD_TYPE}")
 message(STATUS "  C++ standard : ${CMAKE_CXX_STANDARD}")
 message(STATUS "  tests        : ${OPENUSM_BUILD_TESTS}")

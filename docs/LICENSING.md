@@ -1,6 +1,6 @@
 # Code and distribution
 
-The [OpenUSM Noncommercial License](../LICENSE) covers original contributions supplied under those terms. You can download, study, build, modify and share them for free for noncommercial purposes. Keep the notices and identify your changes when sharing a build or fork. Selling a build, charging for early access or monetizing its download requires separate permission.
+The [Noncommercial License](../LICENSE) covers original contributions supplied under those terms. You can download, study, build, modify and share them for free for noncommercial purposes. Keep the notices and identify your changes when sharing a build or fork. Selling a build, charging for early access or monetizing its download requires separate permission.
 
 This is a source-available license. The [Open Source Definition](https://opensource.org/osd) permits commercial use, so we do not describe these terms as an open source license.
 
@@ -8,7 +8,7 @@ This is a source-available license. The [Open Source Definition](https://opensou
 
 | Material | Terms |
 | --- | --- |
-| Original OpenUSM code and documentation released under the project license | [OpenUSM Noncommercial License 1.0](../LICENSE) |
+| Original USMProject code and documentation released under the project license | [Noncommercial License 1.0](../LICENSE) |
 | Desktop mod manager source in `modtool/` | [MIT](../modtool/LICENSE), including its existing commercial permissions |
 | Vulkan headers and Volk | [Apache-2.0](../openusm/third_party/vulkan/LICENSE-Apache-2.0.txt) and the MIT notice in [volk.h](../openusm/third_party/volk/volk.h), respectively |
 | Game data, original artwork, music, characters, trademarks and other third-party material | No permission from this project. Players supply their own PC installation. |

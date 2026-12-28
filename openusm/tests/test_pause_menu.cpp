@@ -165,6 +165,22 @@ OPENUSM_TEST(PauseMenu, up_down_wrap_ten_slots_and_skip_the_hero_switch) {
     CHECK_TRUE(!texts[8].visible);
 }
 
+OPENUSM_TEST(PauseMenu, recovery_only_uses_the_blank_slot_in_opted_in_free_roam) {
+    Context ctx;
+    ctx.offer_recovery = true;
+    auto menu = opened(ctx);
+    menu.input(Button::Up,ctx);
+    menu.input(Button::Cross,ctx);
+    CHECK_TRUE(has(menu.take_commands(),Command::ReturnToBugle));
+    ctx.set_mission("s03_rhino_rampage",0);
+    CHECK_TRUE(!ctx.can_recover());
+    auto mission = opened(ctx);
+    mission.input(Button::Up,ctx);
+    mission.input(Button::Cross,ctx);
+    CHECK_TRUE(!has(mission.take_commands(),Command::ReturnToBugle));
+    CHECK_TRUE(mission.active() == Menu::Transition);
+}
+
 OPENUSM_TEST(PauseMenu, root_texts_follow_the_retail_colours_and_labels) {
     Context ctx;
     auto menu = opened(ctx);

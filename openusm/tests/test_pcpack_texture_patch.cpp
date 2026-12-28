@@ -124,7 +124,7 @@ OPENUSM_TEST(PcPackTexturePatch, edits_explicit_duplicate_row_and_decodes_in_ope
         CHECK_OK(verified, "outside image interval is byte-identical");
         CHECK_EQ(*verified, std::size_t{2});
         const auto decoded = openusm::format::decode_dds_image(f.pack.data() + f.second, patch->payload_size);
-        CHECK_OK(decoded, "edited resource uses the existing OpenUSM decoder");
+        CHECK_OK(decoded, "edited resource uses the existing USMProject decoder");
         CHECK_EQ(decoded->rgba[0], 0); CHECK_EQ(decoded->rgba[1], 255);
         CHECK_EQ(decoded->rgba[2], 0); CHECK_EQ(decoded->rgba[3], 255);
     }
@@ -191,7 +191,7 @@ OPENUSM_TEST(PcPackTexturePatch, preserves_and_decodes_all_declared_mips) {
     CHECK_OK(patch, "full standard mip tail remains supported");
     for (std::uint32_t mip = 0; mip < 3; ++mip) {
         const auto decoded = openusm::format::decode_dds_image(f.pack.data() + f.first, patch->payload_size, mip);
-        CHECK_OK(decoded, "each changed mip decodes in OpenUSM");
+        CHECK_OK(decoded, "each changed mip decodes in USMProject");
         CHECK_EQ(decoded->rgba[1], 255);
     }
 }
@@ -259,7 +259,7 @@ OPENUSM_TEST(PcPackTexturePatch, relocation_preserves_old_bytes_except_explicit_
     CHECK_EQ(index->tl_entries[1].payload_offset, static_cast<std::uint64_t>(f.second));
     CHECK_EQ((*output)[2048 + 108], 0); // Original caps/reserved word preserved.
     const auto decoded = openusm::format::decode_dds_image(output->data() + 2048, 160);
-    CHECK_OK(decoded, "OpenUSM decodes relocated geometry-sized texture");
+    CHECK_OK(decoded, "USMProject decodes relocated geometry-sized texture");
     CHECK_EQ(decoded->width, 8u); CHECK_EQ(decoded->height, 8u);
     for (std::size_t pixel = 0; pixel < 64; ++pixel) {
         CHECK_EQ(decoded->rgba[pixel * 4 + 1], 255);

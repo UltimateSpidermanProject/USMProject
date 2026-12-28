@@ -1,0 +1,42 @@
+name: Antivirus or SmartScreen warning
+description: Report a warning during a download, launch or update.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep protection enabled. Do not restore blocked files to reproduce a warning.
+        Remove personal details from messages. Do not attach game files or executables.
+  - type: input
+    id: product
+    attributes:
+      label: Security product
+      placeholder: Avast, Microsoft Defender Antivirus, SmartScreen or another product
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Exact warning or detection name
+      description: Include the threat ID if shown. Redact local paths and your username.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Release version and filename
+      placeholder: v1.0.4, USMProject-Windows-Portable.zip, USMProject.exe
+    validations:
+      required: true
+  - type: dropdown
+    id: action
+    attributes:
+      label: When did it happen?
+      options: [Download, Extraction, Launcher startup, Starting the game, Mod manager, Update, Other]
+    validations:
+      required: true
+  - type: input
+    id: digest
+    attributes:
+      label: SHA-256 of the ZIP, if available
+      description: Skip this if the file was removed or quarantined.

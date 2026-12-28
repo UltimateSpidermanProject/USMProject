@@ -34,10 +34,15 @@ function Write-BuildMessage([string]$Message, [string]$Color = 'White') {
   Write-Host "  $Message" -ForegroundColor $Color
   Write-Host ''
 }
+function Write-BuildWarning([string]$Message) {
+  [IO.File]::AppendAllText($log, $Message + [Environment]::NewLine)
+  Write-BuildMessage $Message 'Yellow'
+}
 function Stop-Build([string]$Message) {
   Write-Host ''
   Write-BuildMessage "BUILD FAILED: $Message" 'Red'
   if (Test-Path -LiteralPath $log) {
+    [IO.File]::AppendAllText($log, "BUILD FAILED: $Message" + [Environment]::NewLine)
     # Ninja can fail before cl.exe starts. Include its reason and localized MSVC errors.
     $errors = Select-String -LiteralPath $log -Encoding UTF8 -Pattern '^ninja: (?:fatal: |error: )|^CMake Error|\berror\b.*\b(?:C|D|LNK|RC|MSB|CS)\d{4,5}\b' |
       Select-Object -Last 8
@@ -48,6 +53,7 @@ function Stop-Build([string]$Message) {
     }
     Write-BuildMessage "Full log: $log" 'Yellow'
   }
+  Write-BuildMessage 'To play without compiling, download the portable Windows ZIP from https://github.com/UltimateSpidermanProject/USMProject/releases/latest'
   exit 1
 }
 
@@ -62,7 +68,10 @@ function Find-Tools {
     $own = "$found\Common7\IDE\CommonExtensions\Microsoft\CMake\$($pair[2])\$($pair[1])"
     if (Test-Path -LiteralPath $own) { $tools[$pair[0]] = $own; continue }
     $other = Get-Command $pair[1] -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $other) { return $null }
+    if (-not $other) {
+      if ($pair[0] -eq 'Ninja') { continue }
+      return $null
+    }
     $tools[$pair[0]] = $other.Source
   }
   if (-not (Test-Path -LiteralPath $tools.Vars)) { return $null }
@@ -70,11 +79,11 @@ function Find-Tools {
 }
 
 Write-Host ''
-Write-Host '  OpenUSM' -ForegroundColor Red
+Write-Host '  USMProject' -ForegroundColor Red
 Write-Host ''
 $tools = Find-Tools
 if (-not $tools) {
-  Write-BuildMessage 'OpenUSM needs the free Microsoft C++ Build Tools.' 'Yellow'
+  Write-BuildMessage 'USMProject needs the free Microsoft C++ Build Tools.' 'Yellow'
   Write-Host '  1  Install with winget. This requires permission, a 2 GB download and about 7 GB of free disk space.'
   Write-Host '  2  Download the installer from https://visualstudio.microsoft.com/visual-cpp-build-tools/'
   Write-Host '     Select "Desktop development with C++" and run BUILD.bat again after installation.'
@@ -114,7 +123,7 @@ function Use-ToolEnvironment([string]$Kind) {
   foreach ($name in $set.Keys) { [Environment]::SetEnvironmentVariable($name, $set[$name]) }
   $env:VSLANG = '1033'  # messages in English: Ninja reads one of them
 }
-# Runs a program, keeps everything in the log and shows the progress of Ninja on one line.
+# Runs a program, keeps everything in the log and shows build progress on one line.
 function Invoke-Logged([string]$Program, [string[]]$Arguments) {
   $script:ninjaLoadFailed = $false
   $writer = New-Object IO.StreamWriter($log, $true, (New-Object Text.UTF8Encoding $false))
@@ -123,20 +132,27 @@ function Invoke-Logged([string]$Program, [string[]]$Arguments) {
   try {
     & $Program @Arguments 2>&1 | ForEach-Object {
       $line = "$_"; $writer.WriteLine($line)
-      if ($line -match '^\s*ninja: error: .*loading .*?(?:rules|build)\.ninja') {
+      if ($line -match '^\s*ninja: (?:fatal: |error: )?.*loading .*?(?:rules|build)\.ninja') {
         $script:ninjaLoadFailed = $true
       } elseif ($line -match '^\[(\d+)/(\d+)\]') {
         $done = [int]$Matches[1]; $all = [int]$Matches[2]
         Write-Host ("`r    {0,3}%  {1}/{2}  {3:mm\:ss}   " -f [int](100 * $done / $all), $done, $all, $clock.Elapsed) -NoNewline
+      } elseif ($line -match '^\[\s*(\d+)%\]') {
+        Write-Host ("`r    {0,3}%  {1:mm\:ss}   " -f [int]$Matches[1], $clock.Elapsed) -NoNewline
       }
     }
     return $LASTEXITCODE
   } finally { $ErrorActionPreference = $kept; $writer.Dispose(); Write-Host '' }
 }
 
-if ($env:CLEAN -eq '1' -and (Test-Path -LiteralPath "$build\obj-win")) { Remove-Item -LiteralPath "$build\obj-win" -Recurse -Force }
+function Clear-ObjectDirectories {
+  foreach ($folder in "$build\obj-win", "$build\obj-win-nmake") {
+    if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+  }
+}
+if ($env:CLEAN -eq '1') { Clear-ObjectDirectories }
 [void][IO.Directory]::CreateDirectory($out)
-[IO.File]::WriteAllText($log, "OpenUSM $(Get-Date -Format s)`r`n$($tools.Root)`r`n")
+[IO.File]::WriteAllText($log, "USMProject $(Get-Date -Format s)`r`n$($tools.Root)`r`n")
 # The compilers fail with some names, such as "D:\Games & more", and with very long ones: the project
 # is then seen through a drive letter, which is taken away at the end.
 $work = $OpenUsmRoot.TrimEnd('\'); $drive = ''
@@ -145,28 +161,41 @@ if ($work -notmatch '^[A-Za-z]:[\w \\.+-]*$' -or $work -match '[^\x20-\x7e]' -or
   $free = @('XWVUTSRQPONMLKJIHG'.ToCharArray() | ForEach-Object { "${_}:" } | Where-Object { -not [IO.Directory]::Exists("$_\") })
   $last = if ([IO.File]::Exists($kept)) { [IO.File]::ReadAllText($kept).Trim() } else { '' }
   $drive = if ($free -contains $last) { $last } else { $free | Select-Object -First 1 }
-  if (-not $drive) { Stop-Build 'No drive letter is available for this path. Move the project to a short path such as C:\Games\OpenUSM.' }
-  if ($drive -ne $last -and (Test-Path -LiteralPath "$build\obj-win")) { Remove-Item -LiteralPath "$build\obj-win" -Recurse -Force }
+  if (-not $drive) { Stop-Build 'No drive letter is available for this path. Move the project to a short path such as C:\Games\USMProject.' }
+  if ($drive -ne $last) { Clear-ObjectDirectories }
   [IO.File]::WriteAllText($kept, $drive)
   & subst.exe $drive $work
-  if (-not [IO.Directory]::Exists("$drive\openusm")) { Stop-Build 'Could not map this folder. Move the project to a short path such as C:\Games\OpenUSM.' }
+  if (-not [IO.Directory]::Exists("$drive\openusm")) { Stop-Build 'Could not map this folder. Move the project to a short path such as C:\Games\USMProject.' }
   $work = $drive
 }
 try {
 $obj = "$work\build\obj-win"
 [void][IO.Directory]::CreateDirectory("$obj\bridge")
-if (Get-Process asset_viewer_win32, OpenUSMMods -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($OpenUsmRoot, 'OrdinalIgnoreCase') }) {
+if (Get-Process asset_viewer_win32, USMProjectMods, OpenUSMMods -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($OpenUsmRoot, 'OrdinalIgnoreCase') }) {
   Stop-Build 'Close the game and mod manager running from this folder and try again.'
 }
-$free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
-$jobs = if ($env:JOBS) { [int]$env:JOBS } else { [Math]::Max(1, [Math]::Min([Environment]::ProcessorCount, [int]($free / 0.8))) }
+$jobs = if ($env:JOBS) { [int]$env:JOBS } else {
+  $free = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).FreePhysicalMemory / 1MB
+  [Math]::Max(1, [Math]::Min([Environment]::ProcessorCount, [int]($free / 0.8)))
+}
 
 function Test-NinjaManifest {
+  $valid = $true
   foreach ($file in "$obj\build.ninja", "$obj\CMakeFiles\rules.ninja") {
-    $info = [IO.FileInfo]::new($file)
-    if (-not $info.Exists -or $info.Length -eq 0) { return $false }
+    try {
+      $stream = [IO.File]::OpenRead($file)
+      try {
+        if ($stream.ReadByte() -lt 0) {
+          Write-BuildWarning "Ninja file is empty: $file"
+          $valid = $false
+        }
+      } finally { $stream.Dispose() }
+    } catch {
+      Write-BuildWarning "Cannot read $file ($($_.Exception.GetBaseException().GetType().Name))"
+      $valid = $false
+    }
   }
-  return $true
+  return $valid
 }
 
 Write-BuildMessage '[1/4] Preparing the build'
@@ -181,35 +210,59 @@ if ($env:OPENUSM_GAME_ICON) {
   $gameForIcon=Find-Game
   if ($gameForIcon -and [IO.File]::Exists("$gameForIcon\GameIcon.ico")) { $iconPath=Join-Path $gameForIcon 'GameIcon.ico' }
 }
-$configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)",
-    '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl', '-DOPENUSM_VULKAN=ON', "-DOPENUSM_GAME_ICON=$iconPath")
+$options = @('-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
+    '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl',
+    '-DOPENUSM_VULKAN=ON', "-DOPENUSM_GAME_ICON=$iconPath")
 $targets = if ($What -eq 'all') { @() } else { @('--target', 'asset_viewer_win32', 'usm_anim', 'pack_texture', 'pack_model') }
-for ($attempt = 1; $attempt -le 2; $attempt++) {
+$built = $false
+for ($attempt = 1; $tools.Ninja -and $attempt -le 2; $attempt++) {
+  $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)") + $options
   # CMake can report success with an incomplete pair of Ninja files. Also
   # handle a file becoming unavailable between this check and Ninja opening it.
   if (Invoke-Logged $tools.Cmake $configure) {
     if (-not $ninjaLoadFailed) { Stop-Build 'Could not configure the project.' }
   } elseif (Test-NinjaManifest) {
     Write-BuildMessage '[2/4] Building the game. The last file can take several minutes to compile.'
-    if (-not (Invoke-Logged $tools.Cmake (@('--build', $obj, '-j', "$jobs") + $targets))) { break }
+    if (-not (Invoke-Logged $tools.Cmake (@('--build', $obj, '-j', "$jobs") + $targets))) {
+      $built = $true
+      break
+    }
     if (-not $ninjaLoadFailed) { Stop-Build 'Could not build the game.' }
   }
-  if ($attempt -eq 2) {
-    Stop-Build 'Cannot read build.ninja or CMakeFiles\rules.ninja after retrying. Close other builds and extract the ZIP into a new writable folder.'
+  if ($attempt -eq 1) {
+    Write-BuildWarning 'Ninja build files are missing or unreadable. Regenerating them once...'
+    Start-Sleep -Milliseconds 500
   }
-  $retry = 'Ninja build files are missing or unreadable. Regenerating them once...'
-  Write-BuildMessage $retry 'Yellow'
-  [IO.File]::AppendAllText($log, $retry + [Environment]::NewLine)
-  Start-Sleep -Milliseconds 500
+}
+if (-not $built) {
+  # NMake uses the same MSVC environment but its own CMake cache and Makefiles.
+  # Never fall back for a compiler, linker or unrelated configuration error.
+  if (-not (Get-Command nmake.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    Stop-Build 'Ninja is unavailable or its files cannot be read. Install NMake with the Visual C++ build tools or use the portable Windows ZIP.'
+  }
+  Write-BuildWarning 'Ninja unavailable or its build files could not be read. Switching to Microsoft NMake. This build may take longer.'
+  $obj = "$work\build\obj-win-nmake"
+  [void][IO.Directory]::CreateDirectory("$obj\bridge")
+  # A localized /showIncludes prefix can leave NMake's .obj.d files empty.
+  # Let CMake track headers so that changes trigger incremental builds.
+  $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'NMake Makefiles', '-DCMAKE_DEPENDS_USE_COMPILER=OFF') + $options
+  if (Invoke-Logged $tools.Cmake $configure) { Stop-Build 'Could not configure the project with NMake.' }
+  Write-BuildMessage '[2/4] Building the game with NMake. The last file can take several minutes to compile.'
+  if (Invoke-Logged $tools.Cmake (@('--build', $obj) + $targets)) { Stop-Build 'Could not build the game with NMake.' }
 }
 
 Write-BuildMessage '[3/4] Building the movie helper'
 Use-ToolEnvironment 'x64_x86'  # the decoder that comes with the game has 32 bits
-$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE', "/Fo$obj\bridge\", "/Fe$obj\bridge\movie_bridge32.exe",
+# A trailing backslash in a quoted /Fo directory can escape the closing quote in Windows PowerShell.
+$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE',
+    "/Fo$obj\bridge\movie_bridge32.obj", "/Fe$obj\bridge\movie_bridge32.exe",
     "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')
 if ($iconPath) {
-  $resource = "$obj\bridge\OpenUSM.res"
-  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, "$obj\OpenUSM.rc")) { Stop-Build 'Could not compile the movie helper icon.' }
+  $resource = "$obj\bridge\USMProject.res"
+  # A repaired source download can still have the earlier CMakeLists.txt.
+  $iconScript = "$obj\USMProject.rc"
+  if (![IO.File]::Exists($iconScript)) { $iconScript = "$obj\OpenUSM.rc" }
+  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, $iconScript)) { Stop-Build 'Could not compile the movie helper icon.' }
   $bridgeArgs += $resource
 }
 if (Invoke-Logged 'cl.exe' $bridgeArgs) {
@@ -228,13 +281,13 @@ $iconArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$work\launch
 $iconGame = Find-Game
 if ($iconGame) { $iconArgs += @('-GameRoot', $iconGame) }
 if (Invoke-Logged 'powershell.exe' $iconArgs) {
-  Stop-Build 'Could not build the launcher (OpenUSM.exe).'
+  Stop-Build 'Could not build the launcher.'
 }
 } finally { if ($drive) { Set-Location -LiteralPath $PSScriptRoot; & subst.exe $drive /D } }
 Write-BuildMessage ('Build completed in {0:h\:mm\:ss}.' -f $clock.Elapsed) 'Green'
 if (Find-Game) {
   Write-BuildMessage 'Double-click Play.cmd to play or Mods.cmd to manage mods.'
 } else {
-  Write-BuildMessage 'Run OpenUSM.exe and select the game folder containing USM.exe and Data.' 'Yellow'
+  Write-BuildMessage 'Run the launcher and select the game folder containing USM.exe and Data.' 'Yellow'
 }
 exit 0

@@ -49,8 +49,8 @@ if (location.protocol === "file:") {
   preview.className = "direct";
   preview.href = document.querySelector(".film-title a").href;
   const still = new Image();
-  still.src = "media/screenshots/workout.jpg";
-  still.alt = "Watch the OpenUSM trailer on YouTube";
+  still.src = "media/screenshots/usmproject-trailer-v2.jpg";
+  still.alt = "Watch the USMProject trailer on YouTube";
   preview.append(still);
   document.querySelector(".film iframe").replaceWith(preview);
 }

@@ -17,10 +17,12 @@ internal sealed class UpdateService:IDisposable {
     internal DateTime? CheckedAt {get;private set;}
     internal bool Automatic {get;private set;}
     internal UpdatePhase Phase {get;private set;}
+    internal RepairResult BuildStatus {get;private set;}
     internal int Percent {get;private set;}
     internal event Action Changed;
     bool disposed;
     CancellationTokenSource pending;
+    UpdatePackage ready;
 
     internal UpdateService(){
         try{
@@ -28,25 +30,31 @@ internal sealed class UpdateService:IDisposable {
             Automatic=File.Exists(Setting)?File.ReadAllText(Setting).Trim()=="on":UpdatePackage.IsPortable(Game.Home);
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
-    // Launching a game closes the menu without swapping any files. Finish a
-    // verified download on the next normal launch, including when offline.
-    internal static bool ResumePending(){
-        string manifest=Path.Combine(Cache,"release.update");
-        if(!File.Exists(manifest) || !File.Exists(Path.Combine(Cache,"release.zip")) ||
-            File.Exists(Path.Combine(Cache,"failed.txt")))return false;
-        try{
-            using(var service=new UpdateService()){
-                if(!service.Automatic || !UpdateInstaller.ReadManifest(manifest).Newer)return false;
-                UpdateInstaller.Launch(true);
-                return true;
-            }
-        }catch(Exception){return false;}
-    }
     void Show(UpdatePhase phase){
         Phase=phase;
         if(!disposed && Changed!=null)Changed();
     }
-    internal void Start(){
+    internal static RepairResult RepairBuild(){
+        var args=Environment.GetCommandLineArgs();
+        if((args.Length>1 && args[1]=="--rollback") || !BuildRepair.IsSource(Game.Home))
+            return RepairResult.Unchanged;
+        try{
+            using(WaitForInstaller(CancellationToken.None))return BuildRepair.Run(Game.Home);
+        }catch(IOException){return RepairResult.Retry;}
+         catch(UnauthorizedAccessException){return RepairResult.Retry;}
+    }
+    internal async void Start(){
+        // Shown has already acknowledged a successful restart. Wait for the
+        // previous installer to release its lock without blocking the window.
+        // v1 launchers can also install on exit, so check on offline starts too.
+        if(BuildRepair.IsSource(Game.Home)){
+            BuildStatus=await Task.Run(()=>RepairBuild());
+            if(disposed)return;
+            if(pending!=null || Phase!=UpdatePhase.Idle){
+                if(Changed!=null)Changed();
+                return;
+            }
+        }
         if(Automatic)CheckNow(true);else Show(UpdatePhase.Disabled);
     }
     internal void SetAutomatic(bool enabled){
@@ -85,7 +93,7 @@ internal sealed class UpdateService:IDisposable {
             Percent=100;
             // A downloaded package may come from the local cache. Only a live
             // comparison with the signed release can confirm the installed version.
-            if(release.Newer)phase=UpdatePhase.Ready;
+            if(release.Newer){ready=release;phase=UpdatePhase.Ready;}
             else{
                 CheckedAt=DateTime.Now;
                 phase=release.MatchesInstalled?UpdatePhase.Current:UpdatePhase.Ahead;
@@ -189,9 +197,10 @@ internal sealed class UpdateService:IDisposable {
         }
         throw new InvalidDataException("Too many redirects.");
     }
-    internal bool Apply(bool restart){
-        if(disposed || Phase!=UpdatePhase.Ready)return false;
-        try{UpdateInstaller.Launch(restart);return true;}
+    // Only the player's "Restart and update" action can start installation.
+    internal bool Apply(){
+        if(disposed || Phase!=UpdatePhase.Ready || ready==null)return false;
+        try{UpdateInstaller.Launch(ready);return true;}
         catch(UpdateInstaller.BusyException){Show(UpdatePhase.Busy);}
         catch(Exception){Show(UpdatePhase.Failed);}
         return false;

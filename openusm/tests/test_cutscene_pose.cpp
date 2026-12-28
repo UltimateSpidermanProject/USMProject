@@ -1,6 +1,9 @@
 #include "test_harness.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <map>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -8,6 +11,7 @@
 
 #include "core/file_system.h"
 #include "core/retail_string_hash.h"
+#include "format/pcanim.h"
 #include "format/pcanim_preview.h"
 #include "format/pcpack_directory.h"
 #include "format/pcpack_payload.h"
@@ -81,6 +85,89 @@ OPENUSM_TEST(CutsceneState, retained_object_relative_trigger_uses_anchor_and_axe
     ia::Pose turned;
     kept.orient(id,turned);
     CHECK_EQ(turned.up[1],1.0f);
+}
+
+OPENUSM_TEST(CutsceneState, s03_pit_and_subway_use_the_same_wreck) {
+    namespace ow=openusm::world;
+    const auto* corpus=std::getenv("OPENUSM_CORPUS");
+    if (!corpus || !*corpus) SKIP_AT("set OPENUSM_CORPUS for S03 rescue tracks");
+    const std::filesystem::path packs=corpus;
+    const auto pack=openusm::fs::read_file((packs/"S03_TAM4_PACK.PCPACK").string());
+    const auto game=openusm::fs::read_file((packs/"GAME.PCPACK").string());
+    CHECK_TRUE(pack && game);
+    const auto directory=fmt::parse_pcpack_directory(pack->data(),pack->size());
+    CHECK_TRUE(directory);
+    const auto key=openusm::retail_hash("IL_CARWRECK");
+    const auto stream=payload(*pack,openusm::retail_hash("IL_S03_TAM04_CAREXPLOSION"),26);
+    const auto scene=fmt::parse_scene_stream(stream.data,stream.size);
+    CHECK_TRUE(scene && scene->packets.size()==2);
+    const auto& clips=scene->packets.back().clips;
+    const auto clip=std::find_if(clips.begin(),clips.end(),[&](const auto& c) {
+        return c.kind==fmt::kSceneClipRigid && c.instance==key;
+    });
+    CHECK_TRUE(clip!=clips.end());
+    auto rig=payload(*pack,clip->rig,2);
+    if (!rig.data) rig=payload(*game,clip->rig,2);
+    CHECK_TRUE(rig.data);
+    const auto track=fmt::decode_pcanim_rigid_track({stream.data+clip->offset,clip->size},rig);
+    CHECK_TRUE(track && track->bones==1 && track->poses.size()==46);
+    const auto pose=cc::retained_pose(track->poses.back(),std::nullopt);
+    ow::MissionWorld world;
+    cc::RetainedObjectPoses kept;
+    CHECK_EQ(cc::existing_map_object(world,key),0u);
+    const auto id=world.map_entity(key,{-930.976f,-0.796f,-181.348f},{0.023f,-0.557f,0.830f});
+    const auto bound=cc::existing_map_object(world,key);
+    CHECK_EQ(bound,id);
+    // start_tam4A @7ac8..7ace: the second trigger follows the car's -Z.
+    const ia::PointTrigger subway{9,{0,0,-2},true};
+    const ia::Vec3 entrance{-918.9f,0.2f,-169.0f};
+    const auto pit=upright(*world.entity(id));
+    CHECK_FALSE(subway.contains(pit,entrance));
+    const auto count=world.entities().size();
+    CHECK_EQ(kept.place(world,key,pose,bound),id);
+    CHECK_EQ(world.entities().size(),count);
+    CHECK_EQ(world.find_named("IL_CARWRECK"),id);
+    const auto* car=world.entity(id);
+    CHECK_TRUE(car && car->map_up);
+    auto owner=upright(*car);
+    kept.orient(id,owner);
+    CHECK_TRUE(subway.contains(owner,entrance));
+    CHECK_FALSE(subway.contains(owner,pit.position));
+
+    // All three car clips are local deltas. Applying "carwin" alone
+    // would put the wreck back through the civilian's pickup position.
+    std::map<std::uint32_t,fmt::PcanimRigidTrack> motions;
+    for (const auto& row:directory->tl_entries) {
+        if (row.tl_type!=8 || !row.payload_size) continue;
+        const auto bytes=fmt::pcpack_payload_view(pack->data(),pack->size(),row);
+        CHECK_TRUE(bytes);
+        const auto bank=fmt::parse_pcanim(bytes->data,bytes->size);
+        if (!bank) continue;
+        for (const auto& c:bank->clips) {
+            if (c.form!=fmt::PcanimClipForm::kGeneric || c.skeleton_index>=bank->skeletons.size() ||
+                bank->skeletons[c.skeleton_index].hash!=clip->rig) continue;
+            auto motion=fmt::decode_pcanim_rigid_track({bytes->data+c.range.offset,c.range.size},rig);
+            if (motion && motion->bones==1 && !motion->poses.empty()) motions[c.name.hash]=std::move(*motion);
+        }
+    }
+    for (const auto* name:{"pitcar","subcar"}) {
+        const auto data=payload(*pack,openusm::retail_hash(name),fmt::kAiInteractionResourceType);
+        CHECK_TRUE(data.data);
+        const auto action=fmt::parse_ai_interaction(data.data,data.size,(data.data-pack->data())&15u);
+        CHECK_TRUE(action && action->anim_for_key(1) && action->anim_for_key(4) && action->anim_for_key(5));
+        const auto& grab=motions.at(action->anim_for_key(1)->extra[0]);
+        auto lift=motions.at(ia::lift_target_anim(*action));
+        auto win=motions.at(action->anim_for_key(4)->extra[0]);
+        auto lose=motions.at(action->anim_for_key(5)->extra[0]);
+        ia::chain_lift_clip(lift,grab,ia::Phase::Interact);
+        ia::chain_lift_clip(win,lift,ia::Phase::PostInteract);
+        ia::chain_lift_clip(lose,lift,ia::Phase::PostFailInteract);
+        const auto separation=[](const auto& m){ return std::hypot(m[12],m[13],m[14]); };
+        CHECK_TRUE(separation(lift.poses.back())>1.0f);
+        CHECK_TRUE(separation(lose.poses.back())<0.01f);
+        if (std::strcmp(name,"pitcar")==0) CHECK_TRUE(separation(win.poses.back())<0.01f);
+        else CHECK_TRUE(separation(win.poses.back())>4.0f);
+    }
 }
 
 OPENUSM_TEST(CutsceneState, s07_kept_boards_offer_three_pavement_rescues) {

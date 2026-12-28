@@ -17,4 +17,4 @@ To try automatic artwork, rename preview.png in your copy to preview-backup.png 
 Shader and channels
 
 US_BODY_HIGH in ULTIMATE_SPIDERMAN uses usperson and uspersonsolid. Paint the 512 × 256 body UVs. These materials use separate sphere maps for ink and highlights. Try rotating the character to check moving highlights. This example omits pack and can also affect other copies of the image.
-See docs/TEXTURE_SHADERS.md in the OpenUSM folder.
+See docs/TEXTURE_SHADERS.md in the USMProject folder.

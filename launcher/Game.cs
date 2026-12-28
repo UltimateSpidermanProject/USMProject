@@ -12,6 +12,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+[assembly: AssemblyTitle("USMProject")]
+[assembly: AssemblyProduct("USMProject")]
+
 namespace OpenUSM {
 internal sealed class Inspection {
     internal string Root;
@@ -26,7 +29,9 @@ internal static class Game {
     internal static string Viewer {
         get {
             var installed=Path.Combine(Bin,"OpenUSM.Game.exe");
-            return File.Exists(installed)?installed:Path.Combine(Bin,"asset_viewer_win32.exe");
+            // A portable package must only start the engine in its signed file list.
+            if(!File.Exists(Path.Combine(Home,"USMProject.edition")) && File.Exists(installed))return installed;
+            return Path.Combine(Bin,"asset_viewer_win32.exe");
         }
     }
     internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
@@ -171,7 +176,6 @@ internal static class Game {
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if(args.Length>0 && args[0]=="--apply-update")return UpdateInstaller.Run(args);
-            if(args.Length==0 && UpdateService.ResumePending())return 0;
             Words.Load();
             if(args.Length>0 && args[0]=="--update-probe"){
                 if(args.Length!=3 || args[1]!=UpdatePackage.Version || args[2]!=UpdatePackage.Edition ||

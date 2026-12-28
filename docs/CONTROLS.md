@@ -1,9 +1,9 @@
 # Controls
 
 The defaults are those of the original PC game. Options > Controls changes any of them, up to three per action.
-Its row for the OpenUSM layout moves punch to F, kick to G, walls to C, the web swing to E and the web shot to Q.
+Its row for the USMProject layout moves punch to F, kick to G, walls to C, the web swing to E and the web shot to Q.
 
-| Action | Keyboard and mouse | Controller (XInput) |
+| Action | Keyboard and mouse | Controller (Xbox labels) |
 |---|---|---|
 | Move | W A S D, or the arrows | Left stick |
 | Camera | Mouse, or number pad 8 4 6 2 | Right stick |
@@ -17,6 +17,24 @@ Its row for the OpenUSM layout moves punch to F, kick to G, walls to C, the web 
 | City map | M | Back |
 | Pause | Esc | Start |
 | Dismiss a tutorial prompt | Enter | A |
+
+## Using a controller on Windows
+
+Connect the pad before or during play. Use the left stick or D-pad to navigate and the bottom face button to select. The right face button goes back. Release buttons after connecting a controller or switching back to the game. In the launcher, the native Windows file, folder and color pickers may still require a mouse or keyboard.
+
+The game checks all four XInput slots, including Xbox One and Series controllers. If an idle virtual pad occupies the first slot, press a button on the pad you want to use. The game also reads DirectInput gamepads that Windows recognizes. Vibration uses XInput.
+
+| Xbox prompt | PlayStation | Switch Pro (physical positions) |
+|---|---|---|
+| A / B | Cross / Circle | B / A |
+| X / Y | Square / Triangle | Y / X |
+| LT / RT | L2 / R2 | ZL / ZR |
+| LB / RB | L1 / R1 | L / R |
+| Back / Start | Share or Create / Options | Minus / Plus |
+
+For a different layout, use **Options → Controls** to reassign gameplay actions. The confirm button in menus and tutorials stays in the same physical position. The game uses Xbox labels. Generic devices can report buttons and axes in different orders.
+
+If the game does not detect a controller, open `joy.cpl` in Windows and test it there first. If it appears twice through a mapper, try using only one input translation layer. USB and Bluetooth support depends on the device and its Windows driver.
 
 ## How they work
 

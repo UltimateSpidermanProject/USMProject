@@ -35,9 +35,18 @@ jobs:
       - name: BUILD.bat
         shell: cmd
         run: BUILD.bat all
+      - name: Windows build recovery
+        shell: powershell
+        run: scripts\test_build_recovery.ps1
       - name: Signed update package tests
         shell: powershell
         run: scripts\test_updates.ps1
+      - name: Launcher build script repair
+        shell: powershell
+        run: scripts\test_build_repair.ps1
+      - name: Launcher controller navigation
+        shell: powershell
+        run: scripts\test_launcher_pad.ps1
       - name: Unit tests
         shell: powershell
         run: scripts\test.ps1

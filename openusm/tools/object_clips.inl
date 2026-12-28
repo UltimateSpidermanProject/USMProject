@@ -119,8 +119,10 @@
         return nullptr;
     }
     // Whether it plays `anim` now.
-    bool play_object_clip(openusm::world::MissionWorld& world, openusm::world::EntityHandle handle, std::uint32_t anim) {
+    bool play_object_clip(openusm::world::MissionWorld& world, const openusm::world::interaction::Session& session, std::uint32_t anim) {
         namespace cc = openusm::world::cut_cast;
+        namespace ia = openusm::world::interaction;
+        const auto handle = session.target();
         auto& walk = *city;
         const auto* entity = world.entity(handle);
         if (!entity || !anim) return false;
@@ -138,6 +140,9 @@
             return false;
         }
         if (play && play->prop_matrices != clip->track.bones) return false;
+        const bool lifting = session.phase() == ia::Phase::Interact && session.has_strength_test();
+        if (play && (lifting || play->lifting) && play->clip.rig == clip->rig)
+            ia::chain_lift_clip(clip->track,play->clip.track,session.phase());
         if (!play) {
             const auto root = object_clip_root();
             const auto& index = pack_row_index(root);
@@ -185,6 +190,7 @@
             play = object_play(handle);
         } else play->clip = std::move(*clip);
         play->anim = anim;
+        play->lifting = lifting;
         play->time = 0;
         std::printf("OBJECT_CLIP entity=%u anim=%08X model=%08X bones=%zu frames=%zu events=%zu read_ms=%.1f ms=%.1f\n",handle,anim,play->model,
                     play->clip.track.bones,play->clip.track.poses.size()/play->clip.track.bones,play->clip.track.events.size(),read_ms,spent());
@@ -203,7 +209,10 @@
             const bool cut = walk.igc && walk.igc->binds(it->name);
             if (world && world->entity(it->entity) && !cut) {
                 const float before = it->time;
-                it->time += seconds;
+                const auto* fight = it->lifting ? script_fight() : nullptr;
+                if (fight && fight->interaction && fight->interaction->target() == it->entity)
+                    it->time = it->seconds()*fight->interaction->strength().outcome();
+                else it->time += seconds;
                 picture_object_clip(*it,before);
                 ++it;
                 continue;

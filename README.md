@@ -11,6 +11,10 @@
   <a href="https://discord.gg/N8xvCjch9Y">Join Discord</a>
 </p>
 
+> **Windows build failed at step 3/4 with `LNK1181`?** [Download the build patch](https://github.com/UltimateSpidermanProject/USMProject/releases/download/v1.0.4/USMProject-Fix-LNK1181.zip).<br>
+> Extract it into the folder containing `BUILD.bat`, replace both files and run `BUILD.bat` again. Keep the `build` folder.<br>
+> The fix is already in `main`. [Portable downloads](https://github.com/UltimateSpidermanProject/USMProject/releases/latest) include the compiled movie helper.
+
 [![USMProject Remastered — Watch the Ultimate Spider-Man trailer](docs/media/screenshots/usmproject-trailer-v2.jpg)](https://youtu.be/joiFiHivtjc)
 
 **USMProject** is a fan-made engine for the PC edition of *Ultimate Spider-Man* (2005). The **original** branch builds only the classic presentation. Switch to [main](https://github.com/UltimateSpidermanProject/USMProject/tree/main) to use Original and Remaster with the same save files.
@@ -41,12 +45,12 @@ We recorded the controls once and replayed them in both editions. Each row shows
 
 You’ll need **64-bit Windows 10 or 11**, a **Vulkan-capable GPU** and your own installed **PC copy of Ultimate Spider-Man**. USMProject includes the engine and tools. You supply the game files.
 
-1. [Download the portable Windows ZIP for Original only](https://github.com/UltimateSpidermanProject/USMProject/releases/latest/download/USMProject-Original.zip).
+1. Open the [latest stable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). For a new installation of the classic edition, choose **USMProject-Original-Portable.zip**.
 2. Extract the entire ZIP to a writable folder outside your game installation.
-3. Run **`OpenUSM.exe`** and select the folder containing `USM.exe` and `Data`.
+3. Run the included launcher (**`USMProject.exe`** in current builds) and select the folder containing `USM.exe` and `Data`.
 4. Once verification finishes, choose **Play Original**.
 
-The portable launcher automatically checks for stable releases and updates the launcher, engine and mod manager together. If you have an older launcher without the **Updates** menu, download the portable ZIP once. [How updates work](docs/UPDATES.md)
+The portable launcher checks for stable releases and downloads updates in the background. Choose **Updates → Restart and update** to install the launcher, engine and mod manager together. If your launcher has no **Updates** menu, download the Windows ZIP for your edition once. [How updates work](docs/UPDATES.md) · [Antivirus warnings](docs/UPDATES.md#antivirus-warnings)
 
 [Build from source](docs/BUILDING.md) · [File verification](docs/BUILDING.md#launcher-and-file-verification) · [Controls](docs/CONTROLS.md)
 

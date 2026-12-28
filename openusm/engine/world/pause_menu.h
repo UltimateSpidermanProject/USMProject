@@ -92,6 +92,7 @@ enum class Command {
     ToggleHero,   // root OnCross, slot 8 + OKAY: toggle_hero()
     PcOptions,    // root OnCross, slot 3: 0x5A6D70 (PC options; sets 0x965C21)
     Unlockables,  // root OnCross, slot 5: MakeActive(8) / 0x61C520
+    ReturnToBugle,  // optional viewer recovery action in free roam only
 };
 
 // Game state the root menu reads. Retail sources:
@@ -112,6 +113,8 @@ struct Context {
     // Hero id at 0x95C770->+0x230->+0x8C->+0x420: 1 Spider-Man, 2 Venom.
     int hero = 1;
     int log_messages = 0;  // MessageLog::count()
+    bool offer_recovery = false;  // viewer extension, never set for a running script
+    bool can_recover() const { return offer_recovery && !in_mission; }
 
     // The mission manager's running script (+0x40, its name +8) and the shared
     // variable g_mission_type (0x5BAFF0). VERIFIED:

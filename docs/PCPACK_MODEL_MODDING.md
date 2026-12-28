@@ -1,10 +1,10 @@
 # Replacing PC models
 
-Read [Texture shaders and alpha](TEXTURE_SHADERS.md) before changing a material. An OpenUSM GLB primitive can use the donor material or supply an embedded base color. A body map and a sphere map serve different purposes. Check the mesh in motion and in both editions.
+Read [Texture shaders and alpha](TEXTURE_SHADERS.md) before changing a material. A USMProject GLB primitive can use the donor material or supply an embedded base color. A body map and a sphere map serve different purposes. Check the mesh in motion and in both editions.
 
 **Status as of 2026-11-14 — PARTIAL.** `pack_model` exports geometry to OBJ
 and imports edited positions and normals back into the donor PCMESH while
-keeping the pack size fixed. OpenUSM decoded and animated the modified copy.
+keeping the pack size fixed. USMProject decoded and animated the modified copy.
 The user confirmed that the head silhouette changed in the original game.
 
 `ULTIMATE_SPIDERMAN.PCPACK` declares five TL2 entries containing eleven meshes.
@@ -75,7 +75,7 @@ looks for loose PCMESH files in `extra` and accepts OBJ, FBX and GLB files,
 adapting their scale and weights from a donor. The source also describes
 mapping an external rig using bind matrices and verified bone correspondences.
 This implementation provides source code evidence. Running the importer
-in the original game remains untested in this study. OpenUSM does not
+in the original game remains untested in this study. USMProject does not
 include that loader. See the importer documentation.
 
 `import-obj` applies the edits to the donor pack. The importer requires
@@ -97,12 +97,12 @@ Exporting and reimporting the unedited OBJ produced an identical pack.
 As a negative control, the importer rejected an OBJ with one reordered face.
 [DIFFERENTIAL]
 
-The OpenUSM evaluator compared the original and edited models using `usmidl`,
+The USMProject evaluator compared the original and edited models using `usmidl`,
 `usmrun` and three variants of `usmswingnorm`. All five clips moved all 4,761
 vertices of the main mesh, retained coverage of all 66 bones and propagated
 the geometry change only to the 814 edited vertices. In the original game,
 the user observed the enlarged head.
-[`DIFFERENTIAL` for OpenUSM. User observation for the original game.]
+[`DIFFERENTIAL` for USMProject. User observation for the original game.]
 
 ## Exporting bones from other models
 
@@ -110,7 +110,7 @@ Both of Electro's PCSKEL files, with and without the suit, store zero in the
 count field at `+0x60`. Their components enumerate all 59 PCMESH bone slots.
 The exporter checks every slot and reads the hierarchy from the PCSKEL.
 Pedestrians use the 21 output slots of their `0x500` variant and the chains
-from the OpenUSM evaluator. For other characters with IK arms, the exporter
+from the USMProject evaluator. For other characters with IK arms, the exporter
 checks the clavicle and wrist matrices before treating the output slots as
 direct PCMESH indices. [`PCPACK_DIRECTORY`, `SOURCE_CODE`, `DIFFERENTIAL`]
 
@@ -167,9 +167,9 @@ in a separate copy of the game and select the classic suit.
 
 A file comparison confirmed that the size remained **1,314,816 bytes**.
 Only the PCMESH entry and the body texture mipmaps changed.
-The `amalga_PC.PAK` catalog remained byte-identical. In OpenUSM, all three
+The `amalga_PC.PAK` catalog remained byte-identical. In USMProject, all three
 LODs animated all 1,721 vertices during idle, running and swinging. The
-OpenUSM city scene now loads the classic mesh and material from the gameplay
+USMProject city scene now loads the classic mesh and material from the gameplay
 pack and retains the viewer's ALS and clip bank. Loading the ALS from the
 gameplay pack as well failed with the identifier `ultimate_spiderman_vwr`.
 With the corrected selection, two separate runs rendered the city with CJ

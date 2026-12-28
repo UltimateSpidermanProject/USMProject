@@ -299,7 +299,7 @@ int dump(const std::string& path, std::size_t hexdump_size,
         }
     }
 
-    std::printf("\nopenusm StringHash of the path (NOT the retail hash):\n");
+    std::printf("\nUSMProject StringHash of the path (NOT the retail hash):\n");
     std::printf("  hash_string_view        : 0x%08X\n", openusm::hash_string_view(path));
     std::printf("  hash_string_view_ci     : 0x%08X\n", openusm::hash_string_view_ci(path));
 

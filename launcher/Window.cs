@@ -18,6 +18,9 @@ sealed partial class MenuWindow:Form {
     int First {get{return updateMenu?276:Rows>7?155:166;}}
     const string Brand="USMProject";
     readonly UpdateService updates=new UpdateService();
+    readonly LauncherPad pad=new LauncherPad();
+    readonly System.Windows.Forms.Timer padTimer=new System.Windows.Forms.Timer{Interval=25};
+    bool padHints;
     readonly string family=ChooseFamily();
     readonly string initial;
     Inspection copy;
@@ -27,7 +30,7 @@ sealed partial class MenuWindow:Form {
     internal bool HasArtwork {get{return art!=null;}}
     readonly List<TextId> menu=new List<TextId>();
     int selected,hot=-1,completed;
-    bool checking,starting,languages,updateMenu,applying;
+    bool checking,starting,languages,updateMenu;
     string status="",examining="";
     static readonly Color White=Color.FromArgb(246,249,255);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -54,6 +57,8 @@ sealed partial class MenuWindow:Form {
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         LoadAppearance();
         LoadArt();
+        padTimer.Tick+=(s,e)=>PollPad();
+        Deactivate+=(s,e)=>pad.Reset();
         DragEnter+=(s,e)=>{if(!starting&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
         DragDrop+=(s,e)=>{
             var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
@@ -63,6 +68,7 @@ sealed partial class MenuWindow:Form {
         };
         Shown+=(s,e)=>{
             UpdateService.AcknowledgeStartup();
+            padTimer.Start();
             updates.Changed+=OnUpdateChanged;
             updates.Start();
             if(String.IsNullOrWhiteSpace(initial))Rebuild();
@@ -71,14 +77,12 @@ sealed partial class MenuWindow:Form {
         };
         FormClosed+=(s,e)=>{
             if(checkTask!=null)checkTask.Cancel();
-            // Launching the game also closes this window. Leave staged files for next time.
-            if(!starting && !applying && updates.Automatic && updates.Phase==UpdatePhase.Ready &&
-               e.CloseReason==CloseReason.UserClosing)updates.Apply(false);
         };
         Rebuild();
     }
     protected override void Dispose(bool disposing){
         if(disposing && !IsDisposed){
+            padTimer.Dispose();
             updates.Changed-=OnUpdateChanged;
             updates.Dispose();
             if(art!=null){art.Dispose();art=null;}
@@ -215,8 +219,7 @@ sealed partial class MenuWindow:Form {
             case TextId.CheckNow:updates.CheckNow();return;
             case TextId.AutoDownload:updates.SetAutomatic(!updates.Automatic);return;
             case TextId.Restart:
-                applying=updates.Apply(true);
-                if(applying)Close();
+                if(updates.Apply())Close();
                 return;
             case TextId.Verify:Inspect(copy.Root,true,null);return;
             case TextId.Original:case TextId.Remaster:Inspect(copy.Root,false,menu[i]);return;
@@ -236,6 +239,7 @@ sealed partial class MenuWindow:Form {
         return -1;
     }
     protected override void OnMouseMove(MouseEventArgs e){
+        if(padHints){padHints=false;Invalidate();}
         int over=Pick(Logical(e.Location));if(hot==over)return;hot=over;
         Cursor=hot==-1?Cursors.Default:Cursors.Hand;if(hot>=0)selected=hot;Invalidate();
     }
@@ -253,11 +257,26 @@ sealed partial class MenuWindow:Form {
         // Keep arrow navigation repeatable, but require a fresh keypress for actions.
         if((key==Keys.Enter || key==Keys.Space || key==Keys.Escape) &&
            (msg.LParam.ToInt64() & (1L<<30))!=0)return true;
+        if(padHints){padHints=false;Invalidate();}
+        return Navigate(key,false) || base.ProcessCmdKey(ref msg,key);
+    }
+    void PollPad(){
+        if(ActiveForm!=this || !ContainsFocus || !Enabled || WindowState==FormWindowState.Minimized ||
+           checking || starting){pad.Reset();return;}
+        var key=pad.Poll();
+        if(key==Keys.None)return;
+        padHints=true;hot=-1;Invalidate();
+        // Windows' folder and color pickers run nested message loops.
+        padTimer.Stop();
+        try{Navigate(key,true);}
+        finally{if(!IsDisposed && !Disposing)padTimer.Start();}
+    }
+    bool Navigate(Keys key,bool fromPad){
         if(key==Keys.Escape){
             if(languages)OpenLanguages(false);
             else if(appearance)OpenAppearance(false);
             else if(updateMenu)OpenUpdates(false);
-            else Close();
+            else if(!fromPad)Close();
             return true;
         }
         if(!checking){
@@ -279,7 +298,7 @@ sealed partial class MenuWindow:Form {
                 SetLanguage((Words.Current+n+(key==Keys.Left?-1:1))%n);return true;
             }
         }
-        return base.ProcessCmdKey(ref msg,key);
+        return false;
     }
     static void Fill(Graphics g,Color color,float x,float y,float w,float h){using(var b=new SolidBrush(color))g.FillRectangle(b,x,y,w,h);}
     void Label(Graphics g,string text,float x,float y,float size,Color color,bool bold,float max=800,bool right=false){
@@ -320,7 +339,7 @@ sealed partial class MenuWindow:Form {
     }
     string UpdateHint(){
         switch(updates.Phase){
-            case UpdatePhase.Ready:return T(updates.Automatic?TextId.InstallOnExit:TextId.RestartHint);
+            case UpdatePhase.Ready:return T(TextId.RestartHint);
             case UpdatePhase.Offline:return T(TextId.OfflineHint);
             case UpdatePhase.Busy:return T(TextId.BusyHint);
             case UpdatePhase.Failed:return T(TextId.FailedHint);
@@ -462,6 +481,11 @@ sealed partial class MenuWindow:Form {
             else if(updateMenu){
                 note=updates.CheckedAt.HasValue && (updates.Phase==UpdatePhase.Current || updates.Phase==UpdatePhase.Ahead)?
                     T(TextId.LastCheck)+"   "+updates.CheckedAt.Value.ToString("t"):T(TextId.Updates);
+                switch(updates.BuildStatus){
+                    case RepairResult.Repaired:note=T(TextId.BuildRepaired);break;
+                    case RepairResult.Preserved:note=T(TextId.BuildPreserved);break;
+                    case RepairResult.Retry:note=T(TextId.BuildRetry);tint=Color.LightSalmon;break;
+                }
                 detail=UpdateHint();
             }
             else if(!String.IsNullOrWhiteSpace(status)){note=T(TextId.Error);detail=status;tint=Color.LightSalmon;}
@@ -474,8 +498,11 @@ sealed partial class MenuWindow:Form {
             else{note=Words.Count(TextId.Verified,copy.Count);detail=copy.Root;}
             Label(g,note,68,482,20,tint,true,545);
             Label(g,detail,68,511,17,White,false,550);
-            KeyHint(g,68,575,54,"Enter",T(TextId.Accept));
-            KeyHint(g,235,575,42,"Esc",T(languages||updateMenu||appearance?TextId.Back:TextId.Exit));
+            bool submenu=languages||updateMenu||appearance;
+            bool sony=pad.LastLayout==LauncherPad.Layout.PlayStation;
+            bool nintendo=pad.LastLayout==LauncherPad.Layout.Nintendo;
+            KeyHint(g,68,575,54,padHints?(sony?"×":nintendo?"B":"A"):"Enter",T(TextId.Accept));
+            KeyHint(g,235,575,42,padHints && submenu?(sony?"○":nintendo?"A":"B"):"Esc",T(submenu?TextId.Back:TextId.Exit));
         }
         if(hot!=-3)Fill(g,Color.FromArgb(155,5,12,28),W-54,0,54,45);
         if(hot!=-2)Fill(g,Color.FromArgb(155,5,12,28),W-104,0,50,45);

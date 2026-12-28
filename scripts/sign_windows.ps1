@@ -37,7 +37,24 @@ try{
             $signature=$key.SignData($data,'SHA256')
             if(!$key.VerifyData($data,'SHA256',$signature)){throw 'Signature self-check failed.'}
             [IO.File]::WriteAllText("$dir\$asset.update",$header+[Convert]::ToBase64String($signature),[Text.Encoding]::ASCII)
-            $files+=@("$asset.zip","$asset.update")
+            $portable=[IO.Compression.ZipFile]::OpenRead("$dir\$asset-Portable.zip")
+            try{
+                if($portable.Entries.Count -ne $expected.Count){throw "Wrong portable file count in $asset."}
+                for($i=0;$i -lt $expected.Count;$i++){
+                    $name=$expected[$i].Replace('OpenUSM','USMProject')
+                    $entry=$portable.Entries[$i]
+                    $original=$archive.Entries[$i]
+                    if($entry.FullName -cne $name -or $entry.Length -ne $original.Length){throw "Unexpected portable entry at $name."}
+                    $sha=[Security.Cryptography.SHA256]::Create()
+                    $a=$entry.Open(); $b=$original.Open()
+                    try{
+                        if([Convert]::ToBase64String($sha.ComputeHash($a)) -cne [Convert]::ToBase64String($sha.ComputeHash($b))){
+                            throw "Portable file does not match the signed update at $name."
+                        }
+                    }finally{$a.Dispose();$b.Dispose();$sha.Dispose()}
+                }
+            }finally{$portable.Dispose()}
+            $files+=@("$asset.zip","$asset.update","$asset-Portable.zip")
         }finally{$archive.Dispose()}
     }
 }finally{$key.Dispose()}

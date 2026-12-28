@@ -1,6 +1,6 @@
-# Shared texture tools for the original game and OpenUSM
+# Shared texture tools for the original game and USMProject
 
-Before editing the DDS, find its pack and target in the [asset browser](modding/index.html#q=US_BODY_HIGH&type=Textures&pack=ULTIMATE_SPIDERMAN). Check the source format, shader, map role and alpha behavior in **Shaders & materials**. See [Texture shaders and alpha](TEXTURE_SHADERS.md) for a suit, a street and a window example. For a regular OpenUSM mod, use a texture change and leave the installed pack intact.
+Before editing the DDS, find its pack and target in the [asset browser](modding/index.html#q=US_BODY_HIGH&type=Textures&pack=ULTIMATE_SPIDERMAN). Check the source format, shader, map role and alpha behavior in **Shaders & materials**. See [Texture shaders and alpha](TEXTURE_SHADERS.md) for a suit, a street and a window example. For a regular USMProject mod, use a texture change and leave the installed pack intact.
 
 **Status as of 2026-11-13 — PARTIAL.** Evidence comes from `SOURCE_CODE`,
 `PCPACK_DIRECTORY` and `DIFFERENTIAL`. This first release extracts DDS files
@@ -20,7 +20,7 @@ entry order, resource identities, offsets, DDS headers and every byte outside
 the selected image. Only the compressed mipmap data of a DXT1, DXT3 or DXT5
 DDS may change.
 
-OpenUSM reads the generated pack with its existing readers. It requires no
+USMProject reads the generated pack with its existing readers. It requires no
 separate mod format. The automated test reads the written file back, compares
 **every byte** and decodes **every mip level** with `decode_dds_image`.
 This verifies reader and decoder compatibility. Visual rendering and a full
@@ -110,13 +110,13 @@ or the source corpus.
 - **Original game.** The user confirmed the pink body in the test copy.
   Area transitions, reloading and stability still need testing. The result
   applies only to the tested pack and executable version.
-- **OpenUSM.** Point `--game` to `Data\packs\pc` in the same copy. You can
+- **USMProject.** Point `--game` to `Data\packs\pc` in the same copy. You can
   also import the pack into the viewer. Keep neighboring packs and
   `amalga_PC.PAK` in their original relative locations so dependencies
   resolve. Automated tests have verified reading and decoding. Visual
   inspection is still pending.
 
-All three protected directory trees remained untouched. OpenUSM continues to
+All three protected directory trees remained untouched. USMProject continues to
 run independently of the retail executable.
 
 ## Reproducing the validation
@@ -210,10 +210,10 @@ Set `$index` to the original `amalga_PC.PAK`. In the test installation,
 put the pack in `Data\packs\pc` and the index in `Data\packs`. Start
 `USM.exe` from that copy with its own folder as the working directory.
 Use the classic suit for the first check. If the body appears cyan,
-test an area transition and a reload. In OpenUSM, open the same pack
+test an area transition and a reload. In USMProject, open the same pack
 in the viewer or point `--game` to the pack directory in the test copy.
 
-**VERIFIED (`PCPACK_DIRECTORY`, `DIFFERENTIAL`).** OpenUSM read and decoded
+**VERIFIED (`PCPACK_DIRECTORY`, `DIFFERENTIAL`).** USMProject read and decoded
 all five mipmaps in both variants. The pack grew from 1,314,816 to 1,665,024
 bytes. An independent comparison confirmed that all existing bytes remained
 intact except for four words storing sizes and offsets.
@@ -243,7 +243,7 @@ the DDS header survey was repeated. See the DDS analysis.
 
 ## Models
 
-`pack_model list` scans TL2 entries with the OpenUSM readers.
+`pack_model list` scans TL2 entries with the USMProject readers.
 `export-obj` exports positions, UVs, normals and faces for the selected mesh.
 For the procedure and the Spider-Man data, see the
 [model replacement guide](PCPACK_MODEL_MODDING.md).

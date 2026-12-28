@@ -16,4 +16,4 @@ See README.md for the manifest and the modding guide.
 Shader and channels
 
 These images are drawn by the interface. Keep the icon edges transparent and preview them over dark and bright scenes. For the loading cover, check the full frame and title placement. A world shader cannot be selected for a UI image.
-See docs/TEXTURE_SHADERS.md in the OpenUSM folder.
+See docs/TEXTURE_SHADERS.md in the USMProject folder.

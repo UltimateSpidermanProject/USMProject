@@ -56,4 +56,4 @@ This example keeps the same ID and targets as [mod.json](mod.json). Give a new m
 }
 ```
 
-[OpenUSM modding guide](../../../docs/modding/index.html)
+[USMProject modding guide](../../../docs/modding/index.html)

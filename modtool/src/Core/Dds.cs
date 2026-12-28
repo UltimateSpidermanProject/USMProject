@@ -1,4 +1,4 @@
-// USM Mod Tool contributors (MIT). Adaptación NATIVE para OpenUSM.
+// USM Mod Tool contributors (MIT). Adaptación NATIVE para USMProject.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;

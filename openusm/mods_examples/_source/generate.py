@@ -1,4 +1,4 @@
-"""Build the twelve OpenUSM mod examples with Python 3 and the standard library."""
+"""Build the twelve USMProject mod examples with Python 3 and the standard library."""
 import argparse
 import json
 import math
@@ -211,7 +211,7 @@ def folder(key, kind, changes):
         guide += "## Automatic portrait\n\n"+PORTRAITS[key]+"\n\n"
     if key in SHADERS:
         body, query = SHADERS[key]
-        extra.extend(["", "Shader and channels", "", body, "See docs/TEXTURE_SHADERS.md in the OpenUSM folder."])
+        extra.extend(["", "Shader and channels", "", body, "See docs/TEXTURE_SHADERS.md in the USMProject folder."])
         guide += "## Shader and channels\n\n"+body+"\n\n"
         guide += f"[Inspect the target](../../../docs/modding/index.html#q={query}) · [Texture shader guide](../../../docs/TEXTURE_SHADERS.md)\n\n"
     write_text(path / "README.txt", "\n".join([
@@ -248,7 +248,7 @@ This example keeps the same ID and targets as [mod.json](mod.json). Give a new m
 {json.dumps(minimal, ensure_ascii=False, indent=2)}
 ```
 
-[OpenUSM modding guide](../../../docs/modding/index.html)
+[USMProject modding guide](../../../docs/modding/index.html)
 """)
     return path
 

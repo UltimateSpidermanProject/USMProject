@@ -10,6 +10,9 @@ using System.Windows.Forms;
 using UsmModTool.Core;
 using UsmModTool.Gui;
 
+[assembly: System.Reflection.AssemblyTitle("USMProject Mods")]
+[assembly: System.Reflection.AssemblyProduct("USMProject")]
+
 namespace UsmModTool
 {
     internal static class Program
@@ -44,7 +47,7 @@ namespace UsmModTool
                     L.Code=Option("--lang","en");
                     if(shots)
                     {
-                        // OpenUSMMods.exe --captures --size 1280x780 --scale 1.5 --lang en --theme light --out folder
+                        // USMProjectMods.exe --captures --size 1280x780 --scale 1.5 --lang en --theme light --out folder
                         var size=Option("--size","1280x780").Split('x').Select(int.Parse).ToArray();
                         var ws=new Workspace(repo,root);
                         ws.Settings["theme"]=Option("--theme","dark");
@@ -75,7 +78,7 @@ namespace UsmModTool
             catch(Exception e)
             {
                 if(test)log.AppendLine(e.ToString());
-                else MessageBox.Show(e.Message,"OpenUSM Mods",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                else MessageBox.Show(e.Message,"USMProject Mods",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;
             }
             finally
@@ -109,9 +112,13 @@ namespace UsmModTool
             var command=new Workspace(install,install).PlayCommand();
             Pass(command.FileName==Path.Combine(install,"Play.cmd") && command.UseShellExecute && command.Arguments=="remaster","desarrollo sin indicador");
             Safe.New(Path.Combine(install,"USMProject.edition"),Json.Utf8.GetBytes("\uFEFFstandard\r\n"));
+            var legacy=Path.Combine(install,"OpenUSM.exe");
+            Safe.New(legacy,Array.Empty<byte>());
+            Pass(new Workspace(install,install).PlayCommand().FileName==legacy,"compatibilidad con el launcher anterior");
+            Safe.New(Path.Combine(install,"USMProject.exe"),Array.Empty<byte>());
             var portable=new Workspace(install,install);
             command=portable.PlayCommand();
-            Pass(portable.HasRemaster && command.FileName==Path.Combine(install,"OpenUSM.exe") && !command.UseShellExecute &&
+            Pass(portable.HasRemaster && command.FileName==Path.Combine(install,"USMProject.exe") && !command.UseShellExecute &&
                 command.WorkingDirectory==install && command.Arguments=="--play-remaster","Remaster portátil sin fuentes");
             portable.Library.Edition="original";
             Pass(portable.PlayCommand().Arguments=="--play-original","Original en paquete estándar");

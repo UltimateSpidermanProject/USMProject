@@ -32,15 +32,34 @@ namespace openusm::world::cut_cast {
     return pose;
 }
 
+// A WorldOrSpawn entry names an existing object before it offers a class
+// to instantiate. Only bind pieces the script already resolved in this world.
+[[nodiscard]] inline EntityHandle existing_map_object(const MissionWorld& world,std::uint32_t name) {
+    if (name) for (const auto& [id,e] : world.entities())
+        if (e.type_name=="map" && e.name_hash==name) return id;
+    return 0;
+}
+
 // Scoped to the same ScriptFight as the interfaces. The map entity already
 // retains its position and forward. Keep the two other rows without changing
 // the representation of fighters, generic map pieces or their collisions.
 class RetainedObjectPoses {
 public:
-    [[nodiscard]] EntityHandle place(MissionWorld& world,std::uint32_t name,const interaction::Pose& pose) {
+    [[nodiscard]] EntityHandle place(MissionWorld& world,std::uint32_t name,const interaction::Pose& pose,
+                                     EntityHandle bound=0) {
         const auto& p=pose.position;
         const auto& f=pose.forward;
-        const auto handle=world.map_entity(name,{p[0],p[1],p[2]},{f[0],f[1],f[2]});
+        // 0x740126 releases a pre-existing actor at its new world pose.
+        // map_entity also keys on X/Z, so allocating at the subway would leave
+        // find_entity("IL_CARWRECK") and its interface attached to the pit.
+        if (bound) {
+            auto* e=world.entity(bound);
+            if (!e || e->name_hash!=name || e->type_name!="map") return 0;
+            e->position={p[0],p[1],p[2]};
+            e->facing={f[0],f[1],f[2]};
+            e->map_up=ScriptVector3{pose.up[0],pose.up[1],pose.up[2]};
+        }
+        const auto handle=bound ? bound : world.map_entity(name,{p[0],p[1],p[2]},{f[0],f[1],f[2]});
         if (handle) poses_[handle]=pose;
         return handle;
     }
