@@ -110,19 +110,11 @@ internal static class Game {
                 string[] f=Files[i].Split('\t');string file=f[0].Replace('/',Path.DirectorySeparatorChar);
                 try{
                     var info=new FileInfo(Path.Combine(dir,file));
-                    bool dictionary=f[0]=="Data/packs/pc/string_hash_dictionary.txt";
-                    // The second PC installation has 143,502 names instead of 142,496.
-                    // Select its reference only for this file. The SHA-256 check below still applies.
-                    if(dictionary && info.Exists && info.Length==3949246L){
-                        f[1]="3949246";
-                        f[2]="5adcc52bd98d035f2f545c9ff735db588ce1353faa2e1cdf31b2f2df93ff1f18";
-                    }
                     if(!info.Exists)errors[i]=Words.Get(TextId.Missing)+" "+file;
-                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file+
-                        (dictionary?" ("+info.Length+" B)":"");
+                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file;
                     else {
                         string k=file+"\t"+f[1]+"\t"+f[2]+"\t"+info.LastWriteTimeUtc.Ticks+"\t"+info.CreationTimeUtc.Ticks;
-                        if(full || dictionary || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
+                        if(full || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
                             Interlocked.Increment(ref hashed);
                             if(Hash(info.FullName)!=f[2])errors[i]=Words.Get(TextId.Changed)+" "+file;
                         }
@@ -172,7 +164,7 @@ internal static class Game {
             if(args.Length>0 && args[0]=="--update-probe"){
                 if(args.Length!=3 || args[1]!=UpdatePackage.Version || args[2]!=UpdatePackage.Edition ||
                     !Built || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
-                using(var window=new MenuWindow(null))return window.IsDisposed?9:0;
+                using(var window=new MenuWindow(null))return window.IsDisposed || !window.HasArtwork?9:0;
             }
             if(args.Length>0 && (args[0]=="--validate" || args[0]=="--test" || args[0]=="--snapshot")) {
                 if(args.Length>=4){

@@ -24,6 +24,7 @@ sealed class MenuWindow:Form {
     CancellationTokenSource checkTask;
     Bitmap art;
     bool preview;
+    internal bool HasArtwork {get{return art!=null;}}
     readonly List<TextId> menu=new List<TextId>();
     int selected,hot=-1,completed;
     bool checking,starting,languages,updateMenu,applying;
@@ -368,50 +369,24 @@ sealed class MenuWindow:Form {
             using(var p=new Pen(ink,2.1f))g.DrawLines(p,new[]{new Point(433,y+13),new Point(440,y+20),new Point(433,y+27)});
         }
     }
-    static void Skyline(Graphics g){
-        using(var b=new LinearGradientBrush(new Rectangle(0,0,W,H),Color.FromArgb(12,21,60),Color.FromArgb(206,73,55),90f))g.FillRectangle(b,0,0,W,H);
-        var rand=new Random(53);
-        using(var sun=new SolidBrush(Color.FromArgb(250,179,103)))g.FillEllipse(sun,722,115,228,228);
-        using(var dot=new SolidBrush(Color.FromArgb(49,36,21,51)))
-            for(int y=0;y<410;y+=6)for(int x=(y%12==0?0:3);x<W;x+=6)g.FillEllipse(dot,x,y,2.3f,2.3f);
-        for(int d=0;d<3;d++){
-            Color wall=new[]{Color.FromArgb(89,53,81),Color.FromArgb(38,36,67),Color.FromArgb(14,21,45)}[d];
-            for(int x=-20;x<W;){
-                int w=rand.Next(50,122),y=rand.Next(217,381)+d*79;
-                if(d==1&&x>830&&x<966)y=146;
-                Fill(g,wall,x,y,w,H-y);Fill(g,wall,x+w*.21f,y-12,w*.45f,15);
-                if(y==146){Fill(g,wall,x+w*.32f,y-46,w*.28f,53);Fill(g,wall,x+w*.45f,y-113,2,74);}
-                Fill(g,Color.FromArgb(72,245,137,77),x,y,2,H-y);
-                for(int ay=y+11;ay<H;ay+=14)for(int ax=x+7;ax<x+w-7;ax+=11)
-                    Fill(g,rand.Next(10)<2?Color.FromArgb(110,255,184,94):Color.FromArgb(62,5,13,30),ax,ay,4,7);
-                x+=w+rand.Next(3,12);
-            }
-        }
-        using(var p=new Pen(Color.FromArgb(11,17,37),5)){
-            for(int y=0;y<=69;y+=23)g.DrawBezier(p,551,H+y,763,481+y,941,517+y,1162,227+y);
-            for(int x=999;x<=1054;x+=55)g.DrawLine(p,x,254,x,H);
-            for(int y=263;y<570;y+=33)g.DrawLine(p,997,y,1056,y);
-        }
-    }
     void Draw(Graphics g,float w,float h){
         g.ScaleTransform(w/W,h/H);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-        if(preview && art!=null){
-            // Keep the hero to the right of the menu at the original aspect ratio.
-            const int left=310;
-            int height=(W-left)*art.Height/art.Width;
-            g.DrawImage(art,left,(H-height)/2,W-left,height);
-        }else if(art!=null){
-            g.DrawImage(art,0,-108,W,840);
-            g.DrawImage(art,307,-15,880,660);
-        }else Skyline(g);
+        g.Clear(BackColor);
+        if(art!=null){
+            // One aspect-preserving image, centered to the right of the menu.
+            // Keep the upper part of the rooftop shot and center the comic vertically.
+            float scale=Math.Max((preview?W:880f)/art.Width,(float)H/art.Height);
+            float width=art.Width*scale,height=art.Height*scale;
+            g.DrawImage(art,747-width/2,(H-height)*(preview?0.2f:0.5f),width,height);
+        }
         using(var b=new LinearGradientBrush(new Rectangle(0,0,739,H),Color.Black,Color.Transparent,0f)){
             // Keep the transparent edge from wrapping to the dark end of the gradient.
             b.WrapMode=WrapMode.TileFlipX;
             b.InterpolationColors=new ColorBlend{
-                Colors=new[]{Color.FromArgb(244,4,10,26),Color.FromArgb(245,8,18,40),Color.FromArgb(187,10,19,43),Color.FromArgb(0,9,19,43)},
+                Colors=new[]{Color.FromArgb(4,10,26),Color.FromArgb(8,18,40),Color.FromArgb(187,10,19,43),Color.FromArgb(0,9,19,43)},
                 Positions=new[]{0f,0.42f,0.62f,1f}};
             g.FillRectangle(b,0,0,739,H);
         }

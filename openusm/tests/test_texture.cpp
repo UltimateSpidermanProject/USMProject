@@ -24,7 +24,7 @@
 // ---------------------------------------------------------------------------
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -733,10 +733,9 @@ std::string dict_path(const std::string& root) {
                             "/packs/pc/string_hash_dictionary.txt",
                             "/Ultimate Spider-Man/Data/packs/pc/string_hash_dictionary.txt"}) {
         const std::string p = root + rel;
-        std::ifstream probe(p, std::ios::binary);
-        if (probe) return p;
+        if (std::filesystem::exists(std::filesystem::u8path(p))) return p;
     }
-    return root + "/string_hash_dictionary.txt";  // absent; load() will say so
+    return {};
 }
 }  // namespace
 
@@ -745,7 +744,9 @@ OPENUSM_TEST(TextureCorpus, real_dictionary_round_trips_every_name) {
     if (root.empty()) {
         SKIP_AT("OPENUSM_CORPUS is not set; the retail install is absent");
     }
-    auto d = TextureDictionary::load(dict_path(root));
+    const auto path = dict_path(root);
+    if (path.empty()) SKIP_AT("optional PC name dictionary is absent");
+    auto d = TextureDictionary::load(path);
     CHECK_OK(d, "the retail dictionary loads through the openusm loader");
     if (!d) return;
     CHECK_MSG(d->size() > 100000, "the full dictionary loaded, not a fragment");
@@ -764,7 +765,9 @@ OPENUSM_TEST(TextureCorpus, end_to_end_name_to_dds_for_real_packs) {
     if (root.empty()) {
         SKIP_AT("OPENUSM_CORPUS is not set; the retail install is absent");
     }
-    auto d = TextureDictionary::load(dict_path(root));
+    const auto path = dict_path(root);
+    if (path.empty()) SKIP_AT("optional PC name dictionary is absent");
+    auto d = TextureDictionary::load(path);
     CHECK_OK(d, "dictionary");
     if (!d) return;
 
