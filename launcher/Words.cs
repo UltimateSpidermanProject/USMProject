@@ -10,7 +10,9 @@ internal enum TextId {
     Updates, CheckNow, AutoDownload, Restart, On, Off, Idle, Searching, Downloading, Ready, Current,
     Offline, Failed, Busy, Ahead, InstallOnExit, RestartHint, OfflineHint, BusyHint, FailedHint,
     PlayHint, AutoHint, ManualHint, Installed, Published, Available, Latest, ReadyToInstall,
-    LastCheck, ManualMode
+    LastCheck, ManualMode,
+    Appearance, Background, ChooseImage, SelectionColor, AccentColor, ResetAppearance,
+    Automatic, Rooftop, CustomImage, BackgroundHint, ImageHint, ColorHint, ResetHint, BadImage
 }
 internal static class Words {
     internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano"};
@@ -29,7 +31,11 @@ internal static class Words {
             "Close the game, mod manager and other launchers.","Try again or check your folder permissions.",
             "You can play in the meantime.","The launcher downloads updates when it opens.","Choose Check now to find and download updates.",
             "Installed","Latest release","Available","You have the latest version","Ready to install",
-            "Last checked","Automatic downloads are off."
+            "Last checked","Automatic downloads are off.",
+            "Customize","Background","Choose image…","Selection color","Accent color","Restore defaults",
+            "Automatic","Rooftop","My image","Automatic shows the comic once your copy is verified.",
+            "Choose or drop a PNG, JPG or BMP here.","Use ← → for presets or Enter to pick a color.",
+            "Restore the default background and both colors.","Use a valid PNG, JPG or BMP up to 32 MB and 36 megapixels."
         },
         new[]{
             "Jouer à Original","Jouer au Remaster","Choisir un dossier","Langue","Vérifier les fichiers","Voir le rapport","Quitter","Valider","Retour",
@@ -44,7 +50,11 @@ internal static class Words {
             "Fermez le jeu, le gestionnaire de mods et les autres lanceurs.","Réessayez ou vérifiez les droits d’accès au dossier.",
             "Vous pouvez jouer en attendant.","Le lanceur télécharge les mises à jour au démarrage.","Choisissez Rechercher pour télécharger les mises à jour.",
             "Version installée","Dernière version","Disponible","Vous avez la dernière version","Prête à installer",
-            "Dernière vérification","Le téléchargement automatique est désactivé."
+            "Dernière vérification","Le téléchargement automatique est désactivé.",
+            "Personnaliser","Fond","Choisir une image…","Sélection","Couleur d’accent","Valeurs par défaut",
+            "Automatique","Toit","Mon image","Le mode automatique affiche la BD après vérification.",
+            "Choisissez ou déposez ici un fichier PNG, JPG ou BMP.","← → pour les couleurs prédéfinies, Entrée pour choisir.",
+            "Rétablit le fond et les deux couleurs par défaut.","Utilisez un PNG, JPG ou BMP valide de 32 Mo et 36 Mpx maximum."
         },
         new[]{
             "Original spielen","Remaster spielen","Ordner wählen","Sprache","Dateien überprüfen","Bericht anzeigen","Beenden","Wählen","Zurück",
@@ -59,7 +69,11 @@ internal static class Words {
             "Schließe Spiel, Mod-Manager und weitere Launcher.","Versuche es erneut oder prüfe die Ordnerrechte.",
             "Du kannst währenddessen spielen.","Beim Start lädt der Launcher Updates herunter.","Wähle „Jetzt suchen“, um Updates herunterzuladen.",
             "Installiert","Neueste Version","Verfügbar","Du hast die neueste Version","Bereit zur Installation",
-            "Zuletzt geprüft","Automatische Downloads sind deaktiviert."
+            "Zuletzt geprüft","Automatische Downloads sind deaktiviert.",
+            "Anpassen","Hintergrund","Bild auswählen…","Auswahlfarbe","Akzentfarbe","Zurücksetzen",
+            "Automatisch","Dach","Eigenes Bild","Automatisch zeigt nach der Prüfung das Comicbild.",
+            "PNG, JPG oder BMP auswählen oder hier ablegen.","← → für Vorgaben, Eingabe für die Farbauswahl.",
+            "Hintergrund und beide Farben zurücksetzen.","Gültiges PNG, JPG oder BMP mit maximal 32 MB und 36 MP wählen."
         },
         new[]{
             "Jugar Original","Jugar Remaster","Elegir carpeta","Idioma","Verificar archivos","Ver informe","Salir","Aceptar","Volver",
@@ -74,7 +88,11 @@ internal static class Words {
             "Cerrá el juego, el gestor de mods y los otros launchers.","Volvé a intentarlo o revisá los permisos de la carpeta.",
             "Podés jugar mientras tanto.","El launcher descarga actualizaciones al abrirse.","Elegí Buscar ahora para comprobar si hay una versión nueva.",
             "Instalada","Última publicada","Disponible","Tenés la última versión","Lista para instalar",
-            "Última comprobación","La descarga automática está desactivada."
+            "Última comprobación","La descarga automática está desactivada.",
+            "Personalizar","Fondo","Elegir imagen…","Selección","Detalles","Restaurar valores",
+            "Automático","Azotea","Mi imagen","El modo automático muestra el cómic al verificar tu copia.",
+            "Elegí o soltá acá una imagen PNG, JPG o BMP.","Usá ← → para cambiar de color o Enter para elegir uno.",
+            "Restaurá el fondo y los dos colores originales.","Usá un PNG, JPG o BMP válido de hasta 32 MB y 36 megapíxeles."
         },
         new[]{
             "Gioca a Original","Gioca a Remaster","Scegli cartella","Lingua","Verifica file","Mostra rapporto","Esci","Conferma","Indietro",
@@ -89,7 +107,11 @@ internal static class Words {
             "Chiudi il gioco, il gestore di mod e gli altri launcher.","Riprova o verifica i permessi della cartella.",
             "Nel frattempo puoi giocare.","Il launcher scarica gli aggiornamenti all’avvio.","Scegli Cerca ora per scaricare gli aggiornamenti.",
             "Installata","Ultima versione","Disponibile","Hai l’ultima versione","Pronta per l’installazione",
-            "Ultimo controllo","Il download automatico è disattivato."
+            "Ultimo controllo","Il download automatico è disattivato.",
+            "Personalizza","Sfondo","Scegli immagine…","Selezione","Colore accento","Ripristina predefiniti",
+            "Automatico","Tetto","Immagine","In automatico il fumetto appare dopo la verifica.",
+            "Scegli o trascina qui un file PNG, JPG o BMP.","Usa ← → per i colori predefiniti o Invio per sceglierne uno.",
+            "Ripristina lo sfondo e i due colori originali.","Usa un PNG, JPG o BMP valido di massimo 32 MB e 36 megapixel."
         }
     };
     internal static int Current=3;
