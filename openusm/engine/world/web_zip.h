@@ -66,6 +66,7 @@ using Ray = std::function<std::optional<Anchor>(const Point& start, const Point&
 [[nodiscard]] std::optional<Anchor> correct_target(const Ray& ray, const Anchor& hit);
 
 // 0x45DFD0, types 0 and 2. `actor` is the actor origin, `forward` its z row.
+// After a miss in the air, the port also checks for low walls and lower roofs.
 [[nodiscard]] std::optional<Anchor> find_anchor_standing(const Ray& ray, const Params& p, const Point& actor,
                                                          const Point& forward, bool standing);
 

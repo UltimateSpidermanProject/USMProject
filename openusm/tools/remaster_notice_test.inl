@@ -242,7 +242,11 @@
         remaster_expect(waiting() && cards[kAskCard].want,"an unrelated or repeated key closed the confirmation");
         remaster_expect(city->hero.body.position == hero_before && city->hero.health == health_before &&
                         city->camera.rig.view().eye == eye_before,"the city advanced while the confirmation was open");
+        // The timed render loop above ran without the simulated device.
+        // Sample its released state before the new press, as on connection.
         controls = {};
+        update_city(&controls);
+        remaster_expect(waiting(),"a neutral gamepad sample closed the confirmation");
         controls.wButtons = XINPUT_GAMEPAD_A;
         update_city(&controls);
         remaster_expect(script.dialog && script.dialog->answer && !city->jump_pressed,"A did not confirm without jumping");
@@ -326,5 +330,11 @@
         options.mouse_sensitivity = kept;
         std::printf("REMASTER_MOUSE_TURN rad_s_at_0=%.3f at_25=%.3f at_100=%.3f\n",static_cast<double>(turned[0]),
                     static_cast<double>(turned[1]),static_cast<double>(turned[2]));
-        remaster_expect(turned[0] < 0.05f && turned[1] > turned[0]+0.05f && turned[2] > turned[1]*1.5f,"the sensitivity does not change the turn");
+        // 900 counts/s at 4 rad/s per unit of look, normalized to 60 Hz.
+        // Raw mouse motion still turns at sensitivity zero. Allow for the
+        // last frame of wall time included after the final input sample.
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const float expected = 900.0f * 4.0f * (values[i]+1) * 0.001f / 60.0f;
+            remaster_expect(std::abs(turned[i]-expected) < expected*0.2f,"unexpected mouse turn rate at this sensitivity");
+        }
     }

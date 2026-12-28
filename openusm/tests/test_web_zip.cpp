@@ -81,6 +81,38 @@ OPENUSM_TEST(WebZip, airborne_tries_look_up_past_the_straight_line) {
     CHECK_TRUE(near(hit->point[2],45) && hit->point[1] > 4);
 }
 
+OPENUSM_TEST(WebZip, air_zip_fills_the_gap_below_the_rising_rays_without_increasing_reach) {
+    // The straight ray ends at 40. At 55 the first rising ray is over the wall.
+    const auto low = street(55,5);
+    const auto hit = zip::find_anchor_standing(ray_over(low),spidey(),{0,9,0},{0,0,1},false);
+    CHECK_TRUE(hit && near(hit->point,{0,9,55}));
+    CHECK_FALSE(zip::find_anchor_standing(ray_over(low),spidey(),{0,9,0},{0,0,1},true));
+    const auto distant = street(85,5);
+    CHECK_FALSE(zip::find_anchor_standing(ray_over(distant),spidey(),{0,9,0},{0,0,1},false));
+    // A real hit on the original rising ray still wins over the level one.
+    const auto tall = street(55,20);
+    const auto raised = zip::find_anchor_standing(ray_over(tall),spidey(),{0,9,0},{0,0,1},false);
+    CHECK_TRUE(raised && near(raised->point[2],55) && raised->point[1] > 16);
+}
+
+OPENUSM_TEST(WebZip, air_zip_can_reach_a_lower_roof_but_not_the_street_under_the_hero) {
+    std::vector<Triangle> surface;
+    append_box_surface(surface,{0,-1,0},{{{80,0,0},{0,1,0},{0,0,80}}});
+    const auto ray = ray_over(surface);
+    CHECK_FALSE(zip::find_anchor_standing(ray,spidey(),{0,5,0},{0,0,1},false));
+    // Roof at y = 10, z = 14..36. The 15 degree ray from y = 16 lands on it.
+    append_box_surface(surface,{0,5,25},{{{10,0,0},{0,5,0},{0,0,11}}});
+    const auto hit = zip::find_anchor_standing(ray,spidey(),{0,16,0},{0,0,1},false);
+    CHECK_TRUE(hit && near(hit->point,{0,10,22.3923f}) && near(hit->normal,{0,1,0}));
+    // At 22 the shallow ray misses, but the steeper one still reaches the roof.
+    const auto higher = zip::find_anchor_standing(ray,spidey(),{0,22,0},{0,0,1},false);
+    CHECK_TRUE(higher && near(higher->point,{0,10,20.7846f}));
+    auto limited = spidey();
+    limited.distance_limit = 10;
+    CHECK_FALSE(zip::find_anchor_standing(ray,limited,{0,16,0},{0,0,1},false));
+    CHECK_FALSE(zip::find_anchor_standing(ray,spidey(),{0,16,0},{0,0,-1},false));
+}
+
 OPENUSM_TEST(WebZip, target_slides_until_half_a_metre_is_free) {
     // A wall and a side wall at x = 0.2: the hit at x = 0 moves to x = -0.3.
     auto surface = street(12);

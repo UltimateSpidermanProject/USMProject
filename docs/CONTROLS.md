@@ -18,6 +18,12 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 | Pause | Esc | Start |
 | Dismiss a tutorial prompt | Enter | A |
 
+## Tracking activities on the Remaster map
+
+Open the city map with **M** or **Back**. Click the **start icon on the map** for a race, a combat tour or a Johnny Storm race. With a keyboard or controller, pan until the icon is in the center and press **Enter** or click the **right stick**. Selecting the same icon again removes the destination. The legend controls which icons are visible.
+
+Close the map and follow the marker on the minimap. A high or low marker may be on another floor. Enter the start area at the indicated height and accept the activity when prompted. Tracking a destination does not start the activity. Starting an activity, reaching the marker or leaving the city clears the destination.
+
 ## Using a controller on Windows
 
 You can invert the horizontal and vertical camera axes independently. Each change is saved immediately and shared between Original and Remaster, even if you quit without saving your game.

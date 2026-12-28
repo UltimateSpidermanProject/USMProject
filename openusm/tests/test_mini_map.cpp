@@ -17,6 +17,21 @@ mm::View straight_down(const mm::Vec3& hero = {0, 0, 0}) {
 }
 }  // namespace
 
+OPENUSM_TEST(MiniMap, distant_destinations_stay_visible_at_any_height) {
+    const auto view = mm::View::make(kArea,{510,380},{0,0,0},0.0f,0.7853981634f);
+    for (float y : {-300.0f,0.0f,300.0f}) {
+        const auto ahead = mm::place_destination(view,{0,y,-1000});
+        CHECK_TRUE(ahead.on_border);
+        CHECK_NEAR(ahead.icon[0],510.0f,0.01f);
+        CHECK_NEAR(ahead.icon[1],348.0f,0.01f);
+        const auto side = mm::place_destination(view,{1000,y,0});
+        CHECK_NEAR(side.icon[0],468.0f,0.01f);
+        CHECK_NEAR(side.icon[1],380.0f,0.01f);
+    }
+    const mm::Vec3 close{5,12,-4};
+    CHECK_TRUE(mm::place_destination(view,close).icon == mm::place(view,close).icon);
+}
+
 OPENUSM_TEST(MiniMap, near_dots_keep_their_place_and_far_ones_sit_on_the_border) {
     const auto view = straight_down();
     // Yaw 0 looks along -z: -z is up, and +x is to the left (retail's mirrored x).

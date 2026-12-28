@@ -19,6 +19,12 @@
         std::array<float,openusm::world::zoom_map::kFilterCount> seen{};
         bool started = false, focus = false, by_keys = false;
         std::size_t selected = 0;
+        struct Start {
+            openusm::world::zoom_map::Destination destination;
+            float x, y;
+        };
+        std::vector<Start> starts;
+        float hit_radius = 0;
         float shown = 0, repeat = 0, unused = 0;  // unused: seconds the mouse has been still
         double hours_left = 0;                    // milliseconds of the cycle still to pass
         int level = 0;                            // a level asked on the rail
@@ -34,6 +40,7 @@
         rmap.shown = rmap.repeat = 0;
         rmap.unused = 100;
         rmap.selected = 0;
+        rmap.starts.clear();
         rmap.level = 0;
         rmap.hours_left = 0;
         rmap.at = {};
@@ -152,12 +159,25 @@
     }
 
     // ----- input ------------------------------------------------------------
+    bool remaster_map_track(float x, float y) {
+        const RemasterMap::Start* closest = nullptr;
+        float best = rmap.hit_radius;
+        for (const auto& start : rmap.starts) {
+            const float away = std::hypot(start.x-x,start.y-y);
+            if (away < best) closest = &start, best = away;
+        }
+        if (!closest || !city->zoom_map.toggle_destination(closest->destination)) return false;
+        play_map_sound("FE_MM_ACCEPT");
+        return true;
+    }
     // One frame of the map's buttons before ZoomMap sees them. The legend is
     // ours; the camera, its levels and its limits stay the game's.
     void remaster_map_input(openusm::world::zoom_map::Input& input, const CityPadInput& pad, float seconds) {
         const auto& map = city->zoom_map;
         const auto press = [&](WORD button) { return (pad.physical_pressed & button) != 0; };
         input.close |= press(XINPUT_GAMEPAD_B);
+        if (!rmap.focus && press(XINPUT_GAMEPAD_RIGHT_THUMB))
+            remaster_map_track(width*0.5f,height*0.5f);
         if (press(XINPUT_GAMEPAD_RIGHT_SHOULDER)) remaster_map_advance();
         if (press(XINPUT_GAMEPAD_LEFT_SHOULDER)) remaster_map_mode(options.picture_time%5+1);
         if (std::exchange(input.legend,false)) {
@@ -186,6 +206,9 @@
         auto& input = city->zoom_input;
         if (key == 'T') { if (!again || rmap.hours_left < 30000) remaster_map_advance(); }
         else if (key == 'R') { if (!again) remaster_map_mode(options.picture_time%5+1); }
+        else if (key == VK_RETURN && !rmap.focus) {
+            if (!again) remaster_map_track(width*0.5f,height*0.5f);
+        }
         else if (key == VK_ADD || key == VK_OEM_PLUS) input.zoom_in |= !again && !rmap.focus;
         else if (key == VK_SUBTRACT || key == VK_OEM_MINUS) input.zoom_out |= !again && !rmap.focus;
         else return false;
@@ -208,7 +231,7 @@
         else if (id == P::kMapZoneIn) city->zoom_input.zoom_in = true;
         else if (id == P::kMapZoneOut) city->zoom_input.zoom_out = true;
         else if (id > P::kMapZoneLevel && id <= P::kMapZoneLevel+4) rmap.level = id-P::kMapZoneLevel;
-        else return false;
+        else if (id || !remaster_map_track(static_cast<float>(x),static_cast<float>(y))) return false;
         if (!legend) rmap.focus = false;
         return true;
     }
@@ -365,7 +388,7 @@
         }
 
         // The icons, as window pixels.
-        struct Mark { zm::Icon icon; float x, y, away; };
+        struct Mark { zm::Icon icon; float x, y, away; Vec position; };
         std::vector<Mark> marks;
         std::array<int,zm::kFilterCount> count{};
         const auto& hero = walk.hero.body.position;
@@ -377,7 +400,7 @@
         zoom_map_icons([&](zm::Icon icon, const Vec& at) {
             ++count[static_cast<std::size_t>(zm::icon_filter(icon))];
             if (const auto p = pixel(at); p && (*p)[0] > -80 && (*p)[1] > -80 && (*p)[0] < ww+80 && (*p)[1] < wh+80)
-                marks.push_back({icon,(*p)[0],(*p)[1],std::hypot(at[0]-hero[0],at[2]-hero[2])});
+                marks.push_back({icon,(*p)[0],(*p)[1],std::hypot(at[0]-hero[0],at[2]-hero[2]),at});
         });
         for (std::size_t i = 0; i < rmap.on.size(); ++i) {
             const float want = rmap.on[i] ? 1.0f : 0.0f;
@@ -404,7 +427,16 @@
         };
         const float high = std::clamp((map.height()-500)/1500,0.0f,1.0f), size = (72-30*high)*scale;
         const Mark* near_ = nullptr;
-        float best = size*0.55f;
+        rmap.starts.clear();
+        rmap.hit_radius = size*0.55f;
+        if (map.open() && map.shows_starts() && walk.roam)
+            for (const auto& mark : marks) {
+                const zm::Destination d{mark.icon,mark.position};
+                if (d.minimap_type() && rmap.on[static_cast<std::size_t>(zm::icon_filter(mark.icon))] &&
+                    open_sky(mark.x,mark.y) > 0.5f)
+                    rmap.starts.push_back({d,mark.x,mark.y});
+            }
+        float best = rmap.hit_radius;
         if (!zone)
             for (const auto& mark : marks) {
                 const float away = std::hypot(mark.x-aim[0],mark.y-aim[1]);
@@ -454,7 +486,13 @@
         }
         if (near_) {
             page.tip = remaster_map_label(zm::icon_filter(near_->icon));
-            page.tip_note = L"A "+std::to_wstring(std::lround(near_->away/10)*10)+L" m de ti";
+            page.tip_note = std::to_wstring(std::lround(near_->away))+L" m";
+            const zm::Destination d{near_->icon,near_->position};
+            if (walk.roam && map.shows_starts() && d.minimap_type()) {
+                page.tip_note += pad ? L"   RS  " : by_mouse ? L"   " : L"   Enter  ";
+                page.tip_note += openusm::ui::tr(map.tracking(d) ? L"Quitar destino" :
+                    by_mouse ? L"Clic para marcar" : L"Marcar destino");
+            }
         } else if (hero_at && !zone && (by_mouse || rmap.by_keys) && std::hypot((*hero_at)[0]-aim[0],(*hero_at)[1]-aim[1]) < size*0.55f) {
             page.tip = walk.venom ? L"Venom" : L"Spider-Man";
             page.tip_note = remaster_map_place(hero[0],hero[2]);
@@ -499,6 +537,9 @@
             ring.key = std::to_wstring(ring_pixels);
             vulkan_view->set_stamp(RemasterMap::kRing,rmap.paint->pin_ring(ring_pixels));
         }
+        for (const auto& start : rmap.starts)
+            if (map.tracking(start.destination))
+                put(RemasterMap::kRing,start.x,start.y,size*1.45f,size*1.45f,0,in_);
         if (hero_at) {
             // Its arrow turns with him; past the edge it stays there and points at him.
             float x = (*hero_at)[0], y = (*hero_at)[1], angle = 0;

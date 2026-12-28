@@ -385,17 +385,35 @@ OPENUSM_TEST(SwingState, clip_web_breaks_close_hits_and_wraps_far_ones) {
         Point position;
         auto state = hanging(position);
         const auto ceiling = slab(3.0f);  // 2.8 m above the actor
-        state.step(&ceiling,position,{0,0,0},input,params,1.0f/30);
+        const openusm::world::CollisionSurface surface{ceiling};
+        state.step(&surface,position,{0,0,0},input,params,1.0f/30);
         CHECK_TRUE(state.web_broken);
     }
     {
         Point position;
         auto state = hanging(position);
         const auto ceiling = slab(7.0f);  // 6.8 m above the actor
-        state.step(&ceiling,position,{0,0,0},input,params,1.0f/30);
+        const openusm::world::CollisionSurface surface{ceiling};
+        state.step(&surface,position,{0,0,0},input,params,1.0f/30);
         CHECK_FALSE(state.web_broken);
         CHECK_TRUE(near(state.pivot[1],7.0f));
     }
+}
+
+OPENUSM_TEST(SwingState, indexed_contacts_keep_the_same_pivot_and_motion) {
+    using namespace openusm::world;
+    auto scene = slab(7.0f);
+    CollisionGrid grid;
+    grid.rebuild(scene);
+    const CollisionSurface plain{scene}, indexed{scene,&grid};
+    Point position;
+    auto a = hanging(position);
+    auto b = a;
+    const auto first = a.step(&plain,position,{0,0,0},{},{},1.0f/30);
+    const auto second = b.step(&indexed,position,{0,0,0},{},{},1.0f/30);
+    CHECK_TRUE(a.pivot == b.pivot && near(b.pivot[1],7.0f));
+    CHECK_TRUE(first.position == second.position && first.velocity == second.velocity);
+    CHECK_TRUE(a.constraint == b.constraint && a.web_broken == b.web_broken);
 }
 
 OPENUSM_TEST(SwingState, ground_avoidance_reels_in_near_the_floor) {
@@ -414,9 +432,10 @@ OPENUSM_TEST(SwingState, ground_avoidance_reels_in_near_the_floor) {
     open.step(nullptr,position,{0,0,0},input,params,dt);
     auto ground = make(position);
     const auto floor = slab(0.0f);
-    ground.step(&floor,position,{0,0,0},input,params,dt);
+    const openusm::world::CollisionSurface surface{floor};
+    ground.step(&surface,position,{0,0,0},input,params,dt);
     const float before = ground.constraint;
-    ground.step(&floor,position,{0,0,0},input,params,dt);
+    ground.step(&surface,position,{0,0,0},input,params,dt);
     CHECK_TRUE(near(open.constraint,free_before));  // no floor within 15 m: no pull
     // Floor 1.2 m below, band 8: factor 1 - 1.2/8; reel target - target
     // clamped to 20 times 4.5 dt.
@@ -522,6 +541,34 @@ OPENUSM_TEST(SwingAnchor, wall_anchor_is_five_metres_out_from_the_closest_face_p
     std::vector<Triangle> far = slab(0.0f,400.0f);
     openusm::world::append_box_surface(far,{0,40,120},{{{20,0,0},{0,40,0},{0,0,1}}});
     CHECK_FALSE(find_swing_anchor(far,q).has_value());
+}
+
+OPENUSM_TEST(SwingAnchor, indexed_search_preserves_static_anchors_and_ignores_temporary_solids) {
+    using namespace openusm::world;
+    auto scene = wall_scene();
+    // Extra buildings in unrelated bins. The central wall spans several bins.
+    for (int i = 1; i <= 32; ++i)
+        append_box_surface(scene,{100.0f*i,40,30},{{{20,0,0},{0,40,0},{0,0,1}}});
+    CollisionGrid grid;
+    grid.rebuild(scene);
+    // A temporary ceiling closer than the real wall must never become an anchor.
+    std::vector<Triangle> roof;
+    ceiling(roof,50.0f,-10,10,20,28);
+    SolidSet props;
+    props.add(roof);
+    const CollisionSurface indexed{scene,&grid,&roof,nullptr,&props};
+    SwingAnchorQuery q;
+    q.position = {0,20,0};
+    q.forward = {0,0,1};
+    const auto plain = find_swing_anchor(scene,q);
+    const auto binned = find_swing_anchor(indexed,q);
+    CHECK_TRUE(plain && binned);
+    if (!plain || !binned) return;
+    CHECK_TRUE(plain->point == binned->point && plain->visual_point == binned->visual_point);
+    CHECK_TRUE(plain->normal == binned->normal && plain->target_length == binned->target_length);
+    CHECK_TRUE(plain->height == binned->height && plain->best_distance == binned->best_distance);
+    q.forward = {0,0,-1};
+    CHECK_FALSE(find_swing_anchor(indexed,q).has_value());
 }
 
 OPENUSM_TEST(SwingAnchor, candidates_with_no_clear_drop_are_skipped) {

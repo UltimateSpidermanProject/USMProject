@@ -8636,12 +8636,20 @@ std::size_t draw_hud_minimap(HudCanvas& canvas, const CityWalk& walk, float yaw,
     for (const auto& marker : walk.map_markers) dots.push_back(marker.dot);
     auto order = mm::visible(dots,pos);
     std::stable_partition(order.begin(),order.end(),[](std::size_t i) { return i != 0; });
+    // The selected destination is visible even with many nearer icons.
+    // Both minimap styles can be paired with the Remaster world map.
+    if (const auto& d = walk.zoom_map.destination()) {
+        order.insert(order.begin(),dots.size());
+        dots.push_back({d->minimap_type(),d->position,true});
+    }
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         const auto& dot = dots[*it];
-        const auto at = mm::place(view,dot.position);
+        const bool script_marker = *it && *it <= walk.map_markers.size();
+        const auto at = *it > walk.map_markers.size() ? mm::place_destination(view,dot.position) :
+                                                        mm::place(view,dot.position);
         if (canvas.map_marks) {
             HudCanvas::MapMark mark{dot.type,at.icon[0],at.icon[1],at.ground[1],0,0};
-            if (*it)
+            if (script_marker)
                 if (const auto known = walk.map_rings.find(walk.map_markers[*it-1].key); known != walk.map_rings.end())
                     if (const auto shape = mm::ring(known->second.countdown)) {
                         mark.ring = shape->scale;
@@ -8662,7 +8670,7 @@ std::size_t draw_hud_minimap(HudCanvas& canvas, const CityWalk& walk, float yaw,
         stem(mm::kStemBorderHalf,black);
         put(openusm::world::hud::poi_icon_quad(dot.type),1,map_tint(dot.type));
         stem(mm::kStemHalf,map_tint(dot.type));
-        if (*it == 0) continue;
+        if (!script_marker) continue;
         const auto ring = walk.map_rings.find(walk.map_markers[*it-1].key);
         if (ring == walk.map_rings.end()) continue;
         if (const auto shape = mm::ring(ring->second.countdown))
@@ -15613,6 +15621,11 @@ struct App {
     void update_map_markers(ULONGLONG now) {
         auto& walk = *city;
         walk.map_markers = collect_map_markers();
+        if (walk.zoom_map.destination()) {
+            const auto* mission = walk.roam && walk.roam->city->mission() ? &*walk.roam->city->mission() : nullptr;
+            const bool activity = mission && openusm::world::zoom_map::activity_start(mission->script).has_value();
+            walk.zoom_map.update_destination(walk.hero.body.position,activity);
+        }
         std::map<std::uint32_t,CityWalk::MapRing> rings;
         for (const auto& marker : walk.map_markers) {
             auto& ring = rings[marker.key];
@@ -15654,11 +15667,15 @@ struct App {
         auto& walk = *city;
         transforms();
         const auto eye = camera_eye();
-        openusm::world::zoom_map::LegendState legend;
-        legend.venom = walk.venom;
-        legend.mission = walk.campaign.has_value();
-        legend.mission_type = legend.mission ? 4 : -1;  // every chapter here is a story mission
-        if (walk.roam) legend.mission = walk.roam->city->mission().has_value();  // N23: its type is UNKNOWN here
+        namespace zm = openusm::world::zoom_map;
+        zm::LegendState legend{walk.venom,walk.campaign.has_value(),walk.campaign ? 4 : -1};
+        if (walk.roam && walk.roam->city->mission()) {
+            const auto& open = *walk.roam->city;
+            const bool objective = std::any_of(walk.map_markers.begin(),walk.map_markers.end(),
+                [](const auto& marker) { return zm::dot_icon(marker.dot.type).has_value(); });
+            legend = zm::roam_legend(walk.venom,open.mission()->script,static_cast<int>(open.sv("g_mission_type")),
+                                     static_cast<int>(open.sv("g_mission_status")),objective);
+        }
         walk.zoom_map.start({eye,{eye[0]+view._13,eye[1]+view._23,eye[2]+view._33},{0,1,0}},walk.hero.body.position,legend);
         walk.zoom_input = {};
         suspend_city_input();
@@ -15948,14 +15965,9 @@ struct App {
     void zoom_map_icons(const Place& place) const {
         namespace zm = openusm::world::zoom_map;
         const auto& walk = *city;
-        const bool mission = walk.campaign ||
-                             (walk.roam && walk.roam->city->mission());
-        // enable_tokens_of_type (0x50D550): the arena script enables 4, 6 and
-        // 8 for Spider-Man and 5 for Venom, and none during a mission.
-        // INFERENCE: every one is unlocked, as after the story; the script
-        // unlocks them by progress, which free roam does not have. UNKNOWN:
-        // the medals won there (0x621E30), so no medal is drawn.
-        if (!mission)
+        // Both maps use the same activity state as the legend. Availability
+        // and collection are still controlled by the arena script.
+        if (walk.zoom_map.shows_starts())
             for (const auto& token : walk.tokens) {
                 const bool enabled = walk.roam ? walk.roam->city->token_type_enabled(token.type) &&
                                                  walk.roam->city->token_available(token.id) :
@@ -17685,17 +17697,15 @@ struct App {
         if (const auto time = std::exchange(state.autocorrect,std::nullopt)) state.rig.autocorrect(*time,in);
         using InAction = openusm::world::input::Action;
         const bool keys = !options.hidden && !remaster_world && GetForegroundWindow() == window;
-        const auto axis = [&](InAction positive, InAction negative, float stick, float counts) {
-            float value = stick;
+        const auto axis = [&](InAction positive, InAction negative, float stick) {
             if (keys && (binding_held(positive) || binding_held(negative)))
-                value = static_cast<float>(binding_held(positive))-static_cast<float>(binding_held(negative));
-            // Retail reads the counts of one frame and multiplies by its time,
-            // so its turn depends on the frame rate. INFERENCE: a 60 Hz frame.
-            const float mouse = cam::mouse_axis(counts/(seconds*60),static_cast<int>(options.mouse_sensitivity));
-            return std::abs(mouse) > std::abs(value) ? mouse : value;
+                return static_cast<float>(binding_held(positive))-static_cast<float>(binding_held(negative));
+            return stick;
         };
-        in.look_x = axis(InAction::CameraRight,InAction::CameraLeft,state.pad_look[0],std::exchange(state.mouse_x,0.0f));
-        in.look_y = axis(InAction::CameraDown,InAction::CameraUp,-state.pad_look[1],std::exchange(state.mouse_y,0.0f));
+        in.look_x = axis(InAction::CameraRight,InAction::CameraLeft,state.pad_look[0]);
+        in.look_y = axis(InAction::CameraDown,InAction::CameraUp,-state.pad_look[1]);
+        cam::apply_mouse_motion(in,std::exchange(state.mouse_x,0.0f),std::exchange(state.mouse_y,0.0f),
+                                seconds,static_cast<int>(options.mouse_sensitivity));
         in.combat_toggle = std::exchange(state.center_pressed,false);
         auto collision = cam::surface_collision(walk.collision());
         collision.cast = [this,surface = std::move(collision.cast)](const Vec& from, const Vec& to, cam::CastFilter filter)
@@ -21049,6 +21059,10 @@ struct App {
         openusm::world::peds::Environment env;
         env.graph = &walk.traffic_graph;
         env.signals = &walk.traffic_signals;
+        // A player can face away from the camera while looking back down a street.
+        if (shadow_planes_valid) env.visible = [this](const Vec& p) {
+            return !box_outside({p[0]-0.5f,p[1]-0.2f,p[2]-0.5f,p[0]+0.5f,p[1]+2.0f,p[2]+0.5f},shadow_planes);
+        };
         for (const auto& item : walk.sectors) env.cells.push_back({item.first,&item.second.paths});
         for (const auto& car : walk.traffic)
             if (car.active)
@@ -25703,6 +25717,9 @@ struct App {
                 const Vec point{(a[0]+b[0])*0.5f,(a[1]+b[1])*0.5f,(a[2]+b[2])*0.5f};
                 const float range = traffic_distance(hero,point);
                 if (range < 13 || range >= best) continue;
+                if (range < openusm::world::peds::kHiddenDistance && shadow_planes_valid &&
+                    !box_outside({point[0]-3,point[1]-1,point[2]-3,point[0]+3,point[1]+3,point[2]+3},shadow_planes))
+                    continue;
                 const bool occupied = std::any_of(walk.traffic.begin(),walk.traffic.end(),[&](const auto& other) {
                     return &car != &other && other.active && !other.parked &&
                         (other.lane == lane_index || traffic_distance(other.position,point) < 8);
@@ -32930,11 +32947,39 @@ struct App {
         run_map(out,1);
         run_map(out,150);
         shot("zoom-2000");
+#if OPENUSM_REMASTER
+        if (ui_new(Part::Map) && walk.roam && !walk.venom) {
+            const auto storm = std::find_if(rmap.starts.begin(),rmap.starts.end(),[](const auto& start) {
+                return start.destination.icon == openusm::world::zoom_map::Icon::StormStart;
+            });
+            if (storm != rmap.starts.end()) {
+                const auto pin = *storm;
+                const int px = static_cast<int>(std::lround(pin.x)), py = static_cast<int>(std::lround(pin.y));
+                if (!remaster_map_click(px,py) || !walk.zoom_map.tracking(pin.destination))
+                    fail("Map click failed to select the Storm race");
+                if (!remaster_map_click(px,py) || walk.zoom_map.destination())
+                    fail("Second map click did not remove the destination");
+                if (!remaster_map_click(px,py) || !walk.zoom_map.tracking(pin.destination))
+                    fail("Storm race could not be selected again");
+                rmap.held_mouse = {pin.x/width,pin.y/height};
+                shot("zoom-tracking");
+                rmap.held_mouse.reset();
+                std::printf("MAP_TRACK_TEST selected=1 removed=1 selected_again=1 x=%d y=%d\n",px,py);
+            }
+        }
+#endif
+        const bool tracking = walk.zoom_map.destination().has_value();
         if (walk.zoom_map.level() != 4 || std::abs(walk.zoom_map.height()-2000) > 0.5f)
             fail("The zoomed-out map did not reach its last level");
         run_map(toggle,300);
         if (walk.zoom_map.active()) fail("The zoomed-out map did not return to the game");
         shot("zoom-closed");
+        if (tracking) {
+            if (!walk.zoom_map.destination() || walk.zoom_map.destination()->minimap_type() != 12)
+                fail("Closing the map lost the Storm race marker");
+            std::puts("MAP_TRACK_TEST retained=1 minimap_type=12");
+            walk.zoom_map.update_destination(walk.hero.body.position,true);
+        }
         map_probe_markers.reset();
         // The race HUD, held at chosen moments.
         {
@@ -49089,6 +49134,8 @@ int run(HINSTANCE instance) {
     App app;
     app.instance = instance;
     app.options = options;
+    // Direct city launches do not load the front end's locale table.
+    if (!options.game_menu) openusm::ui::set_language(options.language);
     g_button_names = [&app] { return app.button_names(); };
     app.mods.game=options.city_root.empty()?std::filesystem::path(options.pack).parent_path():std::filesystem::path(options.city_root); // MODS: read-only donors
     if (!options.game_menu) app.mods.start(options.mods_dir,options.remaster_edition?"remaster":"original",options.hidden,options.no_mods); // MODS: viewer

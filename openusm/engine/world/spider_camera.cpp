@@ -142,6 +142,17 @@ float mouse_axis(float counts, int sensitivity) noexcept {
     return device_axis(counts*(static_cast<float>(sensitivity)*0.00100000005f+0.00100000005f));
 }
 
+void apply_mouse_motion(Input& input, float dx, float dy, float seconds, int sensitivity) noexcept {
+    input.mouse_motion = seconds > 0 && (dx != 0 || dy != 0);
+    if (!input.mouse_motion) return;
+    // Raw mouse counts already measure displacement. Use the PC sensitivity
+    // and a 60 Hz reference without a stick dead zone on each input packet.
+    const float scale = (std::clamp(sensitivity,0,100)+1)*0.001f/(60*seconds);
+    input.mouse_look = true;
+    input.look_x = dx*scale;
+    input.look_y = dy*scale;
+}
+
 // 0x4B2830 with the bases of the static initialisers 0x84BEB0..: 0.04
 // (0x882458) to the 1st, 2nd, 4th, 8th and 16th power, per second.
 void SpiderCamera::set_mixes(float seconds) noexcept {
@@ -283,6 +294,7 @@ Collision surface_collision(CollisionSurface surface) {
 // request_recenter through the chain: passive and combat (0x4B31C0),
 // look-around (0x4B5440), auto-correct (0x4B4FD0), the two smoothers (0x4B3160).
 void SpiderCamera::recenter(float seconds) noexcept {
+    mouse_hold_ = 0;
     if (seconds == 0) direct_aim_ += 2;
     look_active_ = false;
     correcting_ = true;
@@ -307,7 +319,10 @@ void SpiderCamera::set_fixed_static(const Point& eye, const Point& look_at) noex
 
 void SpiderCamera::enable_look_around(bool enable) noexcept {
     look_enabled_ = enable;
-    if (!enable) look_active_ = false;
+    if (!enable) {
+        look_active_ = false;
+        mouse_hold_ = 0;
+    }
 }
 
 const Frame& SpiderCamera::advance(const Input& input, float seconds, const Collision& collision) {
@@ -354,6 +369,8 @@ void SpiderCamera::shake(float dt, Frame& f) {
 void SpiderCamera::still(float dt, Frame& f) {
     const Frame old = f;
     fixed_static(dt, f);
+    // Do not quantize deliberate one-count turns at low sensitivity as drift.
+    if (input_->mouse_motion && look_active_ && !fixed_) return;
     if (!(dot(target_.velocity, target_.velocity) < 9.99999975e-05f)) return;
     const Point moved = f.eye-old.eye, turned = f.forward-old.forward;
     if (dot(moved, moved) < 9.99999975e-05f) f.eye = old.eye;
@@ -529,7 +546,19 @@ void SpiderCamera::look_around(float dt, Frame& f) {
     float x = input_->look_x, y = input_->look_y;
     if (!look_enabled_) look_active_ = false;
     // game_axis thresholds of the two controls: 0.1 and 0.35 (0x50B7C0).
-    const bool rest = std::fabs(x) <= 0.100000001f && std::fabs(y) <= 0.349999994f;
+    const bool raw = input_->mouse_motion;
+    const bool rest = !raw && std::fabs(x) <= 0.100000001f && std::fabs(y) <= 0.349999994f;
+    // High frame rates and slow mouse sweeps can leave gaps between packets.
+    // Carry both ends of the orbit with the hero until passive tracking resumes.
+    if (!rest || input_->combat_toggle) mouse_hold_ = raw && look_enabled_ ? 0.24f : 0.0f;
+    if (look_enabled_ && rest && look_active_ && mouse_hold_ > 0) {
+        mouse_hold_ = std::max(0.0f,mouse_hold_-dt);
+        const Point travel = target_.velocity*dt;
+        f.eye = f.eye+travel;
+        look_point_ = look_point_+travel;
+        skip_smoothing_ = 1;
+        return change_mode(Mode::LookAround);
+    }
     if (look_enabled_ && rest && look_active_) {
         stick_x_ = stick_y_ = 0;
         const bool moving = dot(target_.velocity, target_.velocity) > 9.99999975e-05f;
@@ -567,7 +596,11 @@ void SpiderCamera::look_around(float dt, Frame& f) {
     // NATIVE: in the PC viewer a horizontal turn must not tilt the view
     // toward the higher ground pivot or admit a sub-threshold vertical axis.
     const bool ground_look = input_->mouse_look && loco == kLocoRun;
-    if (ground_look && std::fabs(y) <= 0.35f) {
+    if (raw) {
+        // Keep the current sight line, including pitch in flight. Re-aiming
+        // at the hero here would oppose small mouse movements on every tick.
+        look = f.eye+f.forward*std::max(0.25f,dot(t.position-f.eye,f.forward));
+    } else if (ground_look && std::fabs(y) <= 0.35f) {
         y = 0;
         const float flat = std::hypot(f.forward[0], f.forward[2]);
         if (flat > 1e-5f)
@@ -577,11 +610,11 @@ void SpiderCamera::look_around(float dt, Frame& f) {
     v = detail::rotate(v, f.up, -((input_->invert_horizontal ? -1.0f : 1.0f)*x*dt*4));
     float turn = (input_->invert_vertical ? -1.0f : 1.0f)*y*dt*3.5f;
     Point right = unit(cross(f.up, f.forward));
-    if (ground_look) {
+    if (ground_look || raw) {
         // Mouse counts are unbounded. Clamping after rotation can take the
         // eye over a pole and reverse its heading before the floor test.
         const float angle = std::atan2(v[1], std::hypot(v[0], v[2]));
-        turn = std::clamp(turn, angle-std::asin(0.97f), angle+std::asin(0.90f));
+        turn = std::clamp(turn, angle-std::asin(0.97f), angle+std::asin(ground_look ? 0.90f : 0.97f));
         right = unit(cross(kY, -v));
     }
     v = detail::rotate(v, right, -turn);
