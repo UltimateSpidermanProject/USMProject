@@ -370,10 +370,10 @@ namespace UsmModTool.Gui
         void Play()
         {
             if (Ws.Sandbox) return;
-            Json.Check(File.Exists(Ws.Launcher), L.F("{0} was not found next to this program's folder.", "Play.cmd"));
+            Json.Check(File.Exists(Ws.Launcher), L.F("{0} was not found next to this program's folder.", Path.GetFileName(Ws.Launcher)));
             Safe.Direct(Ws.Launcher);
             Ws.Store(); Dirty = false; Changed();
-            Process.Start(new ProcessStartInfo(Ws.Launcher, Data.Edition) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(Ws.Launcher) });
+            Process.Start(Ws.PlayCommand())?.Dispose();
             Say(L.F("Opening the game ({0})…", Data.Edition == "original" ? "Original" : "Remaster"));
         }
         internal void Language(string code)

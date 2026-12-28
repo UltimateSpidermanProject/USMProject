@@ -41,12 +41,14 @@ We recorded the controls once and replayed them in both editions. Each row shows
 
 You’ll need **64-bit Windows 10 or 11**, a **Vulkan-capable GPU** and your own installed **PC copy of Ultimate Spider-Man**. USMProject includes the engine and tools. You supply the game files.
 
-1. [Download the source ZIP](https://github.com/UltimateSpidermanProject/USMProject/archive/refs/heads/original.zip) and extract it to a writable folder.
-2. Run **`BUILD.bat`** to build the launcher, game and mod manager. The first build can take several minutes.
-3. Run **`Play.cmd`** to open the launcher. Select the installation folder containing `USM.exe` and `Data`.
+1. [Download the portable Windows ZIP for Original only](https://github.com/UltimateSpidermanProject/USMProject/releases/latest/download/USMProject-Original.zip).
+2. Extract the entire ZIP to a writable folder outside your game installation.
+3. Run **`OpenUSM.exe`** and select the folder containing `USM.exe` and `Data`.
 4. Once verification finishes, choose **Play Original**.
 
-[Build instructions](docs/BUILDING.md) · [File verification](docs/BUILDING.md#launcher-and-file-verification) · [Controls](docs/CONTROLS.md)
+The portable launcher automatically checks for stable releases and updates the launcher, engine and mod manager together. If you have an older launcher without the **Updates** menu, download the portable ZIP once. [How updates work](docs/UPDATES.md)
+
+[Build from source](docs/BUILDING.md) · [File verification](docs/BUILDING.md#launcher-and-file-verification) · [Controls](docs/CONTROLS.md)
 
 ## [Modding wiki](docs/modding/README.md)
 
@@ -56,7 +58,7 @@ Open **`Mods.cmd`** to install a sample pack, change load order or check for con
 
 [First mod](docs/MODS.md#your-first-five-minutes) · [Sound aliases](docs/MODS.md#sound-aliases-and-direct-requests) · [Texture shaders](docs/TEXTURE_SHADERS.md) · [Models](docs/PCPACK_MODEL_MODDING.md) · [Mod manager](modtool/README.md)
 
-For the searchable asset catalog, open `docs/modding/index.html` in your extracted copy. The catalog works offline.
+Use the [online asset catalog](https://ultimatespidermanproject.github.io/modding/) or open `docs/modding/index.html` in a source checkout for offline access.
 
 <details>
 <summary><strong>Branches and development</strong></summary>

@@ -14,7 +14,10 @@ using System.Diagnostics;
 namespace OpenUSM {
 sealed class MenuWindow:Form {
     const int W=1120,H=630;
-    const int First=174,Row=47;
+    const int Row=43;
+    int First {get{return updateMenu?261:166;}}
+    const string Brand="USMProject";
+    readonly UpdateService updates=new UpdateService();
     readonly string family=ChooseFamily();
     readonly string initial;
     Inspection copy;
@@ -23,7 +26,7 @@ sealed class MenuWindow:Form {
     bool preview;
     readonly List<TextId> menu=new List<TextId>();
     int selected,hot=-1,completed;
-    bool checking,starting,languages;
+    bool checking,starting,languages,updateMenu,applying;
     string status="",examining="";
     static readonly Color Red=Color.FromArgb(230,23,46),Blue=Color.FromArgb(92,207,239),White=Color.FromArgb(246,249,255);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -34,9 +37,10 @@ sealed class MenuWindow:Form {
         }
         return "Segoe UI";
     }
-    internal MenuWindow(string input){
+    internal MenuWindow(string input):this(input,null){}
+    internal MenuWindow(string input,bool? playOnStart){
         initial=input;
-        Text="OpenUSM";
+        Text=Brand;
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.CenterScreen;
@@ -50,20 +54,65 @@ sealed class MenuWindow:Form {
         LoadArt();
         DragEnter+=(s,e)=>{if(!starting&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
         DragDrop+=(s,e)=>{string[] paths=e.Data.GetData(DataFormats.FileDrop) as string[];if(paths!=null&&paths.Length>0)Inspect(paths[0],false,null);};
-        Shown+=(s,e)=>{if(String.IsNullOrWhiteSpace(initial))Rebuild();else Inspect(initial,false,null);};
-        FormClosed+=(s,e)=>{if(checkTask!=null)checkTask.Cancel();};
+        Shown+=(s,e)=>{
+            UpdateService.AcknowledgeStartup();
+            updates.Changed+=OnUpdateChanged;
+            updates.Start();
+            if(String.IsNullOrWhiteSpace(initial))Rebuild();
+            else Inspect(initial,false,playOnStart.HasValue?
+                (playOnStart.Value?TextId.Remaster:TextId.Original):(TextId?)null);
+        };
+        FormClosed+=(s,e)=>{
+            if(checkTask!=null)checkTask.Cancel();
+            // Launching the game also closes this window. Leave staged files for next time.
+            if(!starting && !applying && updates.Automatic && updates.Phase==UpdatePhase.Ready &&
+               e.CloseReason==CloseReason.UserClosing)updates.Apply(false);
+        };
         Rebuild();
     }
     protected override void Dispose(bool disposing){
-        if(disposing && art!=null){art.Dispose();art=null;}
+        if(disposing && !IsDisposed){
+            updates.Changed-=OnUpdateChanged;
+            updates.Dispose();
+            if(art!=null){art.Dispose();art=null;}
+        }
         base.Dispose(disposing);
     }
     TextId Choice {get{return menu[selected];}}
     bool Ready {get{return copy!=null && copy.Valid && !checking;}}
     bool Disabled(TextId item){
+        if(item==TextId.Restart)return updates.Phase!=UpdatePhase.Ready;
+        if(item==TextId.CheckNow)return updates.Phase==UpdatePhase.Checking ||
+            updates.Phase==UpdatePhase.Downloading || updates.Phase==UpdatePhase.Ready;
         return (item==TextId.Original || item==TextId.Remaster) && (!Ready || !Game.Built);
     }
+    void OnUpdateChanged(){
+        if(updateMenu && Disabled(Choice)){
+            // A completed download must not turn a repeated Enter into a restart.
+            selected=menu.IndexOf(TextId.Back);
+            hot=-1;
+        }
+        Invalidate();
+    }
+    void OpenUpdates(bool open){
+        if(open){
+            updateMenu=true;
+            menu.Clear();
+            menu.Add(TextId.CheckNow);
+            menu.Add(TextId.AutoDownload);
+            menu.Add(TextId.Restart);
+            menu.Add(TextId.Back);
+            selected=updates.Phase==UpdatePhase.Ready?menu.IndexOf(TextId.Restart):
+                Disabled(TextId.CheckNow)?menu.IndexOf(TextId.AutoDownload):0;
+        }else{
+            Rebuild();
+            selected=menu.IndexOf(TextId.Updates);
+        }
+        hot=-1;
+        Invalidate();
+    }
     void Rebuild(){
+        updateMenu=false;
         menu.Clear();
         menu.Add(TextId.Original);
         if(Game.HasRemaster)menu.Add(TextId.Remaster);
@@ -71,6 +120,7 @@ sealed class MenuWindow:Form {
         menu.Add(TextId.Language);
         if(copy!=null && copy.Root!=null && !Ready && File.Exists(Game.Report))menu.Add(TextId.Details);
         else if(Ready)menu.Add(TextId.Verify);
+        menu.Add(TextId.Updates);
         menu.Add(TextId.Exit);
         selected=Disabled(TextId.Original)?menu.IndexOf(TextId.Browse):0;
         hot=-1;languages=false;Invalidate();
@@ -142,6 +192,14 @@ sealed class MenuWindow:Form {
         switch(menu[i]){
             case TextId.Browse:Choose();return;
             case TextId.Language:OpenLanguages(true);return;
+            case TextId.Updates:OpenUpdates(true);return;
+            case TextId.Back:OpenUpdates(false);return;
+            case TextId.CheckNow:updates.CheckNow();return;
+            case TextId.AutoDownload:updates.SetAutomatic(!updates.Automatic);return;
+            case TextId.Restart:
+                applying=updates.Apply(true);
+                if(applying)Close();
+                return;
             case TextId.Verify:Inspect(copy.Root,true,null);return;
             case TextId.Original:case TextId.Remaster:Inspect(copy.Root,false,menu[i]);return;
             case TextId.Details:if(File.Exists(Game.Report))Process.Start(new ProcessStartInfo(Game.Report){UseShellExecute=true});return;
@@ -165,13 +223,22 @@ sealed class MenuWindow:Form {
     }
     protected override void OnMouseLeave(EventArgs e){hot=-1;Invalidate();}
     protected override void OnMouseDown(MouseEventArgs e){
-        if(e.Button!=MouseButtons.Left)return;
+        // The menu may have changed under the pointer since the first click.
+        if(e.Button!=MouseButtons.Left || e.Clicks>1)return;
         var p=Logical(e.Location);int i=Pick(p);
         if(i==-1 && p.Y<150){ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
         else ActionAt(i);
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
-        if(key==Keys.Escape){if(languages)OpenLanguages(false);else Close();return true;}
+        // Keep arrow navigation repeatable, but require a fresh keypress for actions.
+        if((key==Keys.Enter || key==Keys.Space || key==Keys.Escape) &&
+           (msg.LParam.ToInt64() & (1L<<30))!=0)return true;
+        if(key==Keys.Escape){
+            if(languages)OpenLanguages(false);
+            else if(updateMenu)OpenUpdates(false);
+            else Close();
+            return true;
+        }
         if(!checking){
             if(key==Keys.Up||key==Keys.Down||key==Keys.Tab||key==(Keys.Shift|Keys.Tab)){
                 int delta=(key==Keys.Up||key==(Keys.Shift|Keys.Tab))?-1:1;
@@ -179,6 +246,10 @@ sealed class MenuWindow:Form {
                 hot=-1;Invalidate();return true;
             }
             if(key==Keys.Enter||key==Keys.Space){ActionAt(selected);return true;}
+            if(updateMenu && Choice==TextId.AutoDownload && (key==Keys.Left||key==Keys.Right)){
+                if(updates.Automatic!=(key==Keys.Right))updates.SetAutomatic(key==Keys.Right);
+                return true;
+            }
             if(!languages && Choice==TextId.Language && (key==Keys.Left||key==Keys.Right)){
                 int n=Words.Names.Length;
                 SetLanguage((Words.Current+n+(key==Keys.Left?-1:1))%n);return true;
@@ -187,13 +258,80 @@ sealed class MenuWindow:Form {
         return base.ProcessCmdKey(ref msg,key);
     }
     static void Fill(Graphics g,Color color,float x,float y,float w,float h){using(var b=new SolidBrush(color))g.FillRectangle(b,x,y,w,h);}
-    void Label(Graphics g,string text,float x,float y,float size,Color color,bool bold,float max=800){
+    void Label(Graphics g,string text,float x,float y,float size,Color color,bool bold,float max=800,bool right=false){
         using(var font=new Font(family,size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
         using(var b=new SolidBrush(color))
         using(var format=new StringFormat(StringFormat.GenericTypographic)){
             format.FormatFlags|=StringFormatFlags.NoWrap;
             format.Trimming=StringTrimming.EllipsisCharacter;
+            if(right)format.Alignment=StringAlignment.Far;
             g.DrawString(text,font,b,new RectangleF(x,y,max,size*1.6f),format);
+        }
+    }
+    TextId UpdateStatus {
+        get {
+            switch(updates.Phase){
+                case UpdatePhase.Checking:return TextId.Searching;
+                case UpdatePhase.Downloading:return TextId.Downloading;
+                case UpdatePhase.Ready:return TextId.Ready;
+                case UpdatePhase.Current:return TextId.Current;
+                case UpdatePhase.Offline:return TextId.Offline;
+                case UpdatePhase.Failed:return TextId.Failed;
+                case UpdatePhase.Busy:return TextId.Busy;
+                case UpdatePhase.Disabled:return TextId.Manual;
+                default:return TextId.Idle;
+            }
+        }
+    }
+    Color UpdateColor {
+        get {
+            switch(updates.Phase){
+                case UpdatePhase.Offline:case UpdatePhase.Failed:case UpdatePhase.Busy:return Color.LightSalmon;
+                case UpdatePhase.Ready:case UpdatePhase.Current:return Color.FromArgb(122,234,187);
+                default:return Blue;
+            }
+        }
+    }
+    string UpdateHint(){
+        switch(updates.Phase){
+            case UpdatePhase.Ready:return T(updates.Automatic?TextId.InstallOnExit:TextId.RestartHint);
+            case UpdatePhase.Offline:return T(TextId.OfflineHint);
+            case UpdatePhase.Busy:return T(TextId.BusyHint);
+            case UpdatePhase.Failed:return T(TextId.FailedHint);
+            case UpdatePhase.Downloading:case UpdatePhase.Checking:return T(TextId.PlayHint);
+            default:return T(updates.Automatic?TextId.AutoHint:TextId.ManualHint);
+        }
+    }
+    static string VersionText(string value){return String.IsNullOrWhiteSpace(value)?"":"v"+value.TrimStart('v','V');}
+    string Percent {get{return updates.Percent+"%";}}
+    void DrawUpdateHeader(Graphics g){
+        Label(g,T(TextId.Updates),68,165,25,White,true,245);
+        bool loading=updates.Phase==UpdatePhase.Downloading;
+        bool ready=updates.Phase==UpdatePhase.Ready;
+        if(loading)Label(g,Percent,320,168,22,Blue,true,127,true);
+        Fill(g,Color.FromArgb(77,158,189,224),69,204,378,4);
+        if(loading || ready)Fill(g,UpdateColor,69,204,ready?378:3.78f*updates.Percent,4);
+        string version=VersionText(updates.Version);
+        if((loading||ready) && !String.IsNullOrWhiteSpace(updates.AvailableVersion))
+            version+="   →   "+VersionText(updates.AvailableVersion);
+        Label(g,version,68,218,18,White,false,385);
+    }
+    void DrawRowValue(Graphics g,TextId item,int y,bool active){
+        bool toggle=item==TextId.AutoDownload;
+        bool loading=item==TextId.Updates && updates.Phase==UpdatePhase.Downloading;
+        string value=toggle?T(updates.Automatic?TextId.On:TextId.Off):
+            item==TextId.Language?Words.Names[Words.Current]:loading?Percent:T(UpdateStatus);
+        Color ink=active?White:item==TextId.Updates?UpdateColor:Blue;
+        Label(g,value,280,y+(loading?4:9),18,ink,true,140,true);
+        if(loading){
+            Fill(g,Color.FromArgb(96,211,228,255),318,y+29,101,3);
+            Fill(g,ink,318,y+29,1.01f*updates.Percent,3);
+        }
+        if(toggle){
+            Fill(g,updates.Automatic?ink:Color.FromArgb(155,180,204),430,y+14,21,13);
+            Fill(g,Color.FromArgb(12,21,49),updates.Automatic?441:432,y+16,8,9);
+        }else{
+            using(var p=new Pen(ink,2.1f))g.DrawLines(p,new[]{new Point(433,y+13),new Point(440,y+20),new Point(433,y+27)});
         }
     }
     static void Skyline(Graphics g){
@@ -248,8 +386,12 @@ sealed class MenuWindow:Form {
         using(var pen=new Pen(Blue,1.7f))g.DrawLine(pen,54,49,54,128);
         Label(g,"ULTIMATE",69,39,24,White,false);
         Label(g,"SPIDER-MAN",66,60,55,White,true);
-        Label(g,"OPENUSM",69,125,17,Blue,true);
-        Label(g," /  PC",157,125,17,Color.FromArgb(192,210,237),false);
+        Label(g,Brand,69,125,17,Blue,true);
+        using(var font=new Font(family,17,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var format=StringFormat.GenericTypographic){
+            float width=g.MeasureString(Brand,font,PointF.Empty,format).Width;
+            Label(g,"/  PC    "+VersionText(updates.Version),80+width,125,17,Color.FromArgb(192,210,237),false,270);
+        }
         if(checking){
             Label(g,T(TextId.Checking),68,236,29,White,true);
             Fill(g,Color.FromArgb(77,158,189,224),69,294,377,5);
@@ -257,23 +399,22 @@ sealed class MenuWindow:Form {
             Label(g,completed+" / "+Game.Files.Length,69,316,20,Blue,false);
             Label(g,examining,69,350,17,White,false,434);
         }else{
+            if(updateMenu)DrawUpdateHeader(g);
             Fill(g,Color.FromArgb(133,99,189,228),54,First,1,Row*Rows-4);
             for(int i=0;i<Rows;i++){
                 int y=First+i*Row;
                 bool active=i==selected;
                 bool disabled=!languages && Disabled(menu[i]);
                 if(active){
-                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,42),Red,Color.FromArgb(200,197,12,32),0f))
-                        g.FillPolygon(bar,new[]{new Point(55,y+1),new Point(449,y+1),new Point(464,y+16),new Point(464,y+42),new Point(55,y+42)});
-                    Fill(g,Blue,52,y+1,4,41);
+                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,39),Red,Color.FromArgb(200,197,12,32),0f))
+                        g.FillPolygon(bar,new[]{new Point(55,y+1),new Point(449,y+1),new Point(464,y+16),new Point(464,y+39),new Point(55,y+39)});
+                    Fill(g,Blue,52,y+1,4,38);
                 }
                 string label=languages?(i==Words.Names.Length?T(TextId.Back):Words.Names[i]):T(menu[i]);
                 Color ink=disabled?Color.FromArgb(139,157,184):White;
-                Label(g,label,75,y+8,24,ink,active,370);
-                if(!languages && menu[i]==TextId.Language){
-                    Label(g,Words.Names[Words.Current],297,y+11,20,active?White:Blue,true,128);
-                    using(var p=new Pen(active?White:Blue,2.1f))g.DrawLines(p,new[]{new Point(431,y+15),new Point(438,y+22),new Point(431,y+29)});
-                }
+                bool value=!languages && (menu[i]==TextId.Language || menu[i]==TextId.Updates || menu[i]==TextId.AutoDownload);
+                Label(g,label,75,y+6,24,ink,active,value?(menu[i]==TextId.AutoDownload?282:201):disabled?330:370);
+                if(value)DrawRowValue(g,menu[i],y,active);
                 if(languages && i==Words.Current){
                     using(var p=new Pen(active?White:Blue,2.7f))g.DrawLines(p,new[]{new Point(418,y+21),new Point(424,y+27),new Point(436,y+14)});
                 }
@@ -286,6 +427,7 @@ sealed class MenuWindow:Form {
             }
             string note,detail;Color tint=Blue;
             if(languages){note=T(TextId.SelectLang);detail=T(TextId.Hint);}
+            else if(updateMenu){note=T(UpdateStatus);detail=UpdateHint();tint=UpdateColor;}
             else if(!String.IsNullOrWhiteSpace(status)){note=T(TextId.Error);detail=status;tint=Color.LightSalmon;}
             else if(copy==null){note=T(TextId.SelectPC);detail=T(TextId.NoCopy);}
             else if(!Ready){
@@ -297,7 +439,7 @@ sealed class MenuWindow:Form {
             Label(g,note,68,482,20,tint,true,545);
             Label(g,detail,68,511,17,White,false,550);
             KeyHint(g,68,575,54,"Enter",T(TextId.Accept));
-            KeyHint(g,235,575,42,"Esc",T(languages?TextId.Back:TextId.Exit));
+            KeyHint(g,235,575,42,"Esc",T(languages||updateMenu?TextId.Back:TextId.Exit));
         }
         if(hot!=-3)Fill(g,Color.FromArgb(155,5,12,28),W-54,0,54,45);
         if(hot!=-2)Fill(g,Color.FromArgb(155,5,12,28),W-104,0,50,45);
