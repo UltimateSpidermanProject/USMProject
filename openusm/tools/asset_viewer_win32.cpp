@@ -44076,6 +44076,17 @@ struct App {
                     update_igc(options.city_test || options.benchmark ? 1.0f/30 : !options.chapter_film.empty() ? 1.0f/120 : static_cast<float>(dt));
                 }
             }
+            // A victory can land during an overlay (V12, Carnage healing).
+            // Let update_city finish the panel before advancing the chapter.
+            if (walk.campaign->progress.complete && !walk.campaign->progress.failed &&
+                walk.igc && walk.igc->over_play()) {
+                const auto now = std::chrono::steady_clock::now();
+                const double dt = walk.tick.time_since_epoch().count() ?
+                    std::min(std::chrono::duration<double>(now-walk.tick).count(),0.05) : 0.0;
+                walk.tick = now;
+                page_seconds = options.campaign_test ? 1.0f/60 : static_cast<float>(dt);
+                return;
+            }
             update_campaign(0);
             return;
         }
