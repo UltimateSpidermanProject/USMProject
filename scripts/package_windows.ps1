@@ -6,6 +6,34 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+if ($env:OPENUSM_GAME_ICON) { Add-Type -AssemblyName System.Drawing }
+
+# Compare the icon Windows actually displays, including transparency. This catches
+# a stale native build when only the portable launcher was rebuilt with the icon.
+function Get-IconPixels($Icon) {
+    $bitmap = $Icon.ToBitmap()
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        return [Convert]::ToBase64String($stream.ToArray())
+    } finally { $stream.Dispose(); $bitmap.Dispose() }
+}
+
+function Test-PackageIcon([string]$Path) {
+    $actual = [Drawing.Icon]::ExtractAssociatedIcon($Path)
+    if (!$actual) { throw "Missing Windows icon in $Path" }
+    $expected = $null
+    try {
+        $expected = [Drawing.Icon]::new((Get-Item -LiteralPath $env:OPENUSM_GAME_ICON).FullName, $actual.Size)
+        if ((Get-IconPixels $expected) -cne (Get-IconPixels $actual)) {
+            throw "Unexpected Windows icon in $Path. Rebuild with the same OPENUSM_GAME_ICON before packaging."
+        }
+    } finally {
+        if ($expected) { $expected.Dispose() }
+        $actual.Dispose()
+    }
+}
+
 $repo = Split-Path -Parent $PSScriptRoot
 $launcher = Join-Path $repo 'launcher'
 $version = [IO.File]::ReadAllText("$launcher\version.txt").Trim()
@@ -75,6 +103,7 @@ try {
             if ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $sources[$name]).Hash) {
                 throw "Content mismatch: $name"
             }
+            if ($env:OPENUSM_GAME_ICON -and $name -like '*.exe') { Test-PackageIcon $path }
         }
     } finally { $archive.Dispose() }
 

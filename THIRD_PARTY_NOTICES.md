@@ -28,7 +28,7 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 
 Players supply their own PC installation of *Ultimate Spider-Man* (2005). USMProject reads the game data, movies, audio and `binkw32.dll` from that installation. Keep those files out of distributions.
 
-The launcher uses a screenshot from `docs/media/screenshots/rooftop.jpg` by default. It can display the loading comic from a verified installation. A local build can embed an alternate cover or the installed `GameIcon.ico`. Review rights to these images and other gameplay captures in `docs/media/` before redistribution.
+The launcher uses a screenshot from `docs/media/screenshots/rooftop.jpg` by default. It can display the loading comic from a verified installation. A local build can embed an alternate cover. Windows builds can embed the PC `GameIcon.ico` in each executable through `OPENUSM_GAME_ICON`. The icon file stays outside the source tree. Review rights to these images and other gameplay captures in `docs/media/` before redistribution.
 
 The game, trademarks, characters, music and artwork belong to their respective owners. Screenshots document gameplay. The modding catalog lists identifiers and technical metadata. Neither grants a license to the underlying assets.
 

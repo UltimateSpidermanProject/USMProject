@@ -11,6 +11,7 @@
 #   CLEAN=1       start over            JOBS=n    parallel jobs (default: cores)
 #   OBJ=dir       where objects go      OUT=dir   where the Windows programs go
 #   OPENUSM_GAME  game folder (the one with Data\packs); default: pc/<name>
+#   OPENUSM_GAME_ICON  explicit .ico file; default: GameIcon.ico if found
 # Without the game, the tests that read it are skipped, not failed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -103,13 +104,30 @@ run_tests() {
 }
 
 build_windows() {
+  local icon=${OPENUSM_GAME_ICON:-} game
+  local -a bridge_resources=()
+  if [ -n "$icon" ]; then
+    if [ ! -f "$icon" ]; then
+      echo "OPENUSM_GAME_ICON file not found: $icon" >&2
+      exit 1
+    fi
+  else
+    game=$(game_folder)
+    if [ -n "$game" ] && [ -f "$game/GameIcon.ico" ]; then icon=$game/GameIcon.ico; fi
+  fi
+  if [ -n "$icon" ]; then icon=$(realpath "$icon"); fi
   mkdir -p "$OUT"
   build windows -DCMAKE_TOOLCHAIN_FILE="$ROOT/scripts/mingw.cmake" \
     '-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++' -DOPENUSM_VULKAN=ON \
-    -DOPENUSM_VULKAN_HEADERS="$SRC/third_party/vulkan" -DOPENUSM_VOLK_DIR="$SRC/third_party/volk" "-DOPENUSM_GAME_ICON=${OPENUSM_GAME:+$OPENUSM_GAME/GameIcon.ico}"
+    -DOPENUSM_VULKAN_HEADERS="$SRC/third_party/vulkan" -DOPENUSM_VOLK_DIR="$SRC/third_party/volk" \
+    "-DOPENUSM_GAME_ICON=$icon"
   # The game's movie decoder (binkw32.dll) is 32-bit, so its helper is too.
+  if [ -n "$icon" ]; then
+    (cd "$OBJ/windows" && i686-w64-mingw32-windres -i OpenUSM.rc -O coff -o bridge_icon.o)
+    bridge_resources+=("$OBJ/windows/bridge_icon.o")
+  fi
   i686-w64-mingw32-g++ -std=c++17 -O2 -municode -mwindows -static "$SRC/tools/movie_bridge32.cpp" \
-    -o "$OUT/movie_bridge32.exe" -lshell32
+    "${bridge_resources[@]}" -o "$OUT/movie_bridge32.exe" -lshell32
   cp "$OBJ"/windows/*.exe "$OUT/"
   if compgen -G "$OBJ/windows/*.dll" > /dev/null; then cp "$OBJ"/windows/*.dll "$OUT/"; fi
   cp -R "$OBJ/windows/licenses" "$OUT/"

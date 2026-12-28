@@ -58,7 +58,8 @@ try {
     }
 } finally { $zip.Dispose() }
 $exe=Join-Path $output 'OpenUSMMods.exe'
-$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$src\icon.ico","/win32manifest:$src\app.manifest","/resource:$zipfile,OpenUSM.Examples.zip")
+$icon=if($env:OPENUSM_GAME_ICON){(Get-Item -LiteralPath $env:OPENUSM_GAME_ICON).FullName}else{"$src\icon.ico"}
+$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$icon","/win32manifest:$src\app.manifest","/resource:$zipfile,OpenUSM.Examples.zip")
 foreach($assembly in 'mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions','System.Web','System.Xml','System.Data','System.IO.Compression','System.IO.Compression.FileSystem','System.Numerics'){
     $file=Join-Path $References "$assembly.dll"
     if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing: $file"}
