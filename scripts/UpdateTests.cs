@@ -1,0 +1,119 @@
+// Compiled only by test_updates.ps1 against the launcher's actual package reader.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace OpenUSM {
+internal static class Game {
+#if ORIGINAL
+    internal static readonly bool HasRemaster=false;
+#else
+    internal static readonly bool HasRemaster=true;
+#endif
+}
+
+public sealed class UpdateTests {
+    const string Marker="USMProject.edition", Next="1.10.0";
+    readonly RSACryptoServiceProvider key;
+    readonly string root,edition,other;
+    int passed;
+
+    UpdateTests(RSACryptoServiceProvider signer,string scratch,string expected){
+        key=signer;
+        edition=expected;
+        other=expected=="standard"?"original":"standard";
+        root=Path.Combine(scratch,edition);
+    }
+    public static void Run(RSACryptoServiceProvider signer,string scratch,string expected){
+        var suite=new UpdateTests(signer,scratch,expected);
+        suite.Test();
+        Console.WriteLine("PASS  {0}  {1} package checks",expected,suite.passed);
+    }
+    void Check(bool ok,string name){
+        if(!ok)throw new InvalidOperationException(edition+" failed: "+name);
+        passed++;
+    }
+    void Reject(string name,Action action){
+        try{action();}
+        catch(InvalidDataException){passed++;return;}
+        throw new InvalidOperationException(edition+" accepted: "+name);
+    }
+    static string Payload(string path,string marker){
+        return path==Marker?marker:"Test content for "+path;
+    }
+    byte[] Archive(IEnumerable<string> paths,string marker=null,string empty=null){
+        using(var bytes=new MemoryStream()){
+            using(var zip=new ZipArchive(bytes,ZipArchiveMode.Create,true)){
+                foreach(string path in paths){
+                    var data=Encoding.UTF8.GetBytes(Payload(path,marker??edition));
+                    using(var output=zip.CreateEntry(path).Open()){
+                        if(path!=empty)output.Write(data,0,data.Length);
+                    }
+                }
+            }
+            return bytes.ToArray();
+        }
+    }
+    UpdatePackage Package(byte[] data,string target=Next,string forEdition=null,bool badSignature=false,
+                          string hash=null,int? length=null){
+        if(hash==null)using(var sha=SHA256.Create()){
+            hash=BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
+        }
+        string size=(length??data.Length).ToString(CultureInfo.InvariantCulture);
+        string header=String.Join("\n","USMProject-1",forEdition??edition,target,size,hash,"");
+        byte[] signature=key.SignData(Encoding.ASCII.GetBytes(header),"SHA256");
+        if(badSignature)signature[0]^=1;
+        return new UpdatePackage(Encoding.ASCII.GetBytes(header+Convert.ToBase64String(signature)));
+    }
+    void Extract(UpdatePackage package,byte[] data,string folder){
+        using(var zip=new MemoryStream(data,false))package.Extract(zip,Path.Combine(root,folder));
+    }
+    void RejectArchive(string name,byte[] data){
+        // Each malformed ZIP has its own valid signature, length and checksum.
+        var package=Package(data);
+        Reject(name,()=>Extract(package,data,name));
+    }
+    void Test(){
+        string[] paths=UpdatePackage.Files;
+        Check(UpdatePackage.Edition==edition && UpdatePackage.Version=="1.9.7","test configuration");
+        Check(paths.Contains(Marker) && paths.Contains("OpenUSM.exe") &&
+              paths.All(p=>!Path.IsPathRooted(p) && !p.Contains("\\") && !p.Split('/').Contains("..")),
+              "relative package paths");
+        var data=Archive(paths);
+        var valid=Package(data);
+        Check(valid.Newer && valid.Target==Next,"newer version across minor digit boundary");
+        Check(!Package(data,"1.9.7").Newer,"same version");
+        Check(!Package(data,"1.9.6").Newer,"older version");
+        Extract(valid,data,"ok");
+        string stage=Path.Combine(root,"ok");
+        Check(UpdatePackage.IsPortable(stage) && Directory.GetFiles(stage,"*",SearchOption.AllDirectories).Length==paths.Length
+              && paths.All(path=>File.ReadAllText(Path.Combine(stage,path))==Payload(path,edition)),"extracted contents");
+
+        Reject("signature",()=>Package(data,badSignature:true));
+        Reject("edition",()=>Package(data,forEdition:other));
+        Reject("version",()=>Package(data,"1.10"));
+        Reject("zero length",()=>Package(data,length:0));
+        Reject("oversize download",()=>Package(data,length:Int32.MaxValue));
+        Reject("oversize manifest",()=>new UpdatePackage(new byte[UpdatePackage.MaxManifest+1]));
+        var wrongHash=Package(data,hash:new string('0',64));
+        var wrongLength=Package(data,length:data.Length+1);
+        Reject("checksum",()=>Extract(wrongHash,data,"checksum"));
+        Reject("size",()=>Extract(wrongLength,data,"size"));
+        Check(!Directory.Exists(Path.Combine(root,"checksum")) && !Directory.Exists(Path.Combine(root,"size")),
+              "verification before extraction");
+
+        RejectArchive("extra",Archive(paths.Concat(new[]{"unexpected.txt"})));
+        RejectArchive("missing",Archive(paths.Where(p=>p!="OpenUSM.exe")));
+        RejectArchive("duplicate",Archive(paths.Concat(new[]{Marker})));
+        RejectArchive("empty",Archive(paths,empty:"OpenUSM.exe"));
+        RejectArchive("wrong-marker",Archive(paths,marker:other));
+        RejectArchive("traversal",Archive(new[]{"../outside.txt"}.Concat(paths)));
+        Check(!File.Exists(Path.Combine(root,"outside.txt")),"stage containment");
+    }
+}
+}

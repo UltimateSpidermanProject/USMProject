@@ -166,7 +166,14 @@ internal static class Game {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            if(args.Length>0 && args[0]=="--apply-update")return UpdateInstaller.Run(args);
+            if(args.Length==0 && UpdateService.ResumePending())return 0;
             Words.Load();
+            if(args.Length>0 && args[0]=="--update-probe"){
+                if(args.Length!=3 || args[1]!=UpdatePackage.Version || args[2]!=UpdatePackage.Edition ||
+                    !Built || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
+                using(var window=new MenuWindow(null))return window.IsDisposed?9:0;
+            }
             if(args.Length>0 && (args[0]=="--validate" || args[0]=="--test" || args[0]=="--snapshot")) {
                 if(args.Length>=4){
                     int language=Array.IndexOf(Words.Codes,args[3]);
@@ -186,13 +193,20 @@ internal static class Game {
                 if(args.Length>2 && args[0]!="--snapshot")Save(Path.GetFullPath(args[2]),"Files "+check.Count+" / "+Files.Length+"\r\nSHA-256 "+check.Hashed+"\r\n"+String.Join("\r\n",check.Errors));
                 return check.Valid?0:2;
             }
-            Application.Run(new MenuWindow(args.Length>0?args[0]:Find()));return 0;
+            bool? play=null;
+            if(args.Length>0 && (args[0]=="--play-original" || args[0]=="--play-remaster")){
+                play=args[0]=="--play-remaster";
+                if(play.Value && !HasRemaster)return 5;
+            }
+            bool restarted=args.Length>0 && (args[0]=="--updated" || args[0]=="--rollback");
+            Application.Run(new MenuWindow(args.Length==0 || play.HasValue || restarted?Find():args[0],play));
+            return 0;
         } catch(Exception ex){
             if(args.Length>0 && args[0].StartsWith("--")){
                 try{Save(Path.Combine(Cache,"diagnostic.txt"),ex.ToString());}catch(IOException){}
                 return 4;
             }
-            MessageBox.Show(ex.GetBaseException().Message,"OpenUSM",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;
+            MessageBox.Show(ex.GetBaseException().Message,"USMProject",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;
         }
     }
 }

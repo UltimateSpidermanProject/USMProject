@@ -101,6 +101,24 @@ namespace UsmModTool
                 catch(InvalidDataException) {log.AppendLine("OK · "+msg);return;}
                 throw new InvalidOperationException("No se rechazó · "+msg);
             }
+            var install=Path.Combine(root,"test folder");
+            var wiki=Path.Combine(install,"index.html");
+            Pass(ViewerPage.WikiLink(wiki,0x0DC218AA,"game")=="https://ultimatespidermanproject.github.io/modding/#q=0x0DC218AA&type=Textures&pack=GAME","wiki online sin archivos locales");
+            Safe.New(wiki,Array.Empty<byte>());
+            Pass(ViewerPage.WikiLink(wiki,1,null).EndsWith("test%20folder/index.html#q=0x00000001&type=Textures"),"preferir wiki local");
+            var command=new Workspace(install,install).PlayCommand();
+            Pass(command.FileName==Path.Combine(install,"Play.cmd") && command.UseShellExecute && command.Arguments=="remaster","desarrollo sin indicador");
+            Safe.New(Path.Combine(install,"USMProject.edition"),Json.Utf8.GetBytes("\uFEFFstandard\r\n"));
+            var portable=new Workspace(install,install);
+            command=portable.PlayCommand();
+            Pass(portable.HasRemaster && command.FileName==Path.Combine(install,"OpenUSM.exe") && !command.UseShellExecute &&
+                command.WorkingDirectory==install && command.Arguments=="--play-remaster","Remaster portátil sin fuentes");
+            portable.Library.Edition="original";
+            Pass(portable.PlayCommand().Arguments=="--play-original","Original en paquete estándar");
+            var classic=Path.Combine(install,"classic");
+            Safe.New(Path.Combine(classic,"USMProject.edition"),Json.Utf8.GetBytes("original"));
+            var original=new Workspace(classic,classic);
+            Pass(!original.HasRemaster && original.Library.Edition=="original" && original.PlayCommand().Arguments=="--play-original","paquete solo Original");
             Safe.New(Path.Combine(root,@"local\OpenUSM\mods.json"),Json.Utf8.GetBytes("{\"editing\":true,\"worn\":[\"example.skin\"],\"enabled\":[],\"order\":[]}"));
             var ws=new Workspace(repo,root);
             var lib=ws.Library;
@@ -161,7 +179,7 @@ namespace UsmModTool
             lib.Resolve();Pass(!left.Valid && !right.Valid,"dependencia circular");
             right.Requires=Array.Empty<string>();right.Enabled=false;
             lib.Resolve();Pass(!left.Valid,"requisito inactivo");
-            right.Enabled=true;left.Editions=new[]{"original"};
+            right.Enabled=true;left.Editions=new[]{lib.Edition=="original"?"remaster":"original"};
             lib.Resolve();Pass(!left.Valid,"edición incompatible");
             left.Editions=Array.Empty<string>();left.Incompatible=new[]{b};
             lib.Resolve();Pass(!left.Valid && !right.Valid,"incompatibilidad explícita");
@@ -219,7 +237,7 @@ namespace UsmModTool
             var costume=game.Open("ARACHNO_MAN_COSTUME");
             var local=game.Texture(costume,0x23C02AD7,out var own);
             var shared=game.Texture(costume,0x0DC218AA,out var provider);
-            var link=ViewerPage.WikiLink(Path.Combine(root,"test folder","index.html"),0x0DC218AA,provider);
+            var link=ViewerPage.WikiLink(wiki,0x0DC218AA,provider);
             Pass(local!=null && shared!=null && own.ToUpperInvariant()=="ARACHNO_MAN_COSTUME" &&
                 provider.ToUpperInvariant()=="GAME" && link.EndsWith("#q=0x0DC218AA&type=Textures&pack=GAME") &&
                 link.Contains("test%20folder"), "shader wiki links to local and shared texture sources");

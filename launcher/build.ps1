@@ -1,4 +1,4 @@
-﻿param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover)
+﻿param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable)
 $ErrorActionPreference = 'Stop'
 if(!$Compiler){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
@@ -7,22 +7,26 @@ if(!(Test-Path -LiteralPath $Compiler)){ throw 'The .NET Framework compiler was 
 $exe=Join-Path $Destination "OpenUSM.exe"
 $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',"/out:$exe","/resource:$PSScriptRoot\pc-files.tsv,pc.tsv")
 if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
-if(!$GameRoot -and (Test-Path -LiteralPath (Join-Path $Destination "game_folder.txt"))){
-    $GameRoot=[IO.File]::ReadAllText((Join-Path $Destination "game_folder.txt")).Trim()
+$opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
+if($Portable -and $Compiler -match '[\\/]Roslyn[\\/]csc\.exe$'){$opts+='/deterministic+'}
+if(!$Portable){
+    if(!$GameRoot -and (Test-Path -LiteralPath (Join-Path $Destination "game_folder.txt"))){
+        $GameRoot=[IO.File]::ReadAllText((Join-Path $Destination "game_folder.txt")).Trim()
+    }
+    if(!$GameRoot){$GameRoot=$env:OPENUSM_GAME}
+    if($GameRoot){
+        $icon=Join-Path $GameRoot 'GameIcon.ico'
+        if(Test-Path -LiteralPath $icon -PathType Leaf){$opts+="/win32icon:$icon"}
+    }
+    if($Cover){
+        $opts+="/resource:$Cover,loading.png"
+    }else{
+        # Include the project screenshot even in builds without a game installation.
+        $preview=Join-Path $PSScriptRoot '..\docs\media\screenshots\rooftop.jpg'
+        if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
+        $opts+="/resource:$preview,rooftop.jpg"
+    }
 }
-if(!$GameRoot){$GameRoot=$env:OPENUSM_GAME}
-if($GameRoot){
-    $icon=Join-Path $GameRoot 'GameIcon.ico'
-    if(Test-Path -LiteralPath $icon -PathType Leaf){$opts+="/win32icon:$icon"}
-}
-if($Cover){
-    $opts+="/resource:$Cover,loading.png"
-}else{
-    # Include the project screenshot even in builds without a game installation.
-    $preview=Join-Path $PSScriptRoot '..\docs\media\screenshots\rooftop.jpg'
-    if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
-    $opts+="/resource:$preview,rooftop.jpg"
-}
-& $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs"
+& $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
 if($LASTEXITCODE){ throw "Could not compile OpenUSM.exe (exit code $LASTEXITCODE)." }
 Write-Output $exe

@@ -35,6 +35,9 @@ jobs:
       - name: BUILD.bat
         shell: cmd
         run: BUILD.bat all
+      - name: Signed update package tests
+        shell: powershell
+        run: scripts\test_updates.ps1
       - name: Unit tests
         shell: powershell
         run: scripts\test.ps1

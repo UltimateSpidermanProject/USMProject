@@ -315,7 +315,13 @@ namespace UsmModTool.Gui
         }
         internal static string WikiLink(string path, uint hash, string provider)
         {
-            return new Uri(Path.GetFullPath(path)).AbsoluteUri + "#q=0x" + hash.ToString("X8") +
+            var page = "https://ultimatespidermanproject.github.io/modding/";
+            if (File.Exists(path))
+            {
+                Safe.Direct(path);
+                page = new Uri(Path.GetFullPath(path)).AbsoluteUri;
+            }
+            return page + "#q=0x" + hash.ToString("X8") +
                 "&type=Textures" + (string.IsNullOrEmpty(provider) ? "" : "&pack=" + Uri.EscapeDataString(provider.ToUpperInvariant()));
         }
         void OpenMaterials()
@@ -323,8 +329,6 @@ namespace UsmModTool.Gui
             var r = Picked;
             if (r == null || working != 0 || Shell.Ws.Sandbox) return;
             var path = Path.Combine(Path.GetDirectoryName(Shell.Ws.Launcher), "docs", "modding", "index.html");
-            if (!File.Exists(path)) { Shell.Say(ToolLabels.Title("missingWiki")); return; }
-            Safe.Direct(path);
             Process.Start(new ProcessStartInfo(WikiLink(path, r.Hash, r.Source)) { UseShellExecute = true })?.Dispose();
         }
 

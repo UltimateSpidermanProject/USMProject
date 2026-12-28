@@ -17112,10 +17112,12 @@ struct App {
 #ifdef OPENUSM_HAS_VULKAN
         job->viewport = vulkan_view.get();
         job->textures_ready = !vulkan_view;
+#if OPENUSM_REMASTER
         if (picture_level()) {
             job->index_lights = &App::prepare_city_lights;
             job->trace_lights = g_trace_assets;
         }
+#endif
 #else
         job->textures_ready = true;
 #endif

@@ -1,6 +1,7 @@
 // NATIVE. All writes use the tool folders, OpenUSM's mod library or its isolated profile.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -18,6 +19,7 @@ namespace UsmModTool
         internal readonly bool Sandbox;
         // The original branch builds the Original edition alone.
         internal readonly bool HasRemaster;
+        readonly bool portable;
         Obj state;
         string previous;
 
@@ -33,7 +35,10 @@ namespace UsmModTool
         internal Workspace(string repo,string testFolder=null)
         {
             Sandbox = testFolder != null;
-            HasRemaster = Sandbox || File.Exists(Path.Combine(repo,@"openusm\tools\remaster_viewer.inl"));
+            var marker = Path.Combine(repo,"USMProject.edition");
+            var edition = File.Exists(marker) ? Safe.Read(marker).TrimStart('\uFEFF').Trim() : "";
+            portable = edition=="standard" || edition=="original";
+            HasRemaster = portable ? edition=="standard" : Sandbox || File.Exists(Path.Combine(repo,@"openusm\tools\remaster_viewer.inl"));
             var tool = testFolder ?? Path.Combine(repo,"modtool");
             Game = FindGame(repo);
             Mods = Path.Combine(testFolder ?? repo, @"openusm\mods");
@@ -42,7 +47,7 @@ namespace UsmModTool
             Backups=Path.Combine(tool,"Respaldos");
             Output=Path.Combine(tool,"Exportaciones");
             Profiles=Path.Combine(tool,"Perfiles");
-            Launcher=Path.Combine(repo,"Play.cmd");
+            Launcher=Path.Combine(repo,portable ? "OpenUSM.exe" : "Play.cmd");
             Settings=new Settings(Path.Combine(Path.GetDirectoryName(StateFile),"modtool.json"));
             if(Settings["edition"]=="original" || !HasRemaster) Library.Edition="original";
             if(Settings["game"]!="" && Directory.Exists(Settings["game"])) Game=Settings["game"];
@@ -50,6 +55,14 @@ namespace UsmModTool
                 Samples=Package.Archive(s,true).Values.ToDictionary(m=>m.Info.Id);
             foreach (var package in Samples.Values) package.Info.Example=true;
             Reload();
+        }
+        internal ProcessStartInfo PlayCommand()
+        {
+            var args=Library.Edition;
+            if (portable) args=HasRemaster && args=="remaster" ? "--play-remaster" : "--play-original";
+            return new ProcessStartInfo(Launcher,args) {
+                WorkingDirectory=Path.GetDirectoryName(Launcher), UseShellExecute=!portable
+            };
         }
         internal string Export(string name, byte[] bytes)
         {
