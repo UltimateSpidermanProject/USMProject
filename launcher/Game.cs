@@ -76,10 +76,13 @@ internal static class Game {
         catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
     }
     internal static void Save(string file,string contents){
+        SaveBytes(file,new UTF8Encoding(false).GetBytes(contents));
+    }
+    internal static void SaveBytes(string file,byte[] contents){
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
-            File.WriteAllText(temp,contents,new UTF8Encoding(false));
+            File.WriteAllBytes(temp,contents);
             if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }

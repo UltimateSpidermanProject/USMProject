@@ -16,6 +16,7 @@ Its row for the OpenUSM layout moves punch to F, kick to G, walls to C, the web 
 | Combat camera | B | Press the left stick |
 | City map | M | Back |
 | Pause | Esc | Start |
+| Dismiss a tutorial prompt | Enter | A |
 
 ## How they work
 

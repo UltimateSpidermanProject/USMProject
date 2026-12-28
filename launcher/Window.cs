@@ -12,10 +12,10 @@ using System.IO;
 using System.Diagnostics;
 
 namespace OpenUSM {
-sealed class MenuWindow:Form {
+sealed partial class MenuWindow:Form {
     const int W=1120,H=630;
-    const int Row=43;
-    int First {get{return updateMenu?276:166;}}
+    int Row {get{return Rows>7?40:43;}}
+    int First {get{return updateMenu?276:Rows>7?155:166;}}
     const string Brand="USMProject";
     readonly UpdateService updates=new UpdateService();
     readonly string family=ChooseFamily();
@@ -29,7 +29,7 @@ sealed class MenuWindow:Form {
     int selected,hot=-1,completed;
     bool checking,starting,languages,updateMenu,applying;
     string status="",examining="";
-    static readonly Color Red=Color.FromArgb(230,23,46),Blue=Color.FromArgb(92,207,239),White=Color.FromArgb(246,249,255);
+    static readonly Color White=Color.FromArgb(246,249,255);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr a,IntPtr b);
     static string ChooseFamily(){
@@ -52,9 +52,15 @@ sealed class MenuWindow:Form {
         BackColor=Color.FromArgb(9,18,37);
         KeyPreview=true; AllowDrop=true;
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        LoadAppearance();
         LoadArt();
         DragEnter+=(s,e)=>{if(!starting&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
-        DragDrop+=(s,e)=>{string[] paths=e.Data.GetData(DataFormats.FileDrop) as string[];if(paths!=null&&paths.Length>0)Inspect(paths[0],false,null);};
+        DragDrop+=(s,e)=>{
+            var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
+            if(paths==null || paths.Length==0 || starting || checking)return;
+            if(appearance && File.Exists(paths[0]))ImportBackground(paths[0]);
+            else Inspect(paths[0],false,null);
+        };
         Shown+=(s,e)=>{
             UpdateService.AcknowledgeStartup();
             updates.Changed+=OnUpdateChanged;
@@ -113,12 +119,13 @@ sealed class MenuWindow:Form {
         Invalidate();
     }
     void Rebuild(){
-        updateMenu=false;
+        updateMenu=appearance=false;
         menu.Clear();
         menu.Add(TextId.Original);
         if(Game.HasRemaster)menu.Add(TextId.Remaster);
         menu.Add(TextId.Browse);
         menu.Add(TextId.Language);
+        menu.Add(TextId.Appearance);
         if(copy!=null && copy.Root!=null && !Ready && File.Exists(Game.Report))menu.Add(TextId.Details);
         else if(Ready)menu.Add(TextId.Verify);
         menu.Add(TextId.Updates);
@@ -127,13 +134,21 @@ sealed class MenuWindow:Form {
         hot=-1;languages=false;Invalidate();
     }
     void LoadArt(){
-        // The first-run screenshot must not hide the comic after verification.
-        if(!Ready && preview && art!=null)return;
-        var cover=Game.Background(Ready?copy.Root:null);
+        if(background==Backdrop.Custom){
+            if(showingCustom && art!=null)return;
+            var image=ReadBackground(CustomFile);
+            if(image!=null){SetArtwork(image,false,true);return;}
+            background=Backdrop.Automatic;
+        }
+        var cover=background==Backdrop.Rooftop?null:Game.Background(Ready?copy.Root:null);
         var next=cover ?? Game.EmbeddedArt("rooftop.jpg");
+        SetArtwork(next,cover==null,false);
+    }
+    void SetArtwork(Bitmap next,bool rooftop,bool custom){
         if(art!=null)art.Dispose();
         art=next;
-        preview=cover==null;
+        preview=rooftop;
+        showingCustom=custom;
     }
     static string T(TextId key){return Words.Get(key);}
     async void Inspect(string input,bool full,TextId? launch){
@@ -190,9 +205,11 @@ sealed class MenuWindow:Form {
             return;
         }
         if(i>=menu.Count||Disabled(menu[i]))return;
+        if(appearance){selected=i;AppearanceAction(menu[i]);return;}
         switch(menu[i]){
             case TextId.Browse:Choose();return;
             case TextId.Language:OpenLanguages(true);return;
+            case TextId.Appearance:OpenAppearance(true);return;
             case TextId.Updates:OpenUpdates(true);return;
             case TextId.Back:OpenUpdates(false);return;
             case TextId.CheckNow:updates.CheckNow();return;
@@ -228,7 +245,9 @@ sealed class MenuWindow:Form {
         if(e.Button!=MouseButtons.Left || e.Clicks>1)return;
         var p=Logical(e.Location);int i=Pick(p);
         if(i==-1 && p.Y<150){ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
-        else ActionAt(i);
+        else if(appearance && i>=0 && menu[i]==TextId.Background && p.X>=260 && p.X<310){
+            selected=i;StepAppearance(-1);
+        }else ActionAt(i);
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         // Keep arrow navigation repeatable, but require a fresh keypress for actions.
@@ -236,6 +255,7 @@ sealed class MenuWindow:Form {
            (msg.LParam.ToInt64() & (1L<<30))!=0)return true;
         if(key==Keys.Escape){
             if(languages)OpenLanguages(false);
+            else if(appearance)OpenAppearance(false);
             else if(updateMenu)OpenUpdates(false);
             else Close();
             return true;
@@ -247,6 +267,9 @@ sealed class MenuWindow:Form {
                 hot=-1;Invalidate();return true;
             }
             if(key==Keys.Enter||key==Keys.Space){ActionAt(selected);return true;}
+            if(appearance && (key==Keys.Left||key==Keys.Right)){
+                StepAppearance(key==Keys.Left?-1:1);return true;
+            }
             if(updateMenu && Choice==TextId.AutoDownload && (key==Keys.Left||key==Keys.Right)){
                 if(updates.Automatic!=(key==Keys.Right))updates.SetAutomatic(key==Keys.Right);
                 return true;
@@ -291,7 +314,7 @@ sealed class MenuWindow:Form {
                 case UpdatePhase.Current:return Color.FromArgb(122,234,187);
                 case UpdatePhase.Ready:return Color.FromArgb(255,206,109);
                 case UpdatePhase.Idle:case UpdatePhase.Disabled:return Color.FromArgb(192,210,237);
-                default:return Blue;
+                default:return AccentInk;
             }
         }
     }
@@ -309,12 +332,12 @@ sealed class MenuWindow:Form {
     static string VersionText(string value){return String.IsNullOrWhiteSpace(value)?"":"v"+value.TrimStart('v','V');}
     string Percent {get{return updates.Percent+"%";}}
     void DrawVersion(Graphics g){
-        Label(g,Brand,69,125,17,Blue,true);
+        Label(g,Brand,69,125,17,AccentInk,true);
         using(var font=new Font(family,17,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var format=StringFormat.GenericTypographic){
             float x=80+g.MeasureString(Brand,font,PointF.Empty,format).Width;
-            if(updateMenu){
-                Label(g,"/  PC    /    "+T(TextId.Updates),x,125,17,White,false);
+            if(updateMenu || appearance){
+                Label(g,"/  PC    /    "+T(appearance?TextId.Appearance:TextId.Updates),x,125,17,White,false);
                 return;
             }
             string version="/  PC    "+VersionText(updates.Version);
@@ -341,7 +364,7 @@ sealed class MenuWindow:Form {
         string target=compared||loading||ready?VersionText(updates.AvailableVersion):"";
         TextId title=updates.Phase==UpdatePhase.Current?TextId.Latest:ready?TextId.ReadyToInstall:UpdateStatus;
         Label(g,T(title),68,163,27,UpdateColor,true,loading?300:445);
-        if(loading)Label(g,Percent,320,168,22,Blue,true,127,true);
+        if(loading)Label(g,Percent,320,168,22,AccentInk,true,127,true);
         Color muted=Color.FromArgb(192,210,237);
         Label(g,T(TextId.Installed),69,199,17,muted,false,180);
         Label(g,T(loading||ready?TextId.Available:TextId.Published),265,199,17,muted,false,190);
@@ -356,7 +379,7 @@ sealed class MenuWindow:Form {
         string value=toggle?T(updates.Automatic?TextId.On:TextId.Off):
             item==TextId.Language?Words.Names[Words.Current]:loading?Percent:
             updates.Phase==UpdatePhase.Ready?VersionText(updates.AvailableVersion):"";
-        Color ink=active?White:item==TextId.Updates?UpdateColor:Blue;
+        Color ink=active?SelectedInk:item==TextId.Updates?UpdateColor:AccentInk;
         Label(g,value,280,y+(loading?4:9),18,ink,true,140,true);
         if(loading){
             Fill(g,Color.FromArgb(96,211,228,255),318,y+29,101,3);
@@ -378,9 +401,9 @@ sealed class MenuWindow:Form {
         if(art!=null){
             // One aspect-preserving image, centered to the right of the menu.
             // Keep the upper part of the rooftop shot and center the comic vertically.
-            float scale=Math.Max((preview?W:880f)/art.Width,(float)H/art.Height);
+            float scale=Math.Max((preview||showingCustom?W:880f)/art.Width,(float)H/art.Height);
             float width=art.Width*scale,height=art.Height*scale;
-            g.DrawImage(art,747-width/2,(H-height)*(preview?0.2f:0.5f),width,height);
+            g.DrawImage(art,(showingCustom?W/2:747)-width/2,(H-height)*(preview?0.2f:0.5f),width,height);
         }
         using(var b=new LinearGradientBrush(new Rectangle(0,0,739,H),Color.Black,Color.Transparent,0f)){
             // Keep the transparent edge from wrapping to the dark end of the gradient.
@@ -392,35 +415,36 @@ sealed class MenuWindow:Form {
         }
         using(var b=new LinearGradientBrush(new Rectangle(0,435,W,197),Color.Transparent,Color.FromArgb(208,4,7,18),90f))
             g.FillRectangle(b,0,435,W,197);
-        using(var pen=new Pen(Blue,1.7f))g.DrawLine(pen,54,49,54,128);
+        using(var pen=new Pen(accent,1.7f))g.DrawLine(pen,54,49,54,128);
         Label(g,"ULTIMATE",69,39,24,White,false);
         Label(g,"SPIDER-MAN",66,60,55,White,true);
         DrawVersion(g);
         if(checking){
             Label(g,T(TextId.Checking),68,236,29,White,true);
             Fill(g,Color.FromArgb(77,158,189,224),69,294,377,5);
-            Fill(g,Red,69,294,377f*completed/Game.Files.Length,5);
-            Label(g,completed+" / "+Game.Files.Length,69,316,20,Blue,false);
+            Fill(g,Selection,69,294,377f*completed/Game.Files.Length,5);
+            Label(g,completed+" / "+Game.Files.Length,69,316,20,AccentInk,false);
             Label(g,examining,69,350,17,White,false,434);
         }else{
             if(updateMenu)DrawUpdateHeader(g);
-            Fill(g,Color.FromArgb(133,99,189,228),54,First,1,Row*Rows-4);
+            Fill(g,Color.FromArgb(133,accent),54,First,1,Row*(Rows-1)+39);
             for(int i=0;i<Rows;i++){
                 int y=First+i*Row;
                 bool active=i==selected;
                 bool disabled=!languages && Disabled(menu[i]);
                 if(active){
-                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,39),Red,Color.FromArgb(200,197,12,32),0f))
+                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,39),Selection,SelectionEnd,0f))
                         g.FillPolygon(bar,new[]{new Point(55,y+1),new Point(449,y+1),new Point(464,y+16),new Point(464,y+39),new Point(55,y+39)});
-                    Fill(g,Blue,52,y+1,4,38);
+                    Fill(g,accent,52,y+1,4,38);
                 }
                 string label=languages?(i==Words.Names.Length?T(TextId.Back):Words.Names[i]):T(menu[i]);
-                Color ink=disabled?Color.FromArgb(139,157,184):White;
+                Color ink=disabled?Color.FromArgb(139,157,184):active?SelectedInk:White;
                 bool value=!languages && (menu[i]==TextId.Language || menu[i]==TextId.Updates || menu[i]==TextId.AutoDownload);
-                Label(g,label,75,y+6,24,ink,active,value?(menu[i]==TextId.AutoDownload?282:201):disabled?330:370);
+                Label(g,label,75,y+6,24,ink,active,value?(menu[i]==TextId.AutoDownload?282:201):appearance?265:disabled?330:370);
                 if(value)DrawRowValue(g,menu[i],y,active);
+                if(appearance)DrawAppearanceValue(g,menu[i],y,active);
                 if(languages && i==Words.Current){
-                    using(var p=new Pen(active?White:Blue,2.7f))g.DrawLines(p,new[]{new Point(418,y+21),new Point(424,y+27),new Point(436,y+14)});
+                    using(var p=new Pen(active?SelectedInk:AccentInk,2.7f))g.DrawLines(p,new[]{new Point(418,y+21),new Point(424,y+27),new Point(436,y+14)});
                 }
                 if(disabled){
                     using(var pen=new Pen(ink,1.8f)){
@@ -429,8 +453,12 @@ sealed class MenuWindow:Form {
                     }
                 }
             }
-            string note,detail;Color tint=Blue;
+            string note,detail;Color tint=AccentInk;
             if(languages){note=T(TextId.SelectLang);detail=T(TextId.Hint);}
+            else if(appearance){
+                note=T(Choice);detail=AppearanceHint();
+                if(appearanceError!=null){note=T(TextId.Error);detail=appearanceError;tint=Color.LightSalmon;}
+            }
             else if(updateMenu){
                 note=updates.CheckedAt.HasValue && (updates.Phase==UpdatePhase.Current || updates.Phase==UpdatePhase.Ahead)?
                     T(TextId.LastCheck)+"   "+updates.CheckedAt.Value.ToString("t"):T(TextId.Updates);
@@ -447,11 +475,11 @@ sealed class MenuWindow:Form {
             Label(g,note,68,482,20,tint,true,545);
             Label(g,detail,68,511,17,White,false,550);
             KeyHint(g,68,575,54,"Enter",T(TextId.Accept));
-            KeyHint(g,235,575,42,"Esc",T(languages||updateMenu?TextId.Back:TextId.Exit));
+            KeyHint(g,235,575,42,"Esc",T(languages||updateMenu||appearance?TextId.Back:TextId.Exit));
         }
         if(hot!=-3)Fill(g,Color.FromArgb(155,5,12,28),W-54,0,54,45);
         if(hot!=-2)Fill(g,Color.FromArgb(155,5,12,28),W-104,0,50,45);
-        if(hot==-3)Fill(g,Red,W-54,0,54,45);
+        if(hot==-3)Fill(g,Color.Crimson,W-54,0,54,45);
         if(hot==-2)Fill(g,Color.FromArgb(92,85,104,145),W-104,0,50,45);
         using(var p=new Pen(White,1.7f)){
             g.DrawLine(p,W-85,23,W-72,23);
@@ -460,8 +488,8 @@ sealed class MenuWindow:Form {
     }
     void KeyHint(Graphics g,int x,int y,int width,string key,string label){
         Fill(g,Color.FromArgb(211,2,7,19),x,y,width,26);
-        using(var pen=new Pen(Color.FromArgb(188,213,57,70),1.3f))g.DrawRectangle(pen,x,y,width,26);
-        Fill(g,Blue,x+1,y+3,1.5f,20);
+        using(var pen=new Pen(Color.FromArgb(210,Selection),1.3f))g.DrawRectangle(pen,x,y,width,26);
+        Fill(g,accent,x+1,y+3,1.5f,20);
         Label(g,key,x+8,y+4,15,White,false);Label(g,label,x+width+9,y+3,17,White,false);
     }
     protected override void OnPaint(PaintEventArgs e){Draw(e.Graphics,ClientSize.Width,ClientSize.Height);}

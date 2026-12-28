@@ -30,6 +30,6 @@ if(!$Portable -and $Cover){
     if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
     $opts+="/resource:$preview,rooftop.jpg"
 }
-& $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
+& $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
 if($LASTEXITCODE){ throw "Could not compile OpenUSM.exe (exit code $LASTEXITCODE)." }
 Write-Output $exe
