@@ -2,7 +2,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
 permissions:
   contents: read
@@ -44,7 +44,14 @@ jobs:
       - name: Mod manager
         shell: powershell
         run: modtool\build.ps1 -Test
-      - name: Log
+      - name: Save Windows diagnostics
         if: failure()
-        shell: powershell
-        run: Get-Content build\build.log -Tail 80
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-diagnostics
+          path: |
+            build/build.log
+            build/windows/test/suite.out
+            build/windows/test/suite.err
+          if-no-files-found: ignore
+          retention-days: 7
