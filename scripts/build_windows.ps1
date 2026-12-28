@@ -205,7 +205,9 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
 
 Write-BuildMessage '[3/4] Building the movie helper'
 Use-ToolEnvironment 'x64_x86'  # the decoder that comes with the game has 32 bits
-$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE', "/Fo$obj\bridge\", "/Fe$obj\bridge\movie_bridge32.exe",
+# A trailing backslash in a quoted /Fo directory can escape the closing quote in Windows PowerShell.
+$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE',
+    "/Fo$obj\bridge\movie_bridge32.obj", "/Fe$obj\bridge\movie_bridge32.exe",
     "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')
 if ($iconPath) {
   $resource = "$obj\bridge\OpenUSM.res"
