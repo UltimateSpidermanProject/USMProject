@@ -51,7 +51,11 @@ internal static class Game {
     }
     internal static readonly string[] Files=Load();
     static string[] Load(){
-        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("pc.tsv"),Encoding.UTF8))
+        var assembly=Assembly.GetExecutingAssembly();
+        var manifest=assembly.GetManifestResourceStream("pc.tsv") ??
+                     assembly.GetManifestResourceStream("pc-files.tsv");
+        if(manifest==null)throw new InvalidDataException("Launcher is missing the embedded PC file list (pc.tsv).");
+        using(var reader=new StreamReader(manifest,Encoding.UTF8))
             return reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
     }
     static bool LooksLike(string path) {
@@ -106,11 +110,19 @@ internal static class Game {
                 string[] f=Files[i].Split('\t');string file=f[0].Replace('/',Path.DirectorySeparatorChar);
                 try{
                     var info=new FileInfo(Path.Combine(dir,file));
+                    bool dictionary=f[0]=="Data/packs/pc/string_hash_dictionary.txt";
+                    // The second PC installation has 143,502 names instead of 142,496.
+                    // Select its reference only for this file. The SHA-256 check below still applies.
+                    if(dictionary && info.Exists && info.Length==3949246L){
+                        f[1]="3949246";
+                        f[2]="5adcc52bd98d035f2f545c9ff735db588ce1353faa2e1cdf31b2f2df93ff1f18";
+                    }
                     if(!info.Exists)errors[i]=Words.Get(TextId.Missing)+" "+file;
-                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file;
+                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file+
+                        (dictionary?" ("+info.Length+" B)":"");
                     else {
                         string k=file+"\t"+f[1]+"\t"+f[2]+"\t"+info.LastWriteTimeUtc.Ticks+"\t"+info.CreationTimeUtc.Ticks;
-                        if(full || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
+                        if(full || dictionary || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
                             Interlocked.Increment(ref hashed);
                             if(Hash(info.FullName)!=f[2])errors[i]=Words.Get(TextId.Changed)+" "+file;
                         }
