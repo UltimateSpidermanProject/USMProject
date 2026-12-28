@@ -22,6 +22,7 @@ internal sealed class UpdatePackage {
     internal readonly string Target,Hash;
     internal readonly int Length;
     internal bool Newer { get {return new Version(Target)>new Version(Version);} }
+    internal bool MatchesInstalled { get {return Target==Version;} }
 
     static string Resource(string name){
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))

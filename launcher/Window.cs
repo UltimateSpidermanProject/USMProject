@@ -15,7 +15,7 @@ namespace OpenUSM {
 sealed class MenuWindow:Form {
     const int W=1120,H=630;
     const int Row=43;
-    int First {get{return updateMenu?261:166;}}
+    int First {get{return updateMenu?276:166;}}
     const string Brand="USMProject";
     readonly UpdateService updates=new UpdateService();
     readonly string family=ChooseFamily();
@@ -275,10 +275,10 @@ sealed class MenuWindow:Form {
                 case UpdatePhase.Downloading:return TextId.Downloading;
                 case UpdatePhase.Ready:return TextId.Ready;
                 case UpdatePhase.Current:return TextId.Current;
+                case UpdatePhase.Ahead:return TextId.Ahead;
                 case UpdatePhase.Offline:return TextId.Offline;
                 case UpdatePhase.Failed:return TextId.Failed;
                 case UpdatePhase.Busy:return TextId.Busy;
-                case UpdatePhase.Disabled:return TextId.Manual;
                 default:return TextId.Idle;
             }
         }
@@ -287,7 +287,9 @@ sealed class MenuWindow:Form {
         get {
             switch(updates.Phase){
                 case UpdatePhase.Offline:case UpdatePhase.Failed:case UpdatePhase.Busy:return Color.LightSalmon;
-                case UpdatePhase.Ready:case UpdatePhase.Current:return Color.FromArgb(122,234,187);
+                case UpdatePhase.Current:return Color.FromArgb(122,234,187);
+                case UpdatePhase.Ready:return Color.FromArgb(255,206,109);
+                case UpdatePhase.Idle:case UpdatePhase.Disabled:return Color.FromArgb(192,210,237);
                 default:return Blue;
             }
         }
@@ -299,28 +301,60 @@ sealed class MenuWindow:Form {
             case UpdatePhase.Busy:return T(TextId.BusyHint);
             case UpdatePhase.Failed:return T(TextId.FailedHint);
             case UpdatePhase.Downloading:case UpdatePhase.Checking:return T(TextId.PlayHint);
+            case UpdatePhase.Current:case UpdatePhase.Ahead:return T(updates.Automatic?TextId.AutoHint:TextId.ManualMode);
             default:return T(updates.Automatic?TextId.AutoHint:TextId.ManualHint);
         }
     }
     static string VersionText(string value){return String.IsNullOrWhiteSpace(value)?"":"v"+value.TrimStart('v','V');}
     string Percent {get{return updates.Percent+"%";}}
+    void DrawVersion(Graphics g){
+        Label(g,Brand,69,125,17,Blue,true);
+        using(var font=new Font(family,17,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var format=StringFormat.GenericTypographic){
+            float x=80+g.MeasureString(Brand,font,PointF.Empty,format).Width;
+            if(updateMenu){
+                Label(g,"/  PC    /    "+T(TextId.Updates),x,125,17,White,false);
+                return;
+            }
+            string version="/  PC    "+VersionText(updates.Version);
+            Label(g,version,x,125,17,White,true);
+            x+=g.MeasureString(version,font,PointF.Empty,format).Width+15;
+            using(var brush=new SolidBrush(UpdateColor)){
+                if(updates.Phase==UpdatePhase.Current){
+                    g.FillEllipse(brush,x,126,15,15);
+                    using(var pen=new Pen(Color.FromArgb(8,18,40),2))
+                        g.DrawLines(pen,new[]{new PointF(x+3.5f,133),new PointF(x+6.5f,136),new PointF(x+11.5f,130)});
+                    x+=22;
+                }else{
+                    g.FillEllipse(brush,x,131,6,6);
+                    x+=14;
+                }
+            }
+            Label(g,T(UpdateStatus),x,125,17,UpdateColor,true,540-x);
+        }
+    }
     void DrawUpdateHeader(Graphics g){
-        Label(g,T(TextId.Updates),68,165,25,White,true,245);
         bool loading=updates.Phase==UpdatePhase.Downloading;
         bool ready=updates.Phase==UpdatePhase.Ready;
+        bool compared=updates.Phase==UpdatePhase.Current || updates.Phase==UpdatePhase.Ahead;
+        string target=compared||loading||ready?VersionText(updates.AvailableVersion):"";
+        TextId title=updates.Phase==UpdatePhase.Current?TextId.Latest:ready?TextId.ReadyToInstall:UpdateStatus;
+        Label(g,T(title),68,163,27,UpdateColor,true,loading?300:445);
         if(loading)Label(g,Percent,320,168,22,Blue,true,127,true);
-        Fill(g,Color.FromArgb(77,158,189,224),69,204,378,4);
-        if(loading || ready)Fill(g,UpdateColor,69,204,ready?378:3.78f*updates.Percent,4);
-        string version=VersionText(updates.Version);
-        if((loading||ready) && !String.IsNullOrWhiteSpace(updates.AvailableVersion))
-            version+="   →   "+VersionText(updates.AvailableVersion);
-        Label(g,version,68,218,18,White,false,385);
+        Color muted=Color.FromArgb(192,210,237);
+        Label(g,T(TextId.Installed),69,199,17,muted,false,180);
+        Label(g,T(loading||ready?TextId.Available:TextId.Published),265,199,17,muted,false,190);
+        Label(g,VersionText(updates.Version),68,219,23,White,true,180);
+        Label(g,target==""?"—":target,264,219,23,target==""?muted:UpdateColor,true,190);
+        Fill(g,Color.FromArgb(77,158,189,224),69,255,378,loading?4:1);
+        if(loading)Fill(g,UpdateColor,69,255,3.78f*updates.Percent,4);
     }
     void DrawRowValue(Graphics g,TextId item,int y,bool active){
         bool toggle=item==TextId.AutoDownload;
         bool loading=item==TextId.Updates && updates.Phase==UpdatePhase.Downloading;
         string value=toggle?T(updates.Automatic?TextId.On:TextId.Off):
-            item==TextId.Language?Words.Names[Words.Current]:loading?Percent:T(UpdateStatus);
+            item==TextId.Language?Words.Names[Words.Current]:loading?Percent:
+            updates.Phase==UpdatePhase.Ready?VersionText(updates.AvailableVersion):"";
         Color ink=active?White:item==TextId.Updates?UpdateColor:Blue;
         Label(g,value,280,y+(loading?4:9),18,ink,true,140,true);
         if(loading){
@@ -386,12 +420,7 @@ sealed class MenuWindow:Form {
         using(var pen=new Pen(Blue,1.7f))g.DrawLine(pen,54,49,54,128);
         Label(g,"ULTIMATE",69,39,24,White,false);
         Label(g,"SPIDER-MAN",66,60,55,White,true);
-        Label(g,Brand,69,125,17,Blue,true);
-        using(var font=new Font(family,17,FontStyle.Bold,GraphicsUnit.Pixel))
-        using(var format=StringFormat.GenericTypographic){
-            float width=g.MeasureString(Brand,font,PointF.Empty,format).Width;
-            Label(g,"/  PC    "+VersionText(updates.Version),80+width,125,17,Color.FromArgb(192,210,237),false,270);
-        }
+        DrawVersion(g);
         if(checking){
             Label(g,T(TextId.Checking),68,236,29,White,true);
             Fill(g,Color.FromArgb(77,158,189,224),69,294,377,5);
@@ -427,7 +456,11 @@ sealed class MenuWindow:Form {
             }
             string note,detail;Color tint=Blue;
             if(languages){note=T(TextId.SelectLang);detail=T(TextId.Hint);}
-            else if(updateMenu){note=T(UpdateStatus);detail=UpdateHint();tint=UpdateColor;}
+            else if(updateMenu){
+                note=updates.CheckedAt.HasValue && (updates.Phase==UpdatePhase.Current || updates.Phase==UpdatePhase.Ahead)?
+                    T(TextId.LastCheck)+"   "+updates.CheckedAt.Value.ToString("t"):T(TextId.Updates);
+                detail=UpdateHint();
+            }
             else if(!String.IsNullOrWhiteSpace(status)){note=T(TextId.Error);detail=status;tint=Color.LightSalmon;}
             else if(copy==null){note=T(TextId.SelectPC);detail=T(TextId.NoCopy);}
             else if(!Ready){

@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace OpenUSM {
-internal enum UpdatePhase { Idle, Checking, Downloading, Ready, Current, Offline, Failed, Busy, Disabled }
+internal enum UpdatePhase { Idle, Checking, Downloading, Ready, Current, Ahead, Offline, Failed, Busy, Disabled }
 
 internal sealed class UpdateService:IDisposable {
     const string Releases="https://github.com/UltimateSpidermanProject/USMProject/releases/";
@@ -14,6 +14,7 @@ internal sealed class UpdateService:IDisposable {
     static readonly string Cache=Path.Combine(Game.Cache,"updates");
     internal string Version {get{return UpdatePackage.Version;}}
     internal string AvailableVersion {get;private set;}
+    internal DateTime? CheckedAt {get;private set;}
     internal bool Automatic {get;private set;}
     internal UpdatePhase Phase {get;private set;}
     internal int Percent {get;private set;}
@@ -54,10 +55,13 @@ internal sealed class UpdateService:IDisposable {
             UpdateInstaller.SafeDirectory(Game.Cache);
             Game.Save(Setting,enabled?"on":"off");
             Automatic=enabled;
-            if(Phase==UpdatePhase.Ready){Show(Phase);return;}
+            if(Phase==UpdatePhase.Ready || (!enabled && (Phase==UpdatePhase.Current || Phase==UpdatePhase.Ahead))){
+                Show(Phase);return;
+            }
             if(!enabled){
                 if(pending!=null)pending.Cancel();
                 pending=null;
+                AvailableVersion=null;
                 Show(UpdatePhase.Disabled);
             }else if(pending==null)CheckNow();
             else Show(Phase);
@@ -66,7 +70,7 @@ internal sealed class UpdateService:IDisposable {
     internal async void CheckNow(bool automatic=false){
         if(disposed || pending!=null || Phase==UpdatePhase.Ready)return;
         var source=pending=new CancellationTokenSource();
-        Percent=0;AvailableVersion=null;
+        Percent=0;AvailableVersion=null;CheckedAt=null;
         Show(UpdatePhase.Checking);
         IProgress<Tuple<string,int>> progress=new Progress<Tuple<string,int>>(p=>{
             if(disposed || pending!=source)return;
@@ -79,7 +83,13 @@ internal sealed class UpdateService:IDisposable {
             if(pending!=source || disposed)return;
             AvailableVersion=release.Target;
             Percent=100;
-            phase=release.Newer?UpdatePhase.Ready:UpdatePhase.Current;
+            // A downloaded package may come from the local cache. Only a live
+            // comparison with the signed release can confirm the installed version.
+            if(release.Newer)phase=UpdatePhase.Ready;
+            else{
+                CheckedAt=DateTime.Now;
+                phase=release.MatchesInstalled?UpdatePhase.Current:UpdatePhase.Ahead;
+            }
         }catch(WebException e){
             if(e.Response!=null)e.Response.Dispose();
             phase=UpdatePhase.Offline;
