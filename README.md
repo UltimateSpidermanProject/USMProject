@@ -45,7 +45,7 @@ We recorded the controls once and replayed them in both editions. Each row shows
 
 You’ll need **64-bit Windows 10 or 11**, a **Vulkan-capable GPU** and your own installed **PC copy of Ultimate Spider-Man**. USMProject includes the engine and tools. You supply the game files.
 
-1. Open the [latest stable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest) and download the Windows ZIP for your edition under **Assets**. Choose **Windows** for both modes or **Original** for the classic visuals only.
+1. Open the [latest stable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). For a new installation, choose **USMProject-Windows-Portable.zip** for both modes or **USMProject-Original-Portable.zip** for Original only.
 2. Extract the entire ZIP to a writable folder outside your game installation.
 3. Run the included launcher (**`USMProject.exe`** in current builds) and select the folder containing `USM.exe` and `Data`.
 4. After verification, choose **Play Original** or, in the Windows package, **Play Remaster**.
