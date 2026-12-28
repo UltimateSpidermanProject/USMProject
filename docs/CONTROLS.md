@@ -20,6 +20,8 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 
 ## Using a controller on Windows
 
+You can invert the horizontal and vertical camera axes independently. Each change is saved immediately and shared between Original and Remaster, even if you quit without saving your game.
+
 Connect the pad before or during play. Use the left stick or D-pad to navigate and the bottom face button to select. The right face button goes back. Release buttons after connecting a controller or switching back to the game. In the launcher, the native Windows file, folder and color pickers may still require a mouse or keyboard.
 
 The game checks all four XInput slots, including Xbox One and Series controllers. If an idle virtual pad occupies the first slot, press a button on the pad you want to use. The game also reads DirectInput gamepads that Windows recognizes. Vibration uses XInput.

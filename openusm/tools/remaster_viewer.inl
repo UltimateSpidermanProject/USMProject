@@ -1950,6 +1950,7 @@
             for (std::size_t i = 0; i < kRemasterGroups.size(); ++i) {
                 expect(remaster_group == i && frontend->page == kRemasterGroups[i].page && !front_rows().empty(),"a category is wrong or empty");
                 rows += front_rows().size();
+                if (i == 1) verify_camera_inversion();
                 if (i == 2) verify_mouse_slider(prefix,frame);
                 if (i == 3) { front_key(VK_DOWN); front_key(VK_DOWN); }
                 frame(prefix+L"options-"+std::to_wstring(i));

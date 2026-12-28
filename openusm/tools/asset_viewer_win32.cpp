@@ -474,6 +474,7 @@ struct Options {
     bool hd_text = false, hd_ui_art = false, ui_art_catalog = false;
     std::array<unsigned,2> resolution{};  // chosen in the menus; zero: none yet
     unsigned mouse_sensitivity = 50;  // Settings\\Sensitivity, 0..100 (0x582800, default 0x5AD134)
+    bool invert_x = false, invert_y = false;
     bool enemy_marks = true;  // health and web icons over the enemies
     std::filesystem::path ui_art_dir;
     bool vsync = false;
@@ -7067,7 +7068,7 @@ struct Frontend {
     ULONGLONG entered = 0, backdrop_start = 0;
     CityGamepad gamepad;
     unsigned sound = 10, music = 10;
-    bool invert_x = false, invert_y = false, dirty = true, in_game = false;
+    bool dirty = true, in_game = false;
     // N22: the PC controls page (capture 0x5A9C50, assign 0x586EE0; labels
     // Data\usm_lte.usm).
     openusm::world::input::LocalizedTable controls_text;
@@ -17627,8 +17628,8 @@ struct App {
             std::printf("SCRIPTED_TARGET on=%d dist=%.2f\n",scripted.has_value(),
                         scripted ? static_cast<double>(traffic_distance(*scripted,walk.hero.body.position)) : 0.0);
         in.mouse_look = true;  // Settings\\MouseLook, default 1 (0x5AD084)
-        in.invert_horizontal = frontend && frontend->invert_x;
-        in.invert_vertical = frontend && frontend->invert_y;
+        in.invert_horizontal = options.invert_x;
+        in.invert_vertical = options.invert_y;
         // 0x4B3DC0 reads everything from the entity it follows; one without a
         // player controller (+0x8C) has no hero type: his size sets the radius and
         // the combat camera stays off (0x4B817F).
@@ -26273,8 +26274,8 @@ struct App {
             if (pad.pressed & XINPUT_GAMEPAD_LEFT_THUMB) walk.camera.center_pressed = true;
         } else {
         // NATIVE orbit camera (--dev-orbit-camera).
-        yaw += pad.look[0]*elapsed*(frontend && frontend->invert_x ? -2.7f : 2.7f);
-        pitch = std::clamp(pitch-pad.look[1]*elapsed*(frontend && frontend->invert_y ? -1.9f : 1.9f),
+        yaw += pad.look[0]*elapsed*(options.invert_x ? -2.7f : 2.7f);
+        pitch = std::clamp(pitch-pad.look[1]*elapsed*(options.invert_y ? -1.9f : 1.9f),
                            kCityPitchDown,kCityPitchUp);
         const auto zoom = static_cast<int>(bool(pad.held & XINPUT_GAMEPAD_DPAD_DOWN)) -
                           static_cast<int>(bool(pad.held & XINPUT_GAMEPAD_DPAD_UP));
@@ -26430,8 +26431,8 @@ struct App {
                     {"VOLVER",FrontAction::Back}};
         case FrontPage::Controls: {
             std::vector<FrontRow> rows{{t(247)+"   "+t(rumble.enabled() ? 238 : 239),FrontAction::Vibration},
-                                       {t(248)+"   "+t(front.invert_x ? 238 : 239),FrontAction::InvertX},
-                                       {t(249)+"   "+t(front.invert_y ? 238 : 239),FrontAction::InvertY},
+                                       {t(248)+"   "+t(options.invert_x ? 238 : 239),FrontAction::InvertX},
+                                       {t(249)+"   "+t(options.invert_y ? 238 : 239),FrontAction::InvertY},
                                        // The slider OPT_MOUSESENS of the display page (0x5A8ACE). NATIVE: its place.
                                        {"SENSIBILIDAD DEL MOUSE   "+std::to_string(options.mouse_sensitivity)+"%",
                                         FrontAction::MouseSensitivity}};
@@ -26948,8 +26949,13 @@ struct App {
             rumble.enable(!rumble.enabled());
             if (rumble.enabled()) rumble.confirm_enabled();
             break;
-        case FrontAction::InvertX: front.invert_x = !front.invert_x; break;
-        case FrontAction::InvertY: front.invert_y = !front.invert_y; break;
+        case FrontAction::InvertX:
+        case FrontAction::InvertY: {
+            auto& inverted = row.action == FrontAction::InvertX ? options.invert_x : options.invert_y;
+            inverted = !inverted;
+            save_graphics_settings();
+            break;
+        }
         case FrontAction::MouseSensitivity:  // NATIVE: steps of 5, the retail slider takes any
             options.mouse_sensitivity = static_cast<unsigned>(
                 std::clamp(static_cast<int>(options.mouse_sensitivity)+direction*5,0,100));
@@ -27228,6 +27234,8 @@ struct App {
             << "resolution_height " << options.resolution[1] << '\n'
             << "language " << static_cast<int>(options.language) << '\n'
             << "mouse_sensitivity " << options.mouse_sensitivity << '\n'
+            << "invert_x " << (options.invert_x ? 1 : 0) << '\n'
+            << "invert_y " << (options.invert_y ? 1 : 0) << '\n'
             << "unlock_all " << (options.unlock_all ? 1 : 0) << '\n'
             << "hero_costume " << options.hero_costume << '\n'
             << "subtitles " << (options.subtitles ? 1 : 0) << '\n'
@@ -27255,6 +27263,8 @@ struct App {
             else if (key == "outlines" && value <= 2) options.outline_detail = value;
             else if (key == "effects" && value <= 1) options.effects_detail = value;
             else if (key == "mouse_sensitivity" && value <= 100) options.mouse_sensitivity = value;
+            else if (key == "invert_x" && value <= 1) options.invert_x = value == 1;
+            else if (key == "invert_y" && value <= 1) options.invert_y = value == 1;
             else if (key == "msaa" && (value == 1 || value == 2 || value == 4 || value == 8)) options.msaa = value;
             else if (key == "vsync" && value <= 1) options.vsync = value == 1;
             else if (key == "fps_limit" && (value == 0 || value == 30 || value == 60 || value == 120 || value == 144))
@@ -29084,6 +29094,44 @@ struct App {
     }
 #endif
 
+    // Exercise the same pad events as the controls page. Reload from disk
+    // after each toggle, including turning an axis back off.
+    void verify_camera_inversion() {
+        auto& front = *frontend;
+        const auto kept = options;
+        const auto selected = front.selected, first = front.first;
+        settings_probe = std::filesystem::temp_directory_path() /
+            (L"openusm-camera-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".txt");
+        std::ofstream(settings_probe) << "version 1\nmouse_sensitivity 35\n";
+        options.invert_x = options.invert_y = false;
+        load_graphics_settings();
+        if (options.invert_x || options.invert_y || options.mouse_sensitivity != 35)
+            fail("Legacy settings changed the camera defaults");
+        const auto toggle = [&](FrontAction action, bool x, bool y) {
+            front_select([&](const FrontRow& row) { return row.action == action; });
+            front_gamepad(XINPUT_GAMEPAD_A);
+            if (options.invert_x != x || options.invert_y != y) fail("The pad changed the wrong camera axis");
+            options.invert_x = !x;
+            options.invert_y = !y;
+            options.mouse_sensitivity = 50;
+            load_graphics_settings();
+            if (options.invert_x != x || options.invert_y != y || options.mouse_sensitivity != 35)
+                fail("Camera inversion did not survive a settings reload");
+        };
+        toggle(FrontAction::InvertX,true,false);
+        toggle(FrontAction::InvertY,true,true);
+        toggle(FrontAction::InvertX,false,true);
+        toggle(FrontAction::InvertY,false,false);
+        std::error_code ignored;
+        std::filesystem::remove(settings_probe,ignored);
+        settings_probe.clear();
+        options = kept;
+        front.selected = selected;
+        front.first = first;
+        front.dirty = true;
+        std::puts("CAMERA_INVERSION_TEST pad=1 legacy=1 reload=10,11,01,00");
+    }
+
     void verify_frontend(const std::wstring& capture_file) {
         const auto frame = [&](std::wstring_view suffix) {
             auto target = std::filesystem::path(capture_file);
@@ -29165,6 +29213,7 @@ struct App {
             namespace in = openusm::world::input;
             choose(FrontAction::Controls);
             if (frontend->page != FrontPage::Controls) fail("Controls did not open");
+            verify_camera_inversion();
             const auto saved = bindings;
             const auto rows = front_rows();
             const auto punch = std::find_if(rows.begin(),rows.end(),[](const auto& row) {
@@ -48819,8 +48868,8 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
                 app->last_y = y;
                 return 0;
             }
-            const auto dx = app->frontend && app->frontend->invert_x ? -0.008f : 0.008f;
-            const auto dy = app->frontend && app->frontend->invert_y ? -0.008f : 0.008f;
+            const auto dx = app->options.invert_x ? -0.008f : 0.008f;
+            const auto dy = app->options.invert_y ? -0.008f : 0.008f;
             app->yaw += static_cast<float>(x - app->last_x)*dx;
             app->pitch = std::clamp(app->pitch + static_cast<float>(y - app->last_y)*dy,
                                     app->city ? kCityPitchDown : -1.45f, app->city ? kCityPitchUp : 1.45f);
