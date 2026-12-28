@@ -16,6 +16,8 @@ internal static class BuildRepair {
         string git=Path.Combine(root,".git");
         return !Directory.Exists(git) && !File.Exists(git) &&
             File.Exists(Path.Combine(root,"openusm","CMakeLists.txt")) &&
+            // Older engines require a different build and movie runtime.
+            File.Exists(Path.Combine(root,"openusm","tools","movie_win32.h")) &&
             File.Exists(Path.Combine(root,"launcher","build.ps1")) &&
             File.Exists(Path.Combine(root,"scripts","game.ps1"));
     }
@@ -28,13 +30,15 @@ internal static class BuildRepair {
         }
     }
     static bool Known(string file,string hash){
-        if(file=="BUILD.bat")return hash=="72abe8efd1a210c5c36c87bad063efd0dbba876e489833e9d6893b2a132b0113";
+        if(file=="BUILD.bat")return hash=="72abe8efd1a210c5c36c87bad063efd0dbba876e489833e9d6893b2a132b0113" ||
+                                    hash=="bfb1ecd3a6c06e74b157cc676cfad057f5e55098947484de1b98c226ca5f3815";
         switch(hash){
             case "42eca163b03405487a0c221e4d26d4cfb4fc55b071c42d630322b43a81aaf00d": // v1.0.0
             case "95bb50da01c044df76583e362ec60dfe02e200b082cc4a61645e65eb995d0ed2": // v1.0.1-2
             case "4c5d279a0bedc000a3126639307b2699cddc5f6daccea2d0fb1aa3ba09e82218": // v1.0.3-4
             case "dd641f6fdab89f33315f4ff123cccafcf2d4d460e5f6b1a6ed50f18e12fd444f": // 73d1231
             case "ac44796f14346d2047d92b31b45316fdafefa28b6b356461a81bc6a774f0366a": // manual patch
+            case "365c65370f7c3c8acdecacb3fb98827c48b279763fc516fe64383a6ee65ff44a": // v1.0.5
                 return true;
             default:return false;
         }

@@ -34,6 +34,13 @@ public sealed class UpdateTests {
         suite.Test();
         Console.WriteLine("PASS  {0}  {1} package checks",expected,suite.passed);
     }
+    public static void CheckSignedRelease(string scratch){
+        string path=Path.Combine(scratch,UpdatePackage.Asset);
+        var package=new UpdatePackage(File.ReadAllBytes(path+".update"));
+        if(package.Target!=Next)throw new InvalidDataException("Unexpected signed test release.");
+        using(var zip=File.OpenRead(path+".zip"))
+            package.Extract(zip,Path.Combine(scratch,UpdatePackage.Edition,"signed"));
+    }
     void Check(bool ok,string name){
         if(!ok)throw new InvalidOperationException(edition+" failed: "+name);
         passed++;
@@ -60,12 +67,12 @@ public sealed class UpdateTests {
         }
     }
     UpdatePackage Package(byte[] data,string target=Next,string forEdition=null,bool badSignature=false,
-                          string hash=null,int? length=null){
+                          string hash=null,int? length=null,string format="USMProject-2"){
         if(hash==null)using(var sha=SHA256.Create()){
             hash=BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
         }
         string size=(length??data.Length).ToString(CultureInfo.InvariantCulture);
-        string header=String.Join("\n","USMProject-1",forEdition??edition,target,size,hash,"");
+        string header=String.Join("\n",format,forEdition??edition,target,size,hash,"");
         byte[] signature=key.SignData(Encoding.ASCII.GetBytes(header),"SHA256");
         if(badSignature)signature[0]^=1;
         return new UpdatePackage(Encoding.ASCII.GetBytes(header+Convert.ToBase64String(signature)));
@@ -80,24 +87,24 @@ public sealed class UpdateTests {
     }
     void Test(){
         string[] paths=UpdatePackage.Files;
-        string install=Path.Combine(root,"portable");
-        Directory.CreateDirectory(Path.Combine(install,"modtool","bin"));
-        var portable=UpdatePackage.InstallationFiles(install,true);
-        Check(portable.Contains("USMProject.exe") && portable.Contains("modtool/bin/USMProjectMods.exe") &&
-              portable.Contains("modtool/bin/licenses/USMProject.txt") && portable.Contains("build/windows/licenses/USMProject.txt") &&
-              portable.Distinct(StringComparer.OrdinalIgnoreCase).Count()==paths.Length &&
-              !portable.Any(path=>path.Contains("OpenUSM")),"portable names unique");
-        Check(UpdatePackage.InstallationFiles(install,false).SequenceEqual(paths),"legacy update destinations");
-        File.WriteAllText(Path.Combine(install,"modtool","bin","OpenUSMMods.exe"),"old");
-        var mixed=UpdatePackage.InstallationFiles(install,true);
-        Check(mixed.Contains("USMProject.exe") && mixed.Contains("modtool/bin/OpenUSMMods.exe"),"existing manager shortcut");
-        File.WriteAllText(Path.Combine(install,"modtool","bin","USMProjectMods.exe"),"new");
-        Check(UpdatePackage.InstallationFiles(install,true).SequenceEqual(portable),"prefer current manager");
+        Check(UpdatePackage.Asset==(edition=="standard"?"USMProject-Windows-Portable":"USMProject-Original-Portable"),
+              "edition-specific portable asset");
+        Check(paths.Last()=="USMProject.exe" && paths.Contains("modtool/bin/USMProjectMods.exe") &&
+              paths.Contains("modtool/bin/licenses/USMProject.txt") && paths.Contains("build/windows/licenses/USMProject.txt") &&
+              paths.Distinct(StringComparer.OrdinalIgnoreCase).Count()==paths.Length &&
+              !paths.Any(path=>path.Contains("OpenUSM")),"portable names unique and launcher last");
+        const string bridge="build/windows/movie_bridge32.exe";
+        var movies=new[]{"avformat-62.dll","avcodec-62.dll","avutil-60.dll","swscale-9.dll","swresample-6.dll"}
+            .Select(name=>"build/windows/"+name).ToArray();
+        Check(movies.All(paths.Contains) && paths.Contains("build/windows/licenses/FFmpeg-LGPL.txt") &&
+              paths.Contains("build/windows/licenses/FFmpeg-GPL.txt") && !paths.Contains(bridge) &&
+              !paths.Any(p=>p.EndsWith("binkw32.dll",StringComparison.OrdinalIgnoreCase)),"native movie payload");
         Check(UpdatePackage.Edition==edition && UpdatePackage.Version=="1.9.7","test configuration");
-        Check(paths.Contains(Marker) && paths.Contains("OpenUSM.exe") &&
+        Check(paths.Contains(Marker) &&
               paths.All(p=>!Path.IsPathRooted(p) && !p.Contains("\\") && !p.Split('/').Contains("..")),
               "relative package paths");
         var data=Archive(paths);
+        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(root),UpdatePackage.Asset+".zip"),data);
         var valid=Package(data);
         Check(valid.Newer && valid.Target==Next,"newer version across minor digit boundary");
         var same=Package(data,"1.9.7");
@@ -114,7 +121,15 @@ public sealed class UpdateTests {
         string stage=Path.Combine(root,"ok");
         Check(UpdatePackage.IsPortable(stage) && Directory.GetFiles(stage,"*",SearchOption.AllDirectories).Length==paths.Length
               && paths.All(path=>File.ReadAllText(Path.Combine(stage,path))==Payload(path,edition)),"extracted contents");
+        Check(UpdatePackage.MissingLibrary(stage)==null,"complete runtime");
+        foreach(string library in movies){
+            string path=Path.Combine(stage,library);
+            File.Move(path,path+".missing");
+            Check(UpdatePackage.MissingLibrary(stage)==library,"missing runtime library "+library);
+            File.Move(path+".missing",path);
+        }
 
+        Reject("v1 manifest",()=>Package(data,format:"USMProject-1"));
         Reject("signature",()=>Package(data,badSignature:true));
         Reject("edition",()=>Package(data,forEdition:other));
         Reject("version",()=>Package(data,"1.10"));
@@ -129,9 +144,11 @@ public sealed class UpdateTests {
               "verification before extraction");
 
         RejectArchive("extra",Archive(paths.Concat(new[]{"unexpected.txt"})));
-        RejectArchive("missing",Archive(paths.Where(p=>p!="OpenUSM.exe")));
+        RejectArchive("retired-helper",Archive(paths.Concat(new[]{bridge})));
+        RejectArchive("missing",Archive(paths.Where(p=>p!="USMProject.exe")));
+        RejectArchive("missing-runtime",Archive(paths.Where(p=>p!=movies[0])));
         RejectArchive("duplicate",Archive(paths.Concat(new[]{Marker})));
-        RejectArchive("empty",Archive(paths,empty:"OpenUSM.exe"));
+        RejectArchive("empty",Archive(paths,empty:"USMProject.exe"));
         RejectArchive("wrong-marker",Archive(paths,marker:other));
         RejectArchive("traversal",Archive(new[]{"../outside.txt"}.Concat(paths)));
         Check(!File.Exists(Path.Combine(root,"outside.txt")),"stage containment");

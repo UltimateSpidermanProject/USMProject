@@ -19,11 +19,18 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-mingw-w64-x86-64 g++-mingw-w64-i686 glslang-tools
+          sudo apt-get install -y cmake ninja-build g++ g++-mingw-w64-x86-64 glslang-tools
       - name: Unit tests
         run: bash scripts/build.sh tests
       - name: Windows programs
         run: bash scripts/build.sh windows
+      - name: Check Windows runtime against the launcher manifest
+        run: |
+          test ! -e build/windows/movie_bridge32.exe
+          while IFS= read -r file; do
+            [[ "$file" == build/windows/* ]] || continue
+            test -s "$file" || { echo "Missing or empty runtime file $file"; exit 1; }
+          done < launcher/update-files.txt
   # What a player does: BUILD.bat, with Microsoft's compiler. It also builds the mod manager.
   build-bat:
     runs-on: windows-latest
@@ -35,6 +42,15 @@ jobs:
       - name: BUILD.bat
         shell: cmd
         run: BUILD.bat all
+      - name: Check Windows runtime against the launcher manifest
+        shell: powershell
+        run: |
+          if (Test-Path -LiteralPath 'build/windows/movie_bridge32.exe') { throw 'Unexpected 32-bit movie helper' }
+          foreach ($file in (Get-Content launcher/update-files.txt)) {
+            if ($file -like 'build/windows/*' -and (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "Missing or empty runtime file $file"
+            }
+          }
       - name: Windows build recovery
         shell: powershell
         run: scripts\test_build_recovery.ps1

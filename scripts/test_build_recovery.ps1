@@ -4,7 +4,7 @@
 param(
     [string]$SourceRoot,
     [string]$OutputRoot,
-    [ValidateSet('recovery','compiler','healthy')][string[]]$Only = @('recovery','compiler','healthy')
+    [ValidateSet('recovery','configure','compiler','healthy')][string[]]$Only = @('recovery','configure','compiler','healthy')
 )
 $ErrorActionPreference = 'Stop'
 if (!$SourceRoot) { $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
@@ -27,14 +27,14 @@ function Invoke-FixtureBuild([Diagnostics.ProcessStartInfo]$StartInfo, [string]$
     } finally { $proc.Dispose() }
 }
 foreach ($scenario in $Only) {
-    # Exercise Windows PowerShell quoting of cl.exe arguments for the x86 movie helper.
+    # Exercise Windows PowerShell quoting when building and staging in a path with spaces.
     $root = Join-Path $run "$scenario path"
-    foreach ($dir in 'scripts','openusm\tools','modtool','launcher') {
+    foreach ($dir in 'scripts','openusm','modtool','launcher') {
         [void][IO.Directory]::CreateDirectory((Join-Path $root $dir))
     }
     Copy-Item -LiteralPath $source,$game -Destination "$root\scripts"
-    # Only the C# frontends are stubs. Both CMake generators, cl, link, the
-    # switch to x86, staging and the build script itself run unchanged.
+    # Only the C# frontends are stubs. Both CMake generators, cl, link,
+    # staging and the build script itself run unchanged.
     foreach ($dir in 'launcher','modtool') {
         'param([string]$Compiler); [IO.File]::WriteAllText("$PSScriptRoot\built.txt",$Compiler)' |
             Set-Content -LiteralPath "$root\$dir\build.ps1" -Encoding Ascii
@@ -42,21 +42,33 @@ foreach ($scenario in $Only) {
     @'
 cmake_minimum_required(VERSION 3.20)
 project(build_fixture LANGUAGES CXX)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "Expected a 64-bit build")
+endif()
+message(STATUS "Fetching verified FFmpeg test fixture")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/licenses")
 file(WRITE "${CMAKE_BINARY_DIR}/licenses/generator.txt" "${CMAKE_GENERATOR}")
+# A stale object tree must never supply this file to a new build.
+file(WRITE "${CMAKE_BINARY_DIR}/movie_bridge32.exe" "object directory marker")
 add_executable(asset_viewer_win32 main.cpp)
 add_executable(pack_model main.cpp)
 add_executable(pack_texture main.cpp)
 add_library(usm_anim SHARED anim.cpp)
+add_library(movie_runtime SHARED anim.cpp)
+add_dependencies(asset_viewer_win32 movie_runtime)
 '@ | Set-Content -LiteralPath "$root\openusm\CMakeLists.txt" -Encoding Ascii
+    if ($scenario -eq 'configure') {
+        Add-Content -LiteralPath "$root\openusm\CMakeLists.txt" -Value 'message(FATAL_ERROR "USMPROJECT_EXPECTED_CONFIGURE_FAILURE")' -Encoding Ascii
+    }
     $cpp = if ($scenario -eq 'compiler') { '#error USMPROJECT_EXPECTED_COMPILER_FAILURE' } else { @('#include "fixture.h"', 'int main() { return RESULT; }') }
     Set-Content -LiteralPath "$root\openusm\fixture.h" -Value '#define RESULT 0' -Encoding Ascii
     Set-Content -LiteralPath "$root\openusm\main.cpp" -Value $cpp -Encoding Ascii
     Set-Content -LiteralPath "$root\openusm\anim.cpp" -Value '__declspec(dllexport) int anim() { return 0; }' -Encoding Ascii
-    @'
-#include <windows.h>
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return 0; }
-'@ | Set-Content -LiteralPath "$root\openusm\tools\movie_bridge32.cpp" -Encoding Ascii
+    $legacy = "$root\build\windows\movie_bridge32.exe"
+    if ($scenario -eq 'healthy') {
+        [void][IO.Directory]::CreateDirectory("$root\build\windows")
+        [IO.File]::WriteAllText($legacy,'old output marker')
+    }
 
     # Inject only the observed I/O failure, after each successful CMake run.
     # Use a private PowerShell process so the breakpoint never affects other builds.
@@ -88,6 +100,14 @@ exit $LASTEXITCODE
     $console = [IO.File]::ReadAllText("$root\console.txt")
     $log = [IO.File]::ReadAllText("$root\build\build.log")
     $fallback = Test-Path -LiteralPath "$root\build\obj-win-nmake"
+    if ($scenario -eq 'configure') {
+        if ($code -eq 0 -or $log -notmatch 'USMPROJECT_EXPECTED_CONFIGURE_FAILURE' -or
+            $console -notmatch 'USMPROJECT_EXPECTED_CONFIGURE_FAILURE' -or $fallback -or $log -match 'Regenerating|NMake Makefiles') {
+            throw "Unexpected handling of configuration error in $root. $console"
+        }
+        Write-Output 'PASS CMake configuration error shown in console and log without retry'
+        continue
+    }
     if ($scenario -eq 'compiler') {
         if ($code -eq 0 -or $log -notmatch 'USMPROJECT_EXPECTED_COMPILER_FAILURE' -or $fallback -or $log -match 'NMake Makefiles') {
             throw "Unexpected handling of compiler error in $root. $console"
@@ -96,11 +116,16 @@ exit $LASTEXITCODE
         continue
     }
     if ($code -ne 0) { throw "Build failed in $root. $console" }
-    $objDir = if ($fallback) { 'obj-win-nmake' } else { 'obj-win' }
-    if ((Get-Item -LiteralPath "$root\build\$objDir\bridge\movie_bridge32.obj").Length -eq 0) {
-        throw "Empty movie helper object in $root"
+    if ($console -notmatch 'Fetching verified FFmpeg test fixture') { throw 'Missing SDK download status' }
+    if ($scenario -eq 'healthy') {
+        if ([IO.File]::ReadAllText($legacy) -ne 'old output marker' -or $console -notmatch 'previous build left movie_bridge32.exe') {
+            throw "Expected existing helper to be left untouched with a warning in $root"
+        }
+        Write-Output 'PASS previous output detected and preserved without copying the stale helper'
+    } elseif (Test-Path -LiteralPath $legacy) {
+        throw "Unexpected 32-bit movie helper in $root"
     }
-    foreach ($file in 'asset_viewer_win32.exe','usm_anim.dll','pack_model.exe','pack_texture.exe','movie_bridge32.exe') {
+    foreach ($file in 'asset_viewer_win32.exe','usm_anim.dll','pack_model.exe','pack_texture.exe','movie_runtime.dll') {
         if ((Get-Item -LiteralPath "$root\build\windows\$file").Length -eq 0) { throw "Empty $file in $root" }
     }
     foreach ($dir in 'launcher','modtool') {

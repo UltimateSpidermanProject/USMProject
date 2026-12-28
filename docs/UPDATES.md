@@ -2,9 +2,17 @@
 
 ## For players
 
-Choose **Windows** (Original and Remaster) or **Original only** on the [latest release page](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). If there are two ZIPs for that edition, choose the one ending in `-Portable.zip`. Extract the entire ZIP to a writable folder outside your PC game installation. Run `USMProject.exe` or the launcher included with an older release. Select the folder containing your PC copy of the game. Open `Mods.cmd` for the mod manager.
+Choose `USMProject-Windows-Portable.zip` (Original and Remaster) or `USMProject-Original-Portable.zip` (Original only) on the [latest release page](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). Extract the entire ZIP to a new writable folder outside your PC game installation. Run `USMProject.exe` and select your PC game folder. Open `Mods.cmd` for the mod manager.
 
-If your old launcher has no **Updates** menu, this first download is manual. Keep the old folder until the new launcher works. For a separate portable installation you can copy your old `game_folder.txt`, `openusm/mods` library and mod manager profiles across with both programs closed.
+### Moving from v1.0.5 or earlier to the x64 movie player
+
+The first upgrade requires a **manual download**. Older launchers require the previous 32-bit helper in every update. They may show an offline message after the new release goes live. Check that the release notes mention the x64 movie player before downloading. Earlier ZIPs use the same filenames.
+
+1. Close the launcher, game and mod manager. Keep the old folder and extract the new release separately. Leave any quarantined files alone.
+2. To keep your setup, copy `game_folder.txt`, `openusm/mods` and `modtool/Perfiles` if present. Launcher preferences are in `.launcher/appearance.txt`, `.launcher/background.img`, `.launcher/language.txt` and `.launcher/automatic-updates.txt`. Leave old executables, DLLs, the `build` folder and `.launcher/updates` behind.
+3. Run the new `USMProject.exe` and check your settings. Future updates use the new launcher's **Updates** menu.
+
+### Updating the x64 movie player build
 
 At startup, portable builds check the latest stable GitHub Release in the background. The launcher, engine and mod manager travel in one package for your edition. The game can run without an internet connection. You can keep using the installed version while a download is in progress.
 
@@ -17,11 +25,11 @@ The updater checks the signed manifest, version, edition, archive size, SHA-256 
 
 ## Repairing a source download
 
-If a Windows source build stops at `rules.ninja` or fails to link the movie helper with `LNK1181`, open the updated launcher in that source folder. On startup it restores missing or known older versions of `BUILD.bat` and `scripts\build_windows.ps1`. Look in **Updates** for the repair result. Close the launcher before running `BUILD.bat` again. You can keep your existing `build` folder.
+If a Windows source build stops at `rules.ninja`, open the updated launcher in that source folder. On startup it restores missing or known older versions of `BUILD.bat` and `scripts\build_windows.ps1`. Look in **Updates** for the repair result. Close the launcher before running `BUILD.bat` again.
 
 The launcher carries both files inside the verified update. After installation it can repair them offline, even with automatic downloads disabled. It leaves custom scripts, Git checkouts and standalone portable installations alone. If a script is locked or read-only, close the other build or restore write access and open the launcher again.
 
-Repair only changes the two build scripts. Running them compiles the source version in your folder. For all the latest source changes download a fresh snapshot or update your Git checkout. If the first build failed before creating any launcher, use the [manual patch for older source downloads](https://github.com/UltimateSpidermanProject/USMProject/releases/download/v1.0.4/USMProject-Fix-LNK1181.zip) or the [portable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest).
+Repair only changes the two build scripts. It skips older source trees that lack `openusm/tools/movie_win32.h`. To move those builds to the x64 player, download a fresh source snapshot, update your Git checkout or use the [portable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest).
 
 ## Antivirus warnings
 
@@ -45,18 +53,18 @@ The project's signed `.update` manifest authenticates an update to the launcher.
 
 For Authenticode builds, install the Windows SDK and configure the code-signing certificate in the publishing account's **Current User → Personal** store. Set `USMPROJECT_SIGNING_THUMBPRINT` to its 40-character thumbprint and `USMPROJECT_TIMESTAMP_URL` to the provider's HTTPS RFC 3161 endpoint before packaging. Keep the private key out of the source tree and release assets.
 
-The package script signs staged EXE and DLL files once with SHA-256 and verifies the publisher and timestamp with [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool). Both ZIP layouts use those same files. Missing or invalid settings during a signing attempt stop packaging. If neither variable is set, packaging warns and continues without adding publisher signatures.
+The package script signs staged project executables and `usm_anim.dll` with SHA-256 and verifies the publisher and timestamp with [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool). FFmpeg libraries keep their upstream bytes. The signed update manifest covers the entire ZIP. Missing or invalid settings during a signing attempt stop packaging. If neither variable is set, packaging warns and continues without adding publisher signatures.
 
 ## Publishing a stable version
 
 1. Choose a new three-part package version in [version.txt](../launcher/version.txt) on both source editions. Each version corresponds to one immutable tag such as `v1.0.0`. Keep the version, public key and package layout compatible with installed launchers.
-2. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep it set for both builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1`, `scripts\test_build_repair.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
-3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and the same command with `-Original` in the original checkout, using the same output folder. Each edition produces two ZIPs. Scan both archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing. Test the `-Portable.zip` for new installs and the update ZIP for existing installs. They must contain identical binaries. The update ZIP retains the filenames required by older launchers. The portable ZIP uses the new filenames for the launcher, mod manager and both copies of the project license. The installer maps the verified files to the names used by the installation.
+2. Build the [Bink-only FFmpeg SDK](BUILDING.md#movie-libraries) and set `USMPROJECT_FFMPEG_ROOT` to its absolute path. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep both variables set for builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1`, `scripts\test_build_repair.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
+3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and the same command with `-Original` in the separately built original checkout. Use the same empty output folder for the pair. Each edition produces one `-Portable.zip` for both manual installation and updates. Scan both archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing. Test both editions, including movie playback and a clean installation.
 4. On the publishing computer run `scripts\sign_windows.ps1 -Directory <output-folder>` in Windows PowerShell. It requires the release key protected for the publishing Windows account. Keep that key outside the repository and release. Only the public key belongs in the launcher.
-5. Create a draft GitHub release on the matching main commit. Attach the four ZIPs, the two matching `.update` files and `SHA256SUMS.txt`. Verify all seven uploaded files. Link players to the two `-Portable.zip` assets, publish as latest and check the public links above. Keep the previous release available to players.
+5. Create a draft GitHub release on the matching main commit. Attach both ZIPs, the two matching `-Portable.update` files and `SHA256SUMS.txt`. Attach the exact FFmpeg source archive used by `scripts/build_movie_sdk.sh` separately so recipients can rebuild the libraries. Verify the uploaded files and include the manual migration steps above. Publish as latest and check the public download links.
 
-The signed update ZIPs retain the exact filenames required by version 1 clients. New installations use `USMProject.exe`. The installer maps the verified launcher entry to the current installation name so updates and rollbacks preserve existing shortcuts.
+The `USMProject-2` manifest uses a separate channel so previous launchers never offer an incompatible package. Leave the v1 manifests out of the new release. The new channel uses the exact paths in `launcher/update-files.txt` for both installation and rollback. The launcher must remain the last entry.
 
 Keep the build scripts embedded in the launcher. Existing clients reject extra ZIP entries. When a published script needs replacement, add its SHA-256 to [BuildRepair.cs](../launcher/BuildRepair.cs) using UTF-8 with LF line endings, including the final newline. Test a repair from that release before publishing.
 
-The launcher reads `releases/latest/download/USMProject-Windows.update` or `USMProject-Original.update`, then downloads the ZIP from the signed version's tag. Never replace an existing version in place. Drafts, commits and prereleases do not advance this channel. Publish a higher version to roll out a correction. A signing key change or a change to the list of files needs a compatible transition release first.
+The launcher reads `releases/latest/download/USMProject-Windows-Portable.update` or `USMProject-Original-Portable.update`, then downloads the ZIP from the signed version's tag. Never replace an existing version in place. Drafts, commits and prereleases do not advance this channel. Publish a higher version to roll out a correction. Future changes to the signing key or exact file list require a transition plan.

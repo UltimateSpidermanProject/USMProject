@@ -17,7 +17,7 @@ The user requested photo mode and smoothed models, then dropped both.
 
 | Stage | Scope | Status |
 |---|---|---|
-| 0 | 64-bit build and videos (`movie_bridge32.exe`) | Complete |
+| 0 | 64-bit build and in-process video playback | Complete |
 | 1 | Black shadow moving left across menus, black screen during loading and new health bars without names | Complete |
 | 2 | HDR, cartoon shader, materials and HD textures | Complete |
 | 3 | Ray-traced shadows and occlusion, smart scaling | Complete |

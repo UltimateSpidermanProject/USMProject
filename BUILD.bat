@@ -1,5 +1,5 @@
 @echo off
-rem Builds the game, launcher, movie helper and mod manager. Run BUILD.bat all to include tests and tools.
+rem Builds the game, launcher and mod manager. Run BUILD.bat all to include tests and tools.
 rem The work is in scripts\build_windows.ps1.
 setlocal DisableDelayedExpansion
 title USMProject

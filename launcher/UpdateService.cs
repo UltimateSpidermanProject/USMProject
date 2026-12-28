@@ -46,7 +46,7 @@ internal sealed class UpdateService:IDisposable {
     internal async void Start(){
         // Shown has already acknowledged a successful restart. Wait for the
         // previous installer to release its lock without blocking the window.
-        // v1 launchers can also install on exit, so check on offline starts too.
+        // Source repairs are available on offline starts too.
         if(BuildRepair.IsSource(Game.Home)){
             BuildStatus=await Task.Run(()=>RepairBuild());
             if(disposed)return;

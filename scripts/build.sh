@@ -37,7 +37,6 @@ check_deps() {
   if [ "$1" != windows ]; then need g++ g++; fi
   if [ "$1" != tests ]; then
     need x86_64-w64-mingw32-g++ g++-mingw-w64-x86-64
-    need i686-w64-mingw32-g++ g++-mingw-w64-i686
     need glslangValidator glslang-tools
   fi
   if [ ${#missing[@]} -gt 0 ]; then
@@ -105,7 +104,6 @@ run_tests() {
 
 build_windows() {
   local icon=${OPENUSM_GAME_ICON:-} game
-  local -a bridge_resources=()
   if [ -n "$icon" ]; then
     if [ ! -f "$icon" ]; then
       echo "OPENUSM_GAME_ICON file not found: $icon" >&2
@@ -121,14 +119,13 @@ build_windows() {
     '-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++' -DOPENUSM_VULKAN=ON \
     -DOPENUSM_VULKAN_HEADERS="$SRC/third_party/vulkan" -DOPENUSM_VOLK_DIR="$SRC/third_party/volk" \
     "-DOPENUSM_GAME_ICON=$icon"
-  # The game's movie decoder (binkw32.dll) is 32-bit, so its helper is too.
-  if [ -n "$icon" ]; then
-    (cd "$OBJ/windows" && i686-w64-mingw32-windres -i USMProject.rc -O coff -o bridge_icon.o)
-    bridge_resources+=("$OBJ/windows/bridge_icon.o")
+  if [ -f "$OUT/movie_bridge32.exe" ]; then
+    echo "A previous build left movie_bridge32.exe in $OUT. It is unused. Build in a fresh folder before sharing files." >&2
   fi
-  i686-w64-mingw32-g++ -std=c++17 -O2 -municode -mwindows -static "$SRC/tools/movie_bridge32.cpp" \
-    "${bridge_resources[@]}" -o "$OUT/movie_bridge32.exe" -lshell32
-  cp "$OBJ"/windows/*.exe "$OUT/"
+  local program
+  for program in "$OBJ"/windows/*.exe; do
+    if [ "${program##*/}" != movie_bridge32.exe ]; then cp "$program" "$OUT/"; fi
+  done
   if compgen -G "$OBJ/windows/*.dll" > /dev/null; then cp "$OBJ"/windows/*.dll "$OUT/"; fi
   cp -R "$OBJ/windows/licenses" "$OUT/"
   echo "WINDOWS: $OUT"

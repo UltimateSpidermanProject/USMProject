@@ -63,8 +63,7 @@ starts at the highest level the GPU supports. With `--hidden`, the level default
 
 - Free-roam time only affects rendering. The game restores its own time at the end of each frame. Missions, the campaign,
   interiors and cutscenes keep the time set by the game.
-- Videos play through `movie_bridge32.exe`, which goes next to the 64-bit executable.
-- The game builds only in 64-bit mode. The sole 32-bit component is `movie_bridge32.exe`, because the original video library (`binkw32.dll`) is 32-bit.
+- The 64-bit game plays videos in process with the [FFmpeg movie libraries](../BUILDING.md#movie-libraries). Both presentation modes share this player.
 
 ### Lighting, water, rain and symbiotes
 

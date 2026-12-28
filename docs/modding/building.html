@@ -27,8 +27,8 @@
 <td>The game and the model viewer. The name is historical.</td>
 </tr>
 <tr>
-<td><code>build\windows\movie_bridge32.exe</code></td>
-<td>Plays the movies. It has 32 bits, like the decoder that comes with the game, and must stay next to it.</td>
+<td>FFmpeg DLLs in <code>build\windows</code></td>
+<td>The 64-bit game decodes the opening logos and pre-rendered mission movies. Keep all five DLLs beside the executable. The first build downloads a verified SDK. See the <a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/docs/BUILDING.md#movie-libraries">offline and release instructions</a>.</td>
 </tr>
 <tr>
 <td><code>build\windows\usm_anim.dll</code></td>
@@ -60,7 +60,7 @@ if a shader is newer than its translation. If the program is installed, the buil
 <h2 id="from-linux-or-wsl">From Linux or WSL</h2>
 <p>This is the build that has been used the longest and the one that has to be free of warnings. It makes the same Windows programs with MinGW-w64,
 except the mod manager, and it also runs the unit tests on Linux. Tested on <strong>Ubuntu 22.04</strong>:</p>
-<pre><code class="language-sh">sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 g++-mingw-w64-i686 glslang-tools
+<pre><code class="language-sh">sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 glslang-tools
 </code></pre>
 <table>
 <thead>

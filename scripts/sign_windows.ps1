@@ -22,39 +22,27 @@ try{
     try{$key.ImportCspBlob($blob)}finally{[Array]::Clear($blob,0,$blob.Length)}
     if($key.PublicOnly -or $key.ToXmlString($false) -cne $public){throw 'Wrong release key.'}
     foreach($edition in 'standard','original'){
-        $asset=if($edition -eq 'standard'){'USMProject-Windows'}else{'USMProject-Original'}
+        $asset=if($edition -eq 'standard'){'USMProject-Windows-Portable'}else{'USMProject-Original-Portable'}
         $path="$dir\$asset.zip"
         $archive=[IO.Compression.ZipFile]::OpenRead($path)
         try{
             if(($archive.Entries.FullName -join '|') -cne ($expected -join '|')){throw "Unexpected entries in $asset."}
+            $remaining=512MB
+            foreach($entry in $archive.Entries){
+                if($entry.Length -le 0 -or $entry.Length -gt $remaining){throw "Invalid entry size in $asset."}
+                $remaining-=$entry.Length
+            }
             $reader=[IO.StreamReader]::new($archive.GetEntry('USMProject.edition').Open())
             try{if($reader.ReadToEnd().Trim() -cne $edition){throw "Wrong edition in $asset."}}finally{$reader.Dispose()}
             $size=(Get-Item -LiteralPath $path).Length
             if($size -gt 256MB){throw 'Archive too large.'}
             $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-            $header=@('USMProject-1',$edition,$version,$size,$hash,'') -join [char]10
+            $header=@('USMProject-2',$edition,$version,$size,$hash,'') -join [char]10
             $data=[Text.Encoding]::ASCII.GetBytes($header)
             $signature=$key.SignData($data,'SHA256')
             if(!$key.VerifyData($data,'SHA256',$signature)){throw 'Signature self-check failed.'}
             [IO.File]::WriteAllText("$dir\$asset.update",$header+[Convert]::ToBase64String($signature),[Text.Encoding]::ASCII)
-            $portable=[IO.Compression.ZipFile]::OpenRead("$dir\$asset-Portable.zip")
-            try{
-                if($portable.Entries.Count -ne $expected.Count){throw "Wrong portable file count in $asset."}
-                for($i=0;$i -lt $expected.Count;$i++){
-                    $name=$expected[$i].Replace('OpenUSM','USMProject')
-                    $entry=$portable.Entries[$i]
-                    $original=$archive.Entries[$i]
-                    if($entry.FullName -cne $name -or $entry.Length -ne $original.Length){throw "Unexpected portable entry at $name."}
-                    $sha=[Security.Cryptography.SHA256]::Create()
-                    $a=$entry.Open(); $b=$original.Open()
-                    try{
-                        if([Convert]::ToBase64String($sha.ComputeHash($a)) -cne [Convert]::ToBase64String($sha.ComputeHash($b))){
-                            throw "Portable file does not match the signed update at $name."
-                        }
-                    }finally{$a.Dispose();$b.Dispose();$sha.Dispose()}
-                }
-            }finally{$portable.Dispose()}
-            $files+=@("$asset.zip","$asset.update","$asset-Portable.zip")
+            $files+=@("$asset.zip","$asset.update")
         }finally{$archive.Dispose()}
     }
 }finally{$key.Dispose()}

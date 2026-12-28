@@ -1,4 +1,4 @@
-# Package an already built Windows tree for players and the v1 updater.
+# The portable ZIP is also the signed v2 update payload.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Destination,
@@ -41,9 +41,9 @@ $launcher = Join-Path $repo 'launcher'
 $version = [IO.File]::ReadAllText("$launcher\version.txt").Trim()
 if (([version]$version).ToString(3) -cne $version) { throw "Invalid release version: $version" }
 $edition = if ($Original) { 'original' } else { 'standard' }
-$asset = if ($Original) { 'USMProject-Original.zip' } else { 'USMProject-Windows.zip' }
+$archiveName = if ($Original) { 'USMProject-Original-Portable.zip' } else { 'USMProject-Windows-Portable.zip' }
 $names = [IO.File]::ReadAllLines("$launcher\update-files.txt")
-if ($names -cnotcontains 'OpenUSM.exe' -or $names -cnotcontains 'USMProject.edition') {
+if ($names[-1] -cne 'USMProject.exe' -or $names -cnotcontains 'USMProject.edition') {
     throw 'Missing launcher or edition marker in update-files.txt.'
 }
 
@@ -84,9 +84,7 @@ function Set-PublisherSignature([string]$Path) {
     }
 }
 
-function New-WindowsArchive([bool]$portable) {
-$entryName = if ($portable) { 'USMProject.exe' } else { 'OpenUSM.exe' }
-$archiveName = if ($portable) { $asset.Replace('.zip','-Portable.zip') } else { $asset }
+function New-WindowsArchive {
 $target = Join-Path $output $archiveName
 $pending = Join-Path $output ".$archiveName.$id.tmp"
 $probe = Join-Path $work $archiveName
@@ -96,8 +94,7 @@ try {
     $archive = [IO.Compression.ZipFile]::Open($pending,[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($name in $names) {
-            $pathInZip = if ($portable) { $name.Replace('OpenUSM','USMProject') } else { $name }
-            $entry = $archive.CreateEntry($pathInZip,[IO.Compression.CompressionLevel]::Optimal)
+            $entry = $archive.CreateEntry($name,[IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = $stamp
             $inputFile = [IO.File]::OpenRead($sources[$name])
             try {
@@ -116,12 +113,11 @@ try {
         for ($i=0; $i -lt $names.Length; ++$i) {
             $name = $names[$i]
             $entry = $archive.Entries[$i]
-            $expectedName = if ($portable) { $name.Replace('OpenUSM','USMProject') } else { $name }
-            if ($entry.FullName -cne $expectedName -or $entry.Length -le 0 -or $entry.Length -gt $remaining) {
+            if ($entry.FullName -cne $name -or $entry.Length -le 0 -or $entry.Length -gt $remaining) {
                 throw "Unexpected entry or size at $name"
             }
             $remaining -= $entry.Length
-            $path = [IO.Path]::Combine($probe,$expectedName)
+            $path = [IO.Path]::Combine($probe,$name)
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$path)
             if ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $sources[$name]).Hash) {
@@ -131,7 +127,7 @@ try {
         }
     } finally { $archive.Dispose() }
 
-    $info = [Diagnostics.ProcessStartInfo]::new("$probe\$entryName","--update-probe $version $edition")
+    $info = [Diagnostics.ProcessStartInfo]::new("$probe\USMProject.exe","--update-probe $version $edition")
     $info.WorkingDirectory = $probe
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -155,7 +151,7 @@ try {
 }
 }
 
-# Both archive layouts must carry the same signed bytes, including timestamps.
+# Keep staging and the launcher probe separate from the user's installation.
 $id = [Guid]::NewGuid().ToString('N')
 $work = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) "USMProject-package-$id"))
 $built = Join-Path $work 'files'
@@ -167,21 +163,20 @@ try {
         if ($name -cnotmatch '^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$' -or $sources.ContainsKey($name)) {
             throw "Invalid or duplicate update path: $name"
         }
-        $localName = $name.Replace('OpenUSM','USMProject')
-        $path = Join-Path $built $localName
-        if ($localName -cnotin 'USMProject.exe','USMProject.edition') {
+        $path = Join-Path $built $name
+        if ($name -cnotin 'USMProject.exe','USMProject.edition') {
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-            Copy-Item -LiteralPath (Join-Path $repo $localName) -Destination $path
+            Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $path
         }
         $sources[$name] = $path
     }
     if ($signing) {
         foreach ($name in $names) {
-            if ($name -match '\.(exe|dll)$') { Set-PublisherSignature $sources[$name] }
+            # Keep upstream FFmpeg bytes intact. The signed manifest covers the whole ZIP.
+            if ($name -match '\.exe$|/usm_anim\.dll$') { Set-PublisherSignature $sources[$name] }
         }
     }
-    New-WindowsArchive $false
-    New-WindowsArchive $true
+    New-WindowsArchive
 } finally {
     if ([IO.Directory]::Exists($work) -and (Resolve-Path -LiteralPath $work).ProviderPath -eq $work) {
         Remove-Item -LiteralPath $work -Recurse -Force

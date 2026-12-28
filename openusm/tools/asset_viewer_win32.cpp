@@ -60,7 +60,7 @@
 #include "game_audio_win32.h"
 #include "ui_language.h"
 #include "core/rigid_fit.h"
-#include "movie_bridge.h"
+#include "movie_win32.h"
 #if OPENUSM_REMASTER
 #include "remaster_notes.h"
 #include "remaster_sink.h"
@@ -15359,96 +15359,8 @@ struct App {
     bool s01_beacon_drawn = false;
     bool s01_arrow_drawn = false;
 
-#ifdef _WIN64
-#include "movie_client.inl"
-#else
-    struct BinkMovie {
-        using Open = void* (WINAPI*)(const char*,DWORD);
-        using Read = int (WINAPI*)(void*);
-        using Advance = void (WINAPI*)(void*);
-        using Copy = int (WINAPI*)(void*,void*,LONG,DWORD,DWORD,DWORD,DWORD);
-        using Sound = DWORD (WINAPI*)(FARPROC,DWORD);
-        HMODULE module = nullptr;
-        void* movie = nullptr;
-        Read decode = nullptr, wait = nullptr;
-        Advance close = nullptr, next = nullptr;
-        Copy copy = nullptr;
-        openusm::format::DdsImage frame;
-        // Bink's own copy target: BinkCopyToBuffer only rewrites the blocks
-        // that changed, so the BGRX pixels must persist between frames and be
-        // converted into `frame` as a separate step.
-        std::vector<std::uint8_t> surface;
-        DWORD remaining = 0, decoded = 0;
-
-        BinkMovie() = default;
-        BinkMovie(const BinkMovie&) = delete;
-        BinkMovie& operator=(const BinkMovie&) = delete;
-        ~BinkMovie() { release(); }
-        template<typename Function>
-        Function function(const char* name) const {
-            const auto address = GetProcAddress(module,name);
-            static_assert(sizeof(Function) == sizeof(address));
-            Function entry = nullptr;
-            std::memcpy(&entry,&address,sizeof(entry));
-            return entry;
-        }
-        void release() {
-            if (movie) close(movie);
-            movie = nullptr;
-            if (module) FreeLibrary(module);
-            module = nullptr;
-        }
-        bool open(const std::filesystem::path& install, const wchar_t* name) {
-            module = LoadLibraryExW((install / L"binkw32.dll").c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (!module) return false;
-            const auto create = function<Open>("_BinkOpen@8");
-            close = function<Advance>("_BinkClose@4");
-            wait = function<Read>("_BinkWait@4");
-            decode = function<Read>("_BinkDoFrame@4");
-            next = function<Advance>("_BinkNextFrame@4");
-            copy = function<Copy>("_BinkCopyToBuffer@28");
-            if (!create || !close || !wait || !decode || !next || !copy) return false;
-            if (const auto audio = function<Sound>("_BinkSetSoundSystem@8"))
-                if (const auto directsound = GetProcAddress(module,"_BinkOpenDirectSound@4")) audio(directsound,0);
-            const auto file = (install / L"Data/movies/pc" / name).string();
-            movie = create(file.c_str(),0);
-            if (!movie) return false;
-            std::array<DWORD,3> dimensions{};
-            std::memcpy(dimensions.data(),movie,sizeof(dimensions));
-            if (!dimensions[0] || !dimensions[1] || dimensions[0] > 1920 || dimensions[1] > 1080 ||
-                !dimensions[2]) return false;
-            frame.width = dimensions[0];
-            frame.height = dimensions[1];
-            frame.row_stride = frame.width*4;
-            frame.rgba.resize(frame.row_stride*frame.height);
-            surface.assign(frame.rgba.size(),0);
-            remaining = dimensions[2];
-            decoded = 0;
-            return true;
-        }
-        void mute() {
-            if (const auto volume = function<void (WINAPI*)(void*,DWORD,int)>("_BinkSetVolume@12"))
-                volume(movie,0,0);
-        }
-        bool advance() {
-            if (!remaining || (decoded && wait(movie))) return false;
-            decode(movie);
-            // PC 0x629CC1 copies into an X8R8G8B8 surface with flag 3.
-            copy(movie,surface.data(),static_cast<LONG>(frame.row_stride),frame.height,0,0,3);
-            for (std::size_t i = 0; i < frame.rgba.size(); i += 4) {
-                frame.rgba[i] = surface[i+2];
-                frame.rgba[i+1] = surface[i+1];
-                frame.rgba[i+2] = surface[i];
-                frame.rgba[i+3] = 255;
-            }
-            ++decoded;
-            if (--remaining) next(movie);
-            return true;
-        }
-    };
-#endif
-    BinkMovie opening_movie;
-    BinkMovie startup_movie;
+    openusm::BinkMovie opening_movie;
+    openusm::BinkMovie startup_movie;
     std::size_t startup_movie_index = 0;
     bool skip_cut = false, opening_frame_dirty = false;
     // A mission's play_prerender movie, presented through the opening player.
@@ -15550,7 +15462,7 @@ struct App {
     }
 
     bool opening_active() const {
-        return city && opening_movie.movie && mission_movie;
+        return city && opening_movie.is_open() && mission_movie;
     }
     void start_city_audio() {
         const auto root = std::filesystem::path(city->sector_assets->pack.path).parent_path().parent_path().parent_path();
@@ -29136,7 +29048,7 @@ struct App {
         const bool was_loading = frontend->page == FrontPage::Loading;
         if (!was_loading) front_poll();
         if (frontend->page == FrontPage::Intro &&
-            !startup_movie.remaining && !startup_movie.wait(startup_movie.movie))
+            !startup_movie.remaining && !startup_movie.wait())
             advance_startup_movies();
         const bool showing_movie = frontend->page == FrontPage::Intro;
         if (showing_movie) {
@@ -29215,7 +29127,7 @@ struct App {
             if (startup_movie.decoded == 0) fail("Startup movie did not decode");
         }
         front_key(VK_RETURN);
-        if (frontend->page != FrontPage::Title || startup_movie.movie)
+        if (frontend->page != FrontPage::Title || startup_movie.is_open())
             fail("Startup sequence did not release its final movie");
         frame(L"title");
         if (audio.ready() && !audio.playing(AudioLayer::Music)) fail("Retail frontend music did not start");
@@ -31236,7 +31148,7 @@ struct App {
             std::printf("AUDIO_SCENE cue=%s seconds=%.2f\n",mission_movie_name.c_str(),
                         static_cast<double>(audio.duration(AudioLayer::Scene)));
         }
-        if (!opening_movie.remaining && !opening_movie.wait(opening_movie.movie)) {
+        if (!opening_movie.remaining && !opening_movie.wait()) {
             finish_mission_movie();
         } else if (opening_movie.advance()) {
             upload_movie_frame();

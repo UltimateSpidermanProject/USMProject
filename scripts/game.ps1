@@ -38,7 +38,7 @@ function Resolve-GameFolder([string]$Item) {
 function Get-GameProblems([string]$Folder) {
   $packs = [IO.Path]::Combine($Folder, 'Data\packs\pc')
   foreach ($name in 'Data\packs\pc\GAME.PCPACK', 'Data\packs\pc\CITY_ARENA.PCPACK', 'Data\packs\pc\SPIDERMANLOGO.PCPACK',
-    'Data\usm_lte.usm', 'binkw32.dll') {
+    'Data\usm_lte.usm') {
     if (-not [IO.File]::Exists([IO.Path]::Combine($Folder, $name))) { $name }
   }
   foreach ($name in 'Data\Sound', 'Data\movies') { if (-not [IO.Directory]::Exists([IO.Path]::Combine($Folder, $name))) { "$name\" } }

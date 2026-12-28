@@ -15,23 +15,14 @@ internal sealed class UpdatePackage {
     internal const int MaxManifest=2048;
     const int MaxDownload=256*1024*1024, MaxExpanded=512*1024*1024;
     internal static readonly string Edition=Game.HasRemaster?"standard":"original";
-    internal static readonly string Asset=Game.HasRemaster?"USMProject-Windows":"USMProject-Original";
+    internal static readonly string Asset=Game.HasRemaster?"USMProject-Windows-Portable":"USMProject-Original-Portable";
     internal static readonly string Version=Resource("version.txt").Trim();
     internal static readonly string[] Files=Resource("update-files.txt").Split(
         new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
-    // The v1 wire paths are fixed. Only translate entries from our embedded list,
-    // never a name provided by an archive or the network.
-    internal static string PortableName(string file){return file.Replace("OpenUSM","USMProject");}
-    internal static string[] InstallationFiles(string root,bool portable){
-        if(!portable)return Files;
-        return Files.Select(file=>{
-            var name=PortableName(file);
-            // Early portable builds already renamed the launcher, but their
-            // shortcuts still refer to the previous mod manager name.
-            if(file!=name && !File.Exists(Path.Combine(root,name)) && File.Exists(Path.Combine(root,file)))
-                return file;
-            return name;
-        }).ToArray();
+    static readonly string[] RuntimeLibraries=Files.Where(p=>p.StartsWith("build/windows/",StringComparison.Ordinal)
+        && p.EndsWith(".dll",StringComparison.Ordinal)).ToArray();
+    internal static string MissingLibrary(string root){
+        return RuntimeLibraries.FirstOrDefault(p=>!File.Exists(Path.Combine(root,p)));
     }
     internal readonly string Target,Hash;
     internal readonly int Length;
@@ -49,7 +40,7 @@ internal sealed class UpdatePackage {
     internal UpdatePackage(byte[] manifest){
         if(manifest.Length>MaxManifest || manifest.Any(b=>b>127))throw new InvalidDataException("Invalid update manifest.");
         string[] parts=Encoding.ASCII.GetString(manifest).Split('\n');
-        if(parts.Length!=6 || parts[0]!="USMProject-1" || parts[1]!=Edition)
+        if(parts.Length!=6 || parts[0]!="USMProject-2" || parts[1]!=Edition)
             throw new InvalidDataException("Wrong update format or edition.");
         var signed=Encoding.ASCII.GetBytes(string.Join("\n",parts,0,5)+"\n");
         using(var rsa=new RSACryptoServiceProvider(new CspParameters(24){Flags=CspProviderFlags.CreateEphemeralKey})){
