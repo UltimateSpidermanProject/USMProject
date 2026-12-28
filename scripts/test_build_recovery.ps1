@@ -13,6 +13,19 @@ $source = (Get-Item -LiteralPath (Join-Path $SourceRoot 'scripts\build_windows.p
 $game = (Get-Item -LiteralPath (Join-Path $SourceRoot 'scripts\game.ps1')).FullName
 $run = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot ('build-test-' + [Guid]::NewGuid().ToString('N').Substring(0,8)))).FullName
 Write-Output "Build fixtures in $run"
+# The header test expects a nonzero exit. Keep it local to the child process
+# so the GitHub Actions PowerShell wrapper never inherits that exit code.
+function Invoke-FixtureBuild([Diagnostics.ProcessStartInfo]$StartInfo, [string]$LogFile) {
+    $proc = [Diagnostics.Process]::Start($StartInfo)
+    try {
+        $stdout = $proc.StandardOutput.ReadToEndAsync()
+        $stderr = $proc.StandardError.ReadToEndAsync()
+        $proc.WaitForExit()
+        $console = $stdout.Result + $stderr.Result
+        [IO.File]::WriteAllText($LogFile,$console)
+        return $proc.ExitCode
+    } finally { $proc.Dispose() }
+}
 foreach ($scenario in $Only) {
     # Exercise Windows PowerShell quoting of cl.exe arguments for the x86 movie helper.
     $root = Join-Path $run "$scenario path"
@@ -71,15 +84,8 @@ exit $LASTEXITCODE
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $start.RedirectStandardError = $true
-    $proc = [Diagnostics.Process]::Start($start)
-    try {
-        $stdout = $proc.StandardOutput.ReadToEndAsync()
-        $stderr = $proc.StandardError.ReadToEndAsync()
-        $proc.WaitForExit()
-        $code = $proc.ExitCode
-        $console = $stdout.Result + $stderr.Result
-        [IO.File]::WriteAllText("$root\console.txt",$console)
-    } finally { $proc.Dispose() }
+    $code = Invoke-FixtureBuild $start "$root\console.txt"
+    $console = [IO.File]::ReadAllText("$root\console.txt")
     $log = [IO.File]::ReadAllText("$root\build\build.log")
     $fallback = Test-Path -LiteralPath "$root\build\obj-win-nmake"
     if ($scenario -eq 'compiler') {
@@ -107,8 +113,8 @@ exit $LASTEXITCODE
         Write-Output 'PASS two missing rules.ninja files recovered through NMake and staged all outputs'
         # Make sure a localized compiler still tracks changed headers after recovery.
         Set-Content -LiteralPath "$root\openusm\fixture.h" -Value '#error USMPROJECT_HEADER_REBUILD' -Encoding Ascii
-        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$root\run.ps1" recovery > "$root\rebuild.txt"
-        if ($LASTEXITCODE -eq 0 -or [IO.File]::ReadAllText("$root\build\build.log") -notmatch 'USMPROJECT_HEADER_REBUILD') {
+        $rebuild = Invoke-FixtureBuild $start "$root\rebuild.txt"
+        if ($rebuild -eq 0 -or [IO.File]::ReadAllText("$root\build\build.log") -notmatch 'USMPROJECT_HEADER_REBUILD') {
             throw "NMake missed the changed header in $root"
         }
         Write-Output 'PASS incremental NMake build noticed a header edit'
