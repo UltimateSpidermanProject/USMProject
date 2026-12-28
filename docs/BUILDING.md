@@ -21,6 +21,10 @@ Double-click `BUILD.bat`. It uses Microsoft's C++ tools, Visual Studio 2022 or l
 `BUILD.bat all` adds the unit tests and the rest of the tools. The log is `build\build.log`. It builds again only what changed;
 `set CLEAN=1` before it starts over, and `set JOBS=2` limits the parallel jobs on computers with little memory.
 
+If Ninja cannot load `build.ninja` or `CMakeFiles\rules.ninja`, the script asks CMake to regenerate the files once.
+If the same error returns, close other builds and extract the source ZIP into a new writable folder. Run `BUILD.bat` there.
+If it still fails, include the first error from `build\build.log` in your report. Remove personal folder names before posting.
+
 If the tools are missing, it offers two ways:
 
 - **winget**, included in Windows, installs *Visual Studio Build Tools 2022* from Microsoft, version 17.14.47, with the C++ workload. It checks the

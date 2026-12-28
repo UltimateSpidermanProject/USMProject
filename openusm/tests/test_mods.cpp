@@ -71,7 +71,10 @@ OPENUSM_TEST(ModsManifest, mutations) {
 namespace {
 namespace fs=std::filesystem;
 struct Sandbox {
-    fs::path root=fs::temp_directory_path()/("ousm-mods-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    // Windows can return an 8.3 alias for TEMP. Resolve only the system
+    // directory, so the library still checks every link in the test tree.
+    fs::path root=fs::canonical(fs::temp_directory_path())/
+        ("ousm-mods-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     Sandbox() { if (!fs::create_directory(root)) throw std::runtime_error("test directory unavailable"); }
     ~Sandbox() { std::error_code ec; fs::remove_all(root,ec); }
     void add(const std::string& name, const std::string& data) const {
