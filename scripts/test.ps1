@@ -51,7 +51,17 @@ foreach ($entry in $running) {
   $process.WaitForExit()
   $log = if ($name -eq 'suite') { "$logs\$name.out" } else { "$logs\$name.err" }
   "{0,-9} exit={1} {2}" -f $name, $process.ExitCode, (Get-Content -LiteralPath $log -Tail 1)
-  if ($process.ExitCode -ne 0) { $failed++ }
+  if ($process.ExitCode -ne 0) {
+    $failed++
+    if ($name -eq 'suite') {
+      # Each failing test prints its name, then the assertion on the next line.
+      Select-String -LiteralPath $log -SimpleMatch '[ FAIL ]' -Context 0,1 | ForEach-Object {
+        $_.Line
+        $_.Context.PostContext
+      }
+    }
+    Get-Content -LiteralPath "$logs\$name.err" -Tail 20
+  }
 }
 "FAILED=$failed SKIPPED=$skipped (logs: $logs)"
 exit $failed

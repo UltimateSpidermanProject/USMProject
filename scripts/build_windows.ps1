@@ -38,13 +38,14 @@ function Stop-Build([string]$Message) {
   Write-Host ''
   Write-BuildMessage "BUILD FAILED: $Message" 'Red'
   if (Test-Path -LiteralPath $log) {
-    # Some installations have only a localized compiler. Preserve its full
-    # diagnostic in the log and show the code and location in this console.
-    Select-String -LiteralPath $log -Encoding UTF8 -Pattern '^(.+?)\s*:\s*(?:fatal\s+)?error\s+([A-Z]+\d+)\b' |
-      Select-Object -Last 12 | ForEach-Object {
-        $parts = $_.Matches[0].Groups
-        Write-Host "    Error $($parts[2].Value) at $($parts[1].Value) (log line $($_.LineNumber))"
-      }
+    # Ninja can fail before cl.exe starts. Include its reason and localized MSVC errors.
+    $errors = Select-String -LiteralPath $log -Encoding UTF8 -Pattern '^ninja: (?:fatal: |error: )|^CMake Error|\berror\b.*\b(?:C|D|LNK|RC|MSB|CS)\d{4,5}\b' |
+      Select-Object -Last 8
+    if ($errors) {
+      foreach ($entry in $errors) { Write-Host "    $($entry.Line) (log line $($entry.LineNumber))" }
+    } else {
+      Get-Content -LiteralPath $log -Encoding UTF8 -Tail 8 | ForEach-Object { Write-Host "    $_" }
+    }
     Write-BuildMessage "Full log: $log" 'Yellow'
   }
   exit 1
@@ -115,13 +116,16 @@ function Use-ToolEnvironment([string]$Kind) {
 }
 # Runs a program, keeps everything in the log and shows the progress of Ninja on one line.
 function Invoke-Logged([string]$Program, [string[]]$Arguments) {
+  $script:ninjaLoadFailed = $false
   $writer = New-Object IO.StreamWriter($log, $true, (New-Object Text.UTF8Encoding $false))
   $writer.WriteLine("> $Program $($Arguments -join ' ')")
   $kept = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try {
     & $Program @Arguments 2>&1 | ForEach-Object {
       $line = "$_"; $writer.WriteLine($line)
-      if ($line -match '^\[(\d+)/(\d+)\]') {
+      if ($line -match '^\s*ninja: error: .*loading .*?(?:rules|build)\.ninja') {
+        $script:ninjaLoadFailed = $true
+      } elseif ($line -match '^\[(\d+)/(\d+)\]') {
         $done = [int]$Matches[1]; $all = [int]$Matches[2]
         Write-Host ("`r    {0,3}%  {1}/{2}  {3:mm\:ss}   " -f [int](100 * $done / $all), $done, $all, $clock.Elapsed) -NoNewline
       }
@@ -157,18 +161,40 @@ if (Get-Process asset_viewer_win32, OpenUSMMods -ErrorAction SilentlyContinue | 
 $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
 $jobs = if ($env:JOBS) { [int]$env:JOBS } else { [Math]::Max(1, [Math]::Min([Environment]::ProcessorCount, [int]($free / 0.8))) }
 
+function Test-NinjaManifest {
+  foreach ($file in "$obj\build.ninja", "$obj\CMakeFiles\rules.ninja") {
+    $info = [IO.FileInfo]::new($file)
+    if (-not $info.Exists -or $info.Length -eq 0) { return $false }
+  }
+  return $true
+}
+
 Write-BuildMessage '[1/4] Preparing the build'
 Use-ToolEnvironment 'x64'
 $gameForIcon=Find-Game
 $iconPath=''
 if ($gameForIcon) { $iconPath=Join-Path $gameForIcon 'GameIcon.ico' }
-if (Invoke-Logged $tools.Cmake @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)",
-    '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl', '-DOPENUSM_VULKAN=ON', "-DOPENUSM_GAME_ICON=$iconPath")) {
-  Stop-Build 'Could not configure the project.'
-}
-Write-BuildMessage '[2/4] Building the game. The last file can take several minutes to compile.'
+$configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)",
+    '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl', '-DOPENUSM_VULKAN=ON', "-DOPENUSM_GAME_ICON=$iconPath")
 $targets = if ($What -eq 'all') { @() } else { @('--target', 'asset_viewer_win32', 'usm_anim', 'pack_texture', 'pack_model') }
-if (Invoke-Logged $tools.Cmake (@('--build', $obj, '-j', "$jobs") + $targets)) { Stop-Build 'Could not build the game.' }
+for ($attempt = 1; $attempt -le 2; $attempt++) {
+  # CMake can report success with an incomplete pair of Ninja files. Also
+  # handle a file becoming unavailable between this check and Ninja opening it.
+  if (Invoke-Logged $tools.Cmake $configure) {
+    if (-not $ninjaLoadFailed) { Stop-Build 'Could not configure the project.' }
+  } elseif (Test-NinjaManifest) {
+    Write-BuildMessage '[2/4] Building the game. The last file can take several minutes to compile.'
+    if (-not (Invoke-Logged $tools.Cmake (@('--build', $obj, '-j', "$jobs") + $targets))) { break }
+    if (-not $ninjaLoadFailed) { Stop-Build 'Could not build the game.' }
+  }
+  if ($attempt -eq 2) {
+    Stop-Build 'Cannot read build.ninja or CMakeFiles\rules.ninja after retrying. Close other builds and extract the ZIP into a new writable folder.'
+  }
+  $retry = 'Ninja build files are missing or unreadable. Regenerating them once...'
+  Write-BuildMessage $retry 'Yellow'
+  [IO.File]::AppendAllText($log, $retry + [Environment]::NewLine)
+  Start-Sleep -Milliseconds 500
+}
 
 Write-BuildMessage '[3/4] Building the movie helper'
 Use-ToolEnvironment 'x64_x86'  # the decoder that comes with the game has 32 bits
