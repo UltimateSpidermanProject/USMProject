@@ -39,6 +39,8 @@ The Windows build also generates `OpenUSM.exe` in the project root. Start it and
 
 The launcher stores the selected path in `game_folder.txt` and caches verification results under `.launcher/`. Both are ignored by version control. Use **Verify files** to run the full check again. A patched or localized installation can differ from the reference edition. Avoid replacing your game files to match an unexpected check result.
 
+The launcher accepts both verified versions of the PC text table `Data\usm_lte.usm` (4,188 and 4,208 bytes). The larger table includes five additional keyboard labels. The launcher checks the size and SHA-256 together on every launch. Keep the file that came with your installation.
+
 ## Changing a shader
 
 Install `glslangValidator` (package `glslang-tools`, or the Vulkan SDK) and run `scripts/shaders.sh`, from Linux or WSL. The build stops
