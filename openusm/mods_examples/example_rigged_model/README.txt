@@ -18,4 +18,4 @@ This example omits preview.png. Open Costumes to see a portrait generated from t
 Shader and channels
 
 The character keeps its donor lighting. Put alphaMode inside a GLB material if you need a mask or transparency. The texture manifest cannot select a shader. Press F6 and reload the scene to check model changes.
-See docs/TEXTURE_SHADERS.md in the OpenUSM folder.
+See docs/TEXTURE_SHADERS.md in the USMProject folder.

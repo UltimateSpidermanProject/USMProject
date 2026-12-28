@@ -19,6 +19,20 @@ internal sealed class UpdatePackage {
     internal static readonly string Version=Resource("version.txt").Trim();
     internal static readonly string[] Files=Resource("update-files.txt").Split(
         new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+    // The v1 wire paths are fixed. Only translate entries from our embedded list,
+    // never a name provided by an archive or the network.
+    internal static string PortableName(string file){return file.Replace("OpenUSM","USMProject");}
+    internal static string[] InstallationFiles(string root,bool portable){
+        if(!portable)return Files;
+        return Files.Select(file=>{
+            var name=PortableName(file);
+            // Early portable builds already renamed the launcher, but their
+            // shortcuts still refer to the previous mod manager name.
+            if(file!=name && !File.Exists(Path.Combine(root,name)) && File.Exists(Path.Combine(root,file)))
+                return file;
+            return name;
+        }).ToArray();
+    }
     internal readonly string Target,Hash;
     internal readonly int Length;
     internal bool Newer { get {return new Version(Target)>new Version(Version);} }
@@ -60,6 +74,10 @@ internal sealed class UpdatePackage {
                 throw new InvalidDataException("Update checksum mismatch.");
         }
         zip.Position=0;
+    }
+    internal void RequireSelection(string selectedVersion,string selectedHash){
+        if(!Newer || Target!=selectedVersion || Hash!=selectedHash)
+            throw new InvalidDataException("The pending update changed. Check for updates again.");
     }
     internal void Extract(Stream zip,string stage){
         Verify(zip);

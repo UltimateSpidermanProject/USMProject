@@ -80,6 +80,19 @@ public sealed class UpdateTests {
     }
     void Test(){
         string[] paths=UpdatePackage.Files;
+        string install=Path.Combine(root,"portable");
+        Directory.CreateDirectory(Path.Combine(install,"modtool","bin"));
+        var portable=UpdatePackage.InstallationFiles(install,true);
+        Check(portable.Contains("USMProject.exe") && portable.Contains("modtool/bin/USMProjectMods.exe") &&
+              portable.Contains("modtool/bin/licenses/USMProject.txt") && portable.Contains("build/windows/licenses/USMProject.txt") &&
+              portable.Distinct(StringComparer.OrdinalIgnoreCase).Count()==paths.Length &&
+              !portable.Any(path=>path.Contains("OpenUSM")),"portable names unique");
+        Check(UpdatePackage.InstallationFiles(install,false).SequenceEqual(paths),"legacy update destinations");
+        File.WriteAllText(Path.Combine(install,"modtool","bin","OpenUSMMods.exe"),"old");
+        var mixed=UpdatePackage.InstallationFiles(install,true);
+        Check(mixed.Contains("USMProject.exe") && mixed.Contains("modtool/bin/OpenUSMMods.exe"),"existing manager shortcut");
+        File.WriteAllText(Path.Combine(install,"modtool","bin","USMProjectMods.exe"),"new");
+        Check(UpdatePackage.InstallationFiles(install,true).SequenceEqual(portable),"prefer current manager");
         Check(UpdatePackage.Edition==edition && UpdatePackage.Version=="1.9.7","test configuration");
         Check(paths.Contains(Marker) && paths.Contains("OpenUSM.exe") &&
               paths.All(p=>!Path.IsPathRooted(p) && !p.Contains("\\") && !p.Split('/').Contains("..")),
@@ -92,6 +105,11 @@ public sealed class UpdateTests {
         Check(!same.Newer && same.MatchesInstalled,"same version");
         Check(!older.Newer && !older.MatchesInstalled,"local build ahead of release");
         Check(!valid.MatchesInstalled,"pending update is not installed");
+        valid.RequireSelection(Next,valid.Hash);
+        Reject("unselected version",()=>valid.RequireSelection("1.10.1",valid.Hash));
+        Reject("replaced download",()=>Package(Archive(paths,other)).RequireSelection(Next,valid.Hash));
+        Reject("reinstall current",()=>same.RequireSelection(same.Target,same.Hash));
+        Reject("downgrade",()=>older.RequireSelection(older.Target,older.Hash));
         Extract(valid,data,"ok");
         string stage=Path.Combine(root,"ok");
         Check(UpdatePackage.IsPortable(stage) && Directory.GetFiles(stage,"*",SearchOption.AllDirectories).Length==paths.Length

@@ -264,7 +264,7 @@ constexpr int IDC_BODY_ISOLATE = 2209;
 constexpr int IDC_BODY_FILTER = 2210;
 constexpr int IDC_MESH_SCOPE = 2006;
 constexpr int kInspectorHeight = 264;
-constexpr wchar_t kViewportClass[] = L"OpenUSMAssetViewport";
+constexpr wchar_t kViewportClass[] = L"USMProjectAssetViewport";
 
 template<class T> class Com {
 public:
@@ -2747,7 +2747,7 @@ std::optional<PackChoice> import_pack_dialog(HWND owner, HINSTANCE instance,
     state.texture_only = texture_only;
     state.combined = combined;
     if (!fill_picker_from_pack(state)) return std::nullopt;
-    const wchar_t* class_name = L"OpenUSMAssetImportPicker";
+    const wchar_t* class_name = L"USMProjectAssetImportPicker";
     WNDCLASSEXW klass{};
     klass.cbSize = sizeof(klass);
     klass.hInstance = instance;
@@ -3704,7 +3704,7 @@ enum class CityMotion : std::size_t {
     // ALS states Grab1Start, Grab2Start, Grab3PunchStart, Grab3GrabStart.
     VenomGrab1, VenomGrab2, VenomGrab3Punch, VenomGrab3Grab,
     // N13: the hero ALS category SUBDUED: fall_subdued, then lie_subdued.
-    ThrownByVenom, Subdued, SubduedLie, CombatJump, BounceUp, BounceDown, BounceRight, BounceLeft, Grab3Failed, Count
+    ThrownByVenom, Subdued, SubduedLie, CombatJump, BounceUp, BounceDown, BounceRight, BounceLeft, Grab3Failed, Walk, Count
 };
 enum class CityAttack { None, Primary, Secondary, Special, Jump, SuperJump };
 enum class CityRivalInteraction { None, Feeding, VenomFeedingPlayer };
@@ -4082,8 +4082,12 @@ struct CityFighter {
     bool electro_discharged = false;
     bool script_waits_tie = false;  // out cold: SUBDUED only comes with the web tie (rises_again)
     bool shown = false;  // an extra fighter is drawn
-    bool actor_walks = false;   // Walk, not RUN (step_enemy_feet)
-    std::optional<float> actor_step_time;  // the clock of either clip, at the speed 0x209 gives it
+    // Locomotion is separate from the brain's move/strike machine. Each fighter
+    // has his own clock even when he shares the actor asset with another thug.
+    std::shared_ptr<const openusm::world::als::AlsResource> feet_source;
+    std::optional<openusm::world::als::AnimationLogicSystem> feet;
+    std::uint32_t step_anim = 0;
+    std::optional<float> actor_step_time;  // locomotion clock, also used by JohnnyFlightPose
     std::size_t actor_slot = ActorClipSet::Idle;
     const openusm::format::PcanimPreview* actor_previous = nullptr;
     const openusm::format::PcanimPreview* actor_presented = nullptr;
@@ -4322,6 +4326,7 @@ struct ObjectPlay {
     S01CutProp prop;
     std::size_t prop_matrices = 0;
     ObjectClip clip;
+    bool lifting = false;  // sample the rigid lift at the strength test's progress
     float time = 0;
     [[nodiscard]] float seconds() const {
         return clip.track.bones ? static_cast<float>(clip.track.poses.size()/clip.track.bones-1)/30.0f : 0.0f;
@@ -4398,6 +4403,7 @@ struct IgcObject {
     bool drawn = false;                                       // posed in at least one frame
     const openusm::format::CutEntityEntry* entry = nullptr;  // CUT entry bound by name, if any
     bool spawned = false;
+    openusm::world::EntityHandle bound_map = 0;
 };
 // An ENTITY_EVENT clip: it carries the entity_event the script made with that name
 // and raises its records as "entity::<name>" on it (VERIFIED: the V01, V02 and V07
@@ -4704,9 +4710,8 @@ struct ScriptFight {
     std::optional<openusm::world::interaction::Place> interaction_place;
     Vec interaction_from{};  // where he came from
     float interaction_facing = 0;
-    // NATIVE: a thing's own clip is not played yet, so after one it no longer
-    // stands where the original has it and he is not placed by it (S03: the car
-    // he took out of the pit would put him under the street).
+    // Only approach each prop once per placement. A cut can move the
+    // same object to a new interaction (S03's pitcar -> subcar).
     std::set<openusm::world::EntityHandle> interaction_moved;
     openusm::world::interaction::Carry carry;  // N11: whom he holds in his arms
     BossLift boss_lift;  // S11: Venom with Silver Sable
@@ -6516,7 +6521,7 @@ enum class FrontAction {
     Audio, Controls, Graphics, Sound, Music, Vibration, InvertX, InvertY, MouseSensitivity, Msaa, Vsync,
     Shaders, Lighting, Preset, Shadows, Outlines, DrawDistance, Effects, FpsLimit, ShowFps,
     Resolution, PickResolution, WindowMode, Mission, Resume, Retry, ToMain, ConfirmExit,
-    HdText, Binding, ControlsDefault, ControlsOpenUsm, RemasterUi, Edition, Reach, EnemyMarks,
+    HdText, Binding, ControlsDefault, ControlsUSMProject, RemasterUi, Edition, Reach, EnemyMarks,
     Picture, PictureScale, PictureTime, PictureHdr, Subtitles, Language, PickLanguage, UnlockAll, Unlockables, Game,
     Interfaces, InterfacePart, InterfacesDefault
 };
@@ -7035,6 +7040,7 @@ std::optional<int> unlock_quad_number(std::string_view name, std::size_t at) {
 
 struct Frontend {
     HudPanel panel, pause_panel, labels;
+    std::string_view recovery_label;
     std::array<HudFont,5> fonts;
     std::map<unsigned,std::string> localized;
     openusm::format::PcMissionTable mission_table;
@@ -7326,6 +7332,15 @@ void load_front_language(Frontend& front, const std::filesystem::path& root, ope
                           274u,275u,276u,277u,278u,279u})
         front.localized.emplace(id,hud_localized_text(locale,id,false,key));
     front.script_locale = {locale,key};  // U22: message log entries
+    // The new rescue button has no PC string id. Use the same label in both menus.
+    using Language = openusm::world::GameLanguage;
+    switch (language) {
+    case Language::Spanish: front.recovery_label = "Volver al Daily Bugle"; break;
+    case Language::French: front.recovery_label = "Retour au Daily Bugle"; break;
+    case Language::German: front.recovery_label = "Zum Daily Bugle"; break;
+    case Language::Italian: front.recovery_label = "Torna al Daily Bugle"; break;
+    default: front.recovery_label = "Return to Daily Bugle"; break;
+    }
     front.message_box.confirm = hud_localized_text(locale,150,false,key);
     // U24: the status page's names, values and explanations (pause_status.h).
     for (unsigned id = 151; id <= 292; ++id)
@@ -7572,7 +7587,7 @@ const std::string& pause_string(const Frontend& front, unsigned id) {
 // (pc_panel.h). Returns the anchor so the root can place its hilite.
 std::array<float,2> draw_pause_text(HudCanvas& canvas, const Frontend& front, const pause_ui::PauseMenu& menu,
                                     std::string_view name, std::string_view text, std::uint32_t tint,
-                                    float scale = 1) {
+                                    float scale = 1, float dy = 0) {
     const auto& texts = front.pause_panel.texts;
     const auto entry = std::find_if(texts.begin(),texts.end(),[&](const auto& t) { return t.name == name; });
     if (entry == texts.end()) return {};
@@ -7587,6 +7602,7 @@ std::array<float,2> draw_pause_text(HudCanvas& canvas, const Frontend& front, co
         const auto alpha = static_cast<std::uint32_t>(static_cast<float>(tint >> 24)*std::clamp(key->opacity,0.0f,1.0f));
         tint = (tint&0xffffffu)|(alpha<<24);
     }
+    t.y += dy;
     if (!text.empty() && t.font < front.fonts.size() && front.fonts[t.font].atlas && (tint >> 24))
         draw_hud_text(canvas,one,front.fonts,name,text,tint,scale);
     return {t.x,t.y};
@@ -7601,21 +7617,31 @@ void draw_pause_root(HudCanvas& canvas, const Frontend& front, const pause_ui::P
     for (const auto name : pause_ui::root_draw_list().quads) draw_pause_quad(canvas,panel,menu,name);
     draw_pause_quad(canvas,panel,menu,context.hero == 2 ? "pm_splash_back_venom" : "pm_splash_back_04");
     const auto texts = menu.root_texts(context);
-    if (menu.hilite_visible()) {
-        const auto& all = panel.texts;
-        const auto at = [&](std::string_view name) {
-            return std::find_if(all.begin(),all.end(),[&](const auto& t) { return t.name == name; });
-        };
-        const auto first = at(texts[0].name), chosen = at(texts[static_cast<std::size_t>(menu.selected())].name);
+    const auto& all = panel.texts;
+    const auto at = [&](std::string_view name) {
+        return std::find_if(all.begin(),all.end(),[&](const auto& t) { return t.name == name; });
+    };
+    // Continue the authored spacing and slide-in key of the final PC row.
+    const auto prev = at(texts[7].name), last = at(texts[8].name);
+    const float spacing = last != all.end() && prev != all.end() ? last->y-prev->y : 0;
+    const bool recovery = context.can_recover() && !menu.hilite_visible();
+    if (menu.hilite_visible() || recovery) {
+        const auto first = at(texts[0].name);
+        const auto chosen = recovery ? last : at(texts[static_cast<std::size_t>(menu.selected())].name);
         if (first != all.end() && chosen != all.end()) {
             float x = chosen->x, y = chosen->y;
             if (const auto key = pause_key(panel,menu,chosen->name,false)) { x = key->x+chosen->anim_offset_x; y = key->y; }
+            if (recovery) y += spacing;
             for (const auto name : {"pm_splash_hilite_text","pm_splash_hilite_text_01"})
                 canvas.draw(panel,name,HudCanvas::bounds,x-first->x,y-first->y);
         }
     }
     for (const auto& text : texts)
         if (text.visible) draw_pause_text(canvas,front,menu,text.name,pause_string(front,text.label),text.color,text.scale);
+    if (context.can_recover())
+        draw_pause_text(canvas,front,menu,texts.back().name,"DAILY BUGLE",
+                        recovery ? pause_ui::kSelected : pause_ui::kUnselected,
+                        recovery ? pause_ui::kSelectedScale : 1.0f,spacing);
     draw_pause_text(canvas,front,menu,"pm_splash_text_GAMEPAUSED",pause_string(front,pause_ui::kGamePaused),pause_ui::kGrey);
     if (!menu.dialog_visible()) return;
     for (const auto name : pause_ui::dialog_draw_list().quads) draw_pause_quad(canvas,panel,menu,name);
@@ -10466,7 +10492,7 @@ CityFighter load_city_fighter(const std::filesystem::path& root, const PackImage
                             {91,"usmairthrustpchlnd"}, {92,"usmairthrustkcklnd"},
                             none, none, {39,"usmkicked2"}, {131,"usmfeedreleaseven"},
                              {180,"usmairattack1"}, {26,"usmairkck"}, none, none, none, none, none, none,
-                             none, none, none, none, none, none, none, none, none, none, none, none, none};
+                             none, none, none, none, none, none, none, none, none, none, none, none, none, none};
     constexpr Clip symbiote[]{{0,"venidl"}, {1,"venrun"}, {58,"venjmpfly"}, {44,"vencrltight"},
                               {62,"venbigjmpfly"}, {24,"venhitfd"}, {23,"venjmplch"}, {68,"venjmplnd"},
                               none, none, none,
@@ -10479,7 +10505,7 @@ CityFighter load_city_fighter(const std::filesystem::path& root, const PackImage
                                {18,"vententachg"}, {0,"venidl"}, none, none, none, none, none, none, none, none, none, none,
                                none, none, none, none, none,
                                none, none, {10,"vencombatjmp"}, {6,"vencrwl2bounceup"}, {9,"vencrwl2bouncedw"},
-                               {8,"vencrwl2bouncert"}, {7,"vencrwl2bouncelt"}, none};
+                               {8,"vencrwl2bouncert"}, {7,"vencrwl2bouncelt"}, none, none};
     static_assert(std::size(spider) == static_cast<std::size_t>(CityMotion::Count));
     static_assert(std::size(symbiote) == std::size(spider));
     struct AirState { CityMotion motion; const char* state; };
@@ -10504,7 +10530,7 @@ CityFighter load_city_fighter(const std::filesystem::path& root, const PackImage
     // Optional bindings: states a machine may lack (the S01 VENOM image is a
     // different ALS); a missing one leaves the motion without a clip.
     const std::array venom_optional_states{
-        AirState{CityMotion::Grab3Failed,"Grab3Failed"},
+        AirState{CityMotion::Walk,"Walk"}, AirState{CityMotion::Grab3Failed,"Grab3Failed"},
         AirState{CityMotion::VenomGrab1,"Grab1Start"}, AirState{CityMotion::VenomGrab2,"Grab2Start"},
         AirState{CityMotion::VenomGrab3Punch,"Grab3PunchStart"}, AirState{CityMotion::VenomGrab3Grab,"Grab3GrabStart"}};
     const auto& bank_pack = model.animation_pack.empty() ? model.pack : model.animation_pack;
@@ -10727,7 +10753,8 @@ CityFighter load_city_fighter(const std::filesystem::path& root, const PackImage
             if (venom && i == static_cast<std::size_t>(CityMotion::Grab)) selected = {104,"venbiteswallow"};
             if (!venom && i == static_cast<std::size_t>(CityMotion::FedGrab)) selected = {178,"usmbiteswallowven"};
         }
-        if (i >= static_cast<std::size_t>(CityMotion::CombatJump) && !fighter.venom_als) continue;
+        if (i >= static_cast<std::size_t>(CityMotion::CombatJump) && !fighter.venom_als &&
+            i != static_cast<std::size_t>(CityMotion::Walk)) continue;
         if (!selected.name && !als_clips[i]) continue;
         if (i != 0) {
             model.clip = als_clips[i].value_or(selected.ordinal);
@@ -15252,14 +15279,14 @@ struct App {
     void title() const {
         const auto backend = options.vulkan ? L"Vulkan" : L"D3D9";
         if (frontend && !frontend->in_game) {
-            SetWindowTextW(window,L"Ultimate Spider-Man | OpenUSM | Vulkan");
+            SetWindowTextW(window,L"Ultimate Spider-Man | USMProject | Vulkan");
             return;
         }
         if (city) {
             const auto lights = options.level_lighting ? L" | L: lights on" : L" | L: lights off";
             const auto graphics = options.vulkan ? L" | F10: gráficos" : L"";
             if (city->campaign) {
-                SetWindowTextW(window,(L"OpenUSM | "+wide(city->campaign->chapter->title)+L" | "+backend).c_str());
+                SetWindowTextW(window,(L"USMProject | "+wide(city->campaign->chapter->title)+L" | "+backend).c_str());
                 return;
             }
             constexpr const wchar_t* phases[]{L"Day", L"Night", L"Rain", L"Sunset"};
@@ -15281,7 +15308,7 @@ struct App {
         const auto texture_count = options.vulkan ? static_cast<std::ptrdiff_t>(scene.textures.size()) :
             std::count_if(textures.begin(),textures.end(),[](const auto& item) { return item.get(); });
         const bool any_tex = textured && texture_count > 0;
-        std::wstring text = std::wstring(L"OpenUSM / ") + backend + L" / " + scene.label +
+        std::wstring text = std::wstring(L"USMProject / ") + backend + L" / " + scene.label +
                             (wire && !options.vulkan ? L" / WIRE" : L" / SOLID") +
                             (any_tex ? (L" / textured x" + std::to_wstring(texture_count))
                                      : L" / GRAY");
@@ -18279,7 +18306,12 @@ struct App {
         // The ALS locomotion mocomp owns the facing (it turns toward the stick
         // at rate 10, 0x4A13B0); the native snap only stands in without it.
         const bool als_loco = fighter.als && g_city_als_anim && fighter.als->locomotion;
-        if (als_loco && fighter.attack <= 0) {
+        if (!fighter.actor_moving && fighter.feet) {
+            fighter.feet.reset();
+            fighter.actor_step_time.reset();
+            fighter.step_anim = 0;
+        }
+        if ((als_loco || fighter.step_anim) && fighter.attack <= 0) {
         } else if (fighter.body.zip || fighter.body.wind_up ||
                    (fighter.als && g_city_als_anim && (fighter.als->was_zip || fighter.als->was_wind))) {
             // The zip faces its target and the wind-up its own direction, also
@@ -18335,6 +18367,10 @@ struct App {
         const auto als_motion = city_als_motion(fighter,moving);
         if (als_motion) motion = *als_motion;
         else if (fighter.body.wall_normal) motion = CityMotion::Climb;
+        else if (motion == CityMotion::Run && fighter.step_anim && fighter.venom && !fighter.static_pose) {
+            const auto& walk = fighter.clips[static_cast<std::size_t>(CityMotion::Walk)];
+            if (walk.frames && openusm::retail_hash(walk.clip_name) == fighter.step_anim) motion = CityMotion::Walk;
+        }
         if (fighter.attack > 0) motion = fighter.action;
         if (fighter.hurt > 0 || !fighter.health) motion = fighter.reaction;
         if (forced) motion = *forced;
@@ -18351,6 +18387,8 @@ struct App {
             fighter.time = *progress*city_motion_duration(fighter,motion);
         else if (fighter.attack > 0 && motion == fighter.action)
             fighter.time = city_motion_duration(fighter,motion)-fighter.attack;
+        else if ((motion == CityMotion::Run || motion == CityMotion::Walk) && fighter.step_anim && fighter.actor_step_time)
+            fighter.time = *fighter.actor_step_time;
         else if (motion == CityMotion::Climb)
             fighter.time += std::exchange(fighter.body.climb_distance,0.0f)/openusm::world::WalkController::climb_speed;
         else
@@ -19875,6 +19913,8 @@ struct App {
                 if (!set) return slot == ActorClipSet::Idle && fighter.model.animation ?
                     usable(&*fighter.model.animation) : nullptr;
                 if (slot == ActorClipSet::Attack1) return usable(set->attack(fighter.actor_attack_index));
+                if (slot == ActorClipSet::Move && fighter.step_anim)
+                    if (const auto* foot = usable(enemy_foot_clip(fighter,fighter.step_anim))) return foot;
                 return usable(set->get(slot));
             };
             const auto now = GetTickCount64();
@@ -19894,7 +19934,7 @@ struct App {
             std::size_t slot = ActorClipSet::Idle;
             switch (role) {
             case Role::Idle: break;
-            case Role::Move: slot = fighter.actor_walks && clip_of(ActorClipSet::Walk) ? ActorClipSet::Walk : ActorClipSet::Move; break;
+            case Role::Move: slot = ActorClipSet::Move; break;
             case Role::Attack: slot = ActorClipSet::Attack1; break;
             case Role::Hit: slot = ActorClipSet::Hit; break;
             case Role::Knockdown: slot = ActorClipSet::Knockdown; break;
@@ -19933,9 +19973,11 @@ struct App {
                 const bool loop = mode == ActorClipSet::Idle || mode == ActorClipSet::Move || mode == ActorClipSet::Walk ||
                                   mode == ActorClipSet::Down;
                 cycle = loop ? cycle-std::floor(cycle) : std::clamp(cycle,0.0f,1.0f);
-                return cycle*static_cast<float>(clip.frames-1);
+                // A looping stride has N intervals. The last interpolates back to sample 0.
+                return cycle*static_cast<float>(mode == ActorClipSet::Move && clip.looping ? clip.frames : clip.frames-1);
             };
-            if (reaction) layers.clear();
+            if (reaction || (role == Role::Move && fighter.step_anim && fighter.brain && !fighter.brain->move()))
+                layers.clear();  // a completed move's lead-out no longer owns a walking body
             if (!layers.empty()) slot = ActorClipSet::Attack1;
             const auto* current = reaction ? reaction : layers.empty() ? clip_of(slot) : layers.front().clip;
             if (reaction_prior) {
@@ -19952,8 +19994,7 @@ struct App {
             }
             float pose_seconds = elapsed();
             if (web_pose && slot == web_pose->slot) pose_seconds = web_pose->seconds;
-            if ((slot == ActorClipSet::Move || slot == ActorClipSet::Walk) && fighter.actor_step_time)
-                pose_seconds = *fighter.actor_step_time;
+            if (slot == ActorClipSet::Move && fighter.actor_step_time) pose_seconds = *fighter.actor_step_time;
             if (defeated && slot == ActorClipSet::Knockdown) pose_seconds = fighter.actor_defeat_seconds;
             if (defeated && slot == ActorClipSet::Down) {
                 pose_seconds = fighter.actor_defeat_seconds-(fall ? fall->duration : 0);
@@ -19972,7 +20013,7 @@ struct App {
             const auto at = [](const Clip& clip, const std::vector<std::array<float,3>>& values, float position,
                                std::size_t count, std::size_t vertex) {
                 const auto a = std::min(clip.frames-1,static_cast<std::size_t>(position));
-                const auto b = std::min(clip.frames-1,a+1);
+                const auto b = a+1 < clip.frames ? a+1 : clip.looping ? 0 : a;
                 const float t = position-static_cast<float>(a);
                 const auto& p = values[a*count+vertex];
                 const auto& q = values[b*count+vertex];
@@ -20160,13 +20201,14 @@ struct App {
         };
         const auto frame = [&](const auto& clip, CityMotion mode, float time) {
             if (!clip.frames) return 0.0f;
-            const bool loop = mode == CityMotion::Idle || mode == CityMotion::Run ||
+            const bool loop = mode == CityMotion::Idle || mode == CityMotion::Run || mode == CityMotion::Walk ||
                               mode == CityMotion::Climb || (mode == CityMotion::Swing && !fighter.venom) ||
                               (fighter.venom && (mode == CityMotion::Air || mode == CityMotion::BigAir));
             const float duration = city_motion_duration(fighter,mode);
             const float cycles = time/duration;
+            const bool stride = mode == CityMotion::Walk || mode == CityMotion::Run;
             return (loop ? cycles-std::floor(cycles) : std::clamp(cycles, 0.0f, 1.0f)) *
-                static_cast<float>(clip.frames-1);
+                static_cast<float>(stride && clip.looping ? clip.frames : clip.frames-1);
         };
         // A normalized meta-item time -> frame cursor (looping items wrap).
         const auto meta_frame = [&](const openusm::format::PcanimPreview& clip, std::uint32_t anim, float n) {
@@ -20578,7 +20620,7 @@ struct App {
             if (const auto own = city_als_motion(fighter,false); own &&
                 *own != CityMotion::Swing && *own != CityMotion::SwingEnter) return state->category;
         switch (fighter.motion) {
-        case CityMotion::Idle: case CityMotion::Run: return retail_hash("Idle_Walk_Run");
+        case CityMotion::Idle: case CityMotion::Run: case CityMotion::Walk: return retail_hash("Idle_Walk_Run");
         case CityMotion::Takeoff: return retail_hash("Jump_Launch");
         case CityMotion::Air: case CityMotion::JumpToFly: return retail_hash("Jump_In_Air");
         case CityMotion::DoubleJump: return retail_hash("Jump_Double");
@@ -23709,42 +23751,90 @@ struct App {
             if (fighter.clips[i].frames && openusm::retail_hash(fighter.clips[i].clip_name) == anim) return static_cast<CityMotion>(i);
         return std::nullopt;
     }
-    // The Idle_Walk_Run states of the gangs, cops and mercenaries run mocomp
-    // 0x209: param 0 (the wanted speed) picks Walk or RUN, the clip plays at
-    // the speed that keeps the feet on the ground (0x4A16B0) and the actor
-    // turns toward his path at 10/s (0x4A1870). Other machines keep the snap.
-    void step_enemy_feet(CityFighter& enemy, const std::array<float,3>& velocity, float seconds) {
+    static const openusm::format::PcanimPreview* enemy_foot_clip(CityFighter& enemy, std::uint32_t anim) {
+        if (!anim) return nullptr;
+        if (!enemy.static_pose) return own_clip(enemy,anim);
+        if (const auto* set = enemy.model.actor_clips.get()) {
+            for (const auto slot : {ActorClipSet::Walk,ActorClipSet::Move})
+                if (const auto* clip = set->get(slot); clip && openusm::retail_hash(clip->clip_name) == anim)
+                    return clip;
+        }
+        return victim_clip(enemy,anim);  // directional clips cached from the same PCANIM bank
+    }
+    // Run the actor's Idle_Walk_Run rules without interrupting the combat brain.
+    // S02_GANG_PACK: group 14 on Walk and RUN checks param 125 (0x49DBF9),
+    // so a thug stepping away while facing Peter plays the backwards strafe.
+    // S01_GAMEPLAY_PACK: Venom's Walk/RUN use 0x20A and a different speed gate.
+    void step_enemy_feet(CityFighter& enemy, const Vec& velocity, float seconds, bool facing_fixed = false) {
         namespace am = openusm::world::als;
-        const auto* set = enemy.model.actor_clips.get();
-        const am::AlsResource* machine = enemy.brain ? enemy.brain->profile().als.get() :
-            enemy.victim.source ? &enemy.victim.source->resource : nullptr;
-        const bool feet = set && machine && machine->base &&
-            std::any_of(machine->base->states.begin(),machine->base->states.end(),[](const auto& state) {
-                return state.id == openusm::retail_hash("RUN") && state.base_layer_field_54 == am::kMcLocomotion;
-            });
+        namespace ap = openusm::world::als_params;
         const float speed = std::hypot(velocity[0],velocity[2]);
-        if (!feet) {
-            enemy.actor_step_time.reset();
-            if (speed > 0.1f) enemy.facing = std::atan2(velocity[0],velocity[2]);
+        enemy.step_anim = 0;
+        enemy.actor_step_time.reset();
+        if (speed <= 0.1f) {
+            enemy.feet.reset();
             return;
         }
-        if (speed <= 0.1f) return;  // Walk / RUN -> idle, param 0 in 0..0.1
-        if (speed >= 3.0f) enemy.actor_walks = false;  // Walk -> RUN, 3..9999.99
-        else if (speed <= 2.9f) enemy.actor_walks = true;  // RUN -> Walk, 0.1..2.9
-        const auto* walk = set->get(ActorClipSet::Walk);
-        const auto* clip = enemy.actor_walks && walk ? walk : set->get(ActorClipSet::Move);
+        auto source = enemy.brain ? enemy.brain->profile().als :
+            enemy.victim.source ? std::shared_ptr<const am::AlsResource>(enemy.victim.source,&enemy.victim.source->resource) : nullptr;
+        if (enemy.feet_source != source) enemy.feet.reset();
+        if (!enemy.feet) {
+            const bool supported = source && source->base && enemy.victim.source &&
+                std::any_of(source->base->states.begin(),source->base->states.end(),[&](const auto& state) {
+                    return state.id == openusm::retail_hash("RUN") &&
+                        ((enemy.model.actor_clips && state.base_layer_field_54 == am::kMcLocomotion) ||
+                         (enemy.venom && !enemy.static_pose && state.base_layer_field_54 == am::kMcFaceDesiredDir));
+                });
+            if (!supported) {
+                if (!facing_fixed) enemy.facing = std::atan2(velocity[0],velocity[2]);
+                return;
+            }
+            enemy.feet_source = source;
+            auto& feet = enemy.feet.emplace(source.get());
+            feet.clip_duration = [bank = enemy.victim.source](std::uint32_t anim) { return bank->length(anim); };
+            feet.set_active(openusm::retail_hash("idle"));
+            feet.base().request_category_transition(openusm::retail_hash("Idle_Walk_Run"));
+        }
+        auto& feet = *enemy.feet;
+        auto& base = feet.base();
         am::MocompParams params;
         params.p0_ground_speed = speed;
-        float rate = 1;
-        if (clip && clip->fakeroot_end) {
-            const auto& end = *clip->fakeroot_end;
-            rate = am::locomotion_playback_speed(params,{end[12],end[13],end[14]},clip->duration).value_or(1.0f);
-        }
-        enemy.actor_step_time = enemy.actor_step_time.value_or(0.0f)+seconds*rate;
         am::Pose pose;
         pose.z = city_forward(enemy);
         pose.x = {pose.z[2],0,-pose.z[0]};
-        const auto turned = am::face_toward(pose,{velocity[0],0,velocity[2]},{0,1,0},seconds,0.99f,am::face_turn_rate(params)).z;
+        const Vec direction{velocity[0]/speed,0,velocity[2]/speed};
+        ap::InternalInputs in;
+        in.z_axis = pose.z;
+        in.x_axis = pose.x;
+        ap::bind_internal_params(feet,&in);
+        const auto drive = [&] {
+            base.set_desired_param(ap::kSpeed,speed);
+            for (std::uint32_t k = 0; k < 3; ++k) base.set_desired_param(ap::kMoveDir+k,direction[k]);
+        };
+        if (!base.clip().valid) {
+            drive();
+            feet.frame_advance(0);  // enter the category before evaluating its states
+        }
+        const auto& played = base.clip();
+        in.clip = {played.valid,played.time,enemy.victim.source->length(played.anim),true};
+        // Only 0x209 scales the clock by the clip's end translation (0x4A16B0).
+        float rate = 1;
+        if (const auto* state = base.current_state(); state && state->base_layer_field_54 == am::kMcLocomotion) {
+            if (const auto* clip = enemy_foot_clip(enemy,state->anim); clip && clip->fakeroot_end) {
+                const auto& end = *clip->fakeroot_end;
+                rate = am::locomotion_playback_speed(params,{end[12],end[13],end[14]},clip->duration).value_or(1.0f);
+            }
+        }
+        base.set_playback_speed(rate);
+        drive();
+        feet.frame_advance(seconds);
+        feet.internal_param = {};  // no pointers to this frame remain when a fighter is copied or swapped
+        if (played.valid && enemy_foot_clip(enemy,played.anim)) {
+            enemy.step_anim = played.anim;
+            enemy.actor_step_time = played.time;
+        }
+        if (facing_fixed) return;
+        const auto turned = am::face_toward(pose,direction,{0,1,0},seconds,0.99f,am::face_turn_rate(params)).z;
         enemy.facing = std::atan2(turned[0],turned[2]);
     }
     // The script character a fighter stands for, null without a script.
@@ -24592,7 +24682,10 @@ struct App {
             enemy.facing = std::atan2(enemy.roof.copter[0]-in.position[0],enemy.roof.copter[2]-in.position[2]);
         else if (in.can_act && out.face_target && range > 1e-3f)
             enemy.facing = std::atan2(in.target[0]-in.position[0],in.target[2]-in.position[2]);
-        else if (in.can_act && !in.on_path) step_enemy_feet(enemy,out.velocity,seconds);
+        // CombatIdle and MoveToAttack face the target even while walking.
+        // Their desired facing must not suppress locomotion or its playback clock.
+        if (in.can_act && !in.on_path && !brain.move())
+            step_enemy_feet(enemy,out.velocity,seconds,out.heading.has_value() || (out.face_target && (out.at_copter || range > 1e-3f)));
         const float reach = std::sqrt(range*range+(target[1]-chest[1])*(target[1]-chest[1]));
         enemy.brain_aim = reach > 1e-3f ? (target[1]-chest[1])/reach : 0.0f;
         const bool holding = is_rival && city->rival_interaction == CityRivalInteraction::VenomFeedingPlayer;  // advance_rival_blow counts it
@@ -25411,7 +25504,10 @@ struct App {
             const float dz = hero.body.position[2]-rival.body.position[2];
             const float range = std::hypot(dx, dz);
             rival.actor_moving = false;
-            if (city->sparring && range < 22 && rival.hurt <= 0 && rival.webbed <= 0) {
+            // A scripted civilian without a BASE_AI must not start a sparring fight either.
+            const auto* actor = city->campaign ? script_entity_of(rival) : nullptr;
+            const bool civilian = actor && actor->team == static_cast<int>(openusm::world::ai_team::Team::Civilian);
+            if (city->sparring && !civilian && range < 22 && rival.hurt <= 0 && rival.webbed <= 0) {
                 rival.facing = std::atan2(dx, dz);
                 if (range > 1.4f && rival.attack <= 0) chase = {dx/range, 0, dz/range};
                 rival.actor_moving = chase[0] != 0 || chase[2] != 0;
@@ -26436,7 +26532,7 @@ struct App {
                                 FrontAction::Binding,i});
             }
             rows.push_back({controls_label("OPT_DEFAULT"),FrontAction::ControlsDefault});
-            rows.push_back({"TECLAS DE OPENUSM",FrontAction::ControlsOpenUsm});  // NATIVE preset
+            rows.push_back({"TECLAS DE USMPROJECT",FrontAction::ControlsUSMProject});  // NATIVE preset
             rows.push_back({"VOLVER",FrontAction::Back});
             return rows;
         }
@@ -27083,7 +27179,7 @@ struct App {
             front.binding_mouse = held_mouse_buttons();
             break;
         case FrontAction::ControlsDefault:  // OPT_DEFAULT
-        case FrontAction::ControlsOpenUsm:
+        case FrontAction::ControlsUSMProject:
             if (row.action == FrontAction::ControlsDefault && remaster()) {  // NATIVE: the slider is on this page
                 options.mouse_sensitivity = 50;  // 0x5AD134
                 save_graphics_settings();
@@ -27472,6 +27568,14 @@ struct App {
                 context.set_mission(city->campaign->chapter->script,0);
         } else if (const auto* open = city->roam ? city->roam->city.get() : nullptr; open && open->mission()) {
             context.set_mission(open->mission()->script,static_cast<int>(open->sv("g_mission_type")));
+        } else if (open && city->roam->state) {
+            // Even an event that leaves the PC "Exit Game" label alone owns
+            // its actors. Never detach one, or interrupt a scripted move/cut.
+            const auto& state = *city->roam->state;
+            context.offer_recovery = city->hero.health > 0 && !city->death && !city->igc && !mission_movie &&
+                !city->credits && !city->feeding && !city->hero.held && !city->hero.interaction_anim &&
+                city->rival_interaction == CityRivalInteraction::None && !city->roam->hero_hidden &&
+                !state.pending_malor && !state.pending_movie && !state.pending_cut && !state.cut_load;
         }
         return context;
     }
@@ -27905,6 +28009,44 @@ struct App {
         frontend->launch_story = story;
     }
 
+    void return_to_bugle() {
+        if (!pause_context().can_recover()) return;
+        auto& walk = *city;
+        auto& hero = walk.hero;
+        // CITY_ARENA shared +1356 (RESPAWN_DAILY_BUGLE), for either
+        // character. Use the existing malor + district flush, not a death,
+        // a new city, or a save reload.
+        const auto point = openusm::world::vitals::respawn_point(false,2);
+        auto& state = *walk.roam->state;
+        state.pending_malor = Vec{point.x,point.y,point.z};
+        state.malor_flag = false;
+        poll_mission_cut();
+        hero.was_grounded = hero.had_web = hero.grab_held = false;
+        hero.stick = {};
+        hero.world_stick.reset();
+        hero.crawl_pose = {};
+        hero.combat_root.reset();
+        hero.mocomp.reset();
+        hero.venom_entry.reset();
+        drop_combo_next(hero);
+        hero.strike = {};
+        hero.attack = hero.hurt = 0;
+        hero.action = hero.motion = hero.previous = CityMotion::Idle;
+        hero.action_fired = false;
+        hero.time = hero.previous_time = 0;
+        hero.blend = 1;
+        if (hero.als) {
+            hero.als->root_motion.reset();
+            if (hero.als->machine->base().find_state(openusm::retail_hash("Idle")))
+                hero.als->machine->base().force_als_state(openusm::retail_hash("Idle"));
+        }
+        walk.camera = CityCamera{};
+        pose_city_fighter(hero);
+        std::printf("CITY_RECOVERY hero=%s district=%s pos=%.2f,%.2f,%.2f\n",
+                    walk.venom ? "venom" : "spider-man",walk.districts[walk.active_district].name.c_str(),
+                    static_cast<double>(point.x),static_cast<double>(point.y),static_cast<double>(point.z));
+    }
+
     void pause_drain() {
         auto& front = *frontend;
         for (const auto sound : front.pause_menu.take_sounds()) {
@@ -27918,6 +28060,10 @@ struct App {
         for (const auto command : front.pause_menu.take_commands()) {
             using openusm::world::pause::Command;
             switch (command) {
+            case Command::ReturnToBugle:
+                return_to_bugle();
+                front_action({{},FrontAction::Resume});
+                return;
             case Command::Resume: front_action({{},FrontAction::Resume}); return;
             // EXIT MISSION runs progression_mission_aborted(): black, scripts
             // cleared, go_to_my_neighborhood. INFERENCE: the viewer's open city
@@ -28079,9 +28225,10 @@ struct App {
             if (front.page == FrontPage::Unlockables) return true;
             if (button && save_menu_input(*button)) return true;
             if (button) {
-                front.pause_menu.input(*button,pause_context());
-                // The retail root has a tenth, blank slot; the remastered list steps over it.
-                if (remaster() && front.pause_menu.active() == openusm::world::pause::Menu::Root &&
+                const auto context = pause_context();
+                front.pause_menu.input(*button,context);
+                // Skip the PC resume slot only when it has no visible row.
+                if (remaster() && !context.can_recover() && front.pause_menu.active() == openusm::world::pause::Menu::Root &&
                     !front.pause_menu.hilite_visible() && (*button == Button::Up || *button == Button::Down))
                     front.pause_menu.input(*button,pause_context());
                 front.dirty = true;
@@ -29116,10 +29263,10 @@ struct App {
                 frontend->selected = static_cast<std::size_t>(row-rows.begin());
                 front_key(VK_RETURN);
             };
-            choose_preset(FrontAction::ControlsOpenUsm);
+            choose_preset(FrontAction::ControlsUSMProject);
             if (!bindings.bound(in::Action::Punch,1,0x21) || !bindings.bound(in::Action::Kick,1,0x22) ||
                 !bindings.bound(in::Action::BlackButton,1,0x10) || !bindings.bound(in::Action::StickToWalls,1,0x2E) ||
-                !bindings.bound(in::Action::ThrowWeb,1,0x12)) fail("The OpenUSM keys preset did not apply");
+                !bindings.bound(in::Action::ThrowWeb,1,0x12)) fail("The USMProject keys preset did not apply");
             frame(L"controls-openusm-preset");
             choose_preset(FrontAction::ControlsDefault);
             if (!(bindings == in::Bindings{})) fail("Revert to default did not restore the retail table");
@@ -29983,6 +30130,28 @@ struct App {
             pause();
             choose(FrontAction::Resume);
             if (front_overlay()) fail("Could not resume free roam");
+            pause();
+            settle_pause();
+            if (!pause_context().can_recover()) fail("No recovery in idle free roam");
+            const auto health = city->hero.health;
+            const auto* session = city->roam.get();
+            const auto point = openusm::world::vitals::respawn_point(false,2);
+            city->hero.body.vertical_speed = -12;
+            front_key(VK_UP);
+            if (frontend->pause_menu.selected() != pause_ui::kRootSlots-1) fail("Missing Daily Bugle row");
+            frame(venom ? L"recovery-venom" : L"recovery-spider");
+            front_key(VK_RETURN);
+            if (front_overlay() || city->roam.get() != session || city->venom != venom ||
+                city->hero.health != health || city->hero.body.vertical_speed != 0 ||
+                city->hero.body.position != Vec{point.x,point.y,point.z} ||
+                !city->sectors.count(city->active_district)) fail("Free roam recovery lost the session or missed the roof");
+            const auto roof = openusm::world::ground_height(city->collision(),{point.x,point.y+1,point.z},point.y-10);
+            if (!roof) fail("Daily Bugle landing has no roof collision");
+            XINPUT_GAMEPAD neutral{};
+            for (int i = 0; i < 480 && !city->hero.body.grounded; ++i) update_city(&neutral);
+            if (!city->hero.body.grounded || std::fabs(city->hero.body.position[1]-*roof) > 0.1f)
+                fail("Did not land on the Daily Bugle roof");
+            frame(venom ? L"bugle-venom" : L"bugle-spider");
             pause();
             choose(FrontAction::ToMain);
             if (city || frontend->page != FrontPage::Main || options.city_venom || frontend->profiles[0].checkpoint != 2)
@@ -31281,8 +31450,12 @@ struct App {
                 return;
             }
             city->igc = std::move(load->result);
-            for (const auto& object : city->igc->objects)
+            const auto* world = script_world();
+            for (auto& object : city->igc->objects) {
+                if (world) object.bound_map = openusm::world::cut_cast::existing_map_object(*world,object.instance);
+                if (object.bound_map) object.spawned = false;
                 if (!object.spawned) city->map_moved.insert(object.instance);
+            }
             if (load->district) city->cut_district = std::move(*load->district);
             const auto residency = update_city_sectors(*city,options.texture_mode);
 #ifdef OPENUSM_HAS_VULKAN
@@ -31423,7 +31596,8 @@ struct App {
                     // preserve all axes of rigid objects kept by a cut (0x4E0151).
                     const auto object_frame = openusm::world::cut_cast::retained_pose(root,igc.anchor);
                     const auto& at = object_frame.position;
-                    const auto handle = fight->retained_objects.place(*fight->world,object.instance,object_frame);
+                    const auto handle = fight->retained_objects.place(*fight->world,object.instance,object_frame,object.bound_map);
+                    if (object.bound_map && handle) fight->interaction_moved.erase(handle);
                     if (options.hidden)
                         std::printf("IGC_KEPT_BASIS name=%s entity=%u right=%.5f,%.5f,%.5f up=%.5f,%.5f,%.5f forward=%.5f,%.5f,%.5f\n",
                                     object.entry->name.c_str(),static_cast<unsigned>(handle),
@@ -33764,6 +33938,61 @@ struct App {
     void probe_enemy_rows(const std::wstring& capture_file) {
         auto& walk = *city;
         constexpr float step = 1.0f/60;
+        if (const auto* test = std::getenv("OPENUSM_TEST_ENEMY_FEET"); test && std::string_view(test) == "1") {
+            // Real actors and PCANIM poses. Exercise the measured speed gates,
+            // then let the ordinary AI approach a passive player facing him.
+            const auto stride = [&](Vec velocity, const char* name) {
+                auto& enemy = walk.rival;
+                if (!enemy.brain) fail("Enemy feet probe needs an active brain");
+                enemy.feet.reset();
+                enemy.facing = 0;
+                enemy.body.grounded = enemy.was_grounded = enemy.actor_moving = true;
+                enemy.attack = enemy.hurt = 0;
+                float before = 0;
+                for (int i = 0; i < 12; ++i) {
+                    step_enemy_feet(enemy,velocity,step,true);
+                    advance_fighter(enemy,velocity,step);
+                    pose_city_fighter(enemy);
+                    if (i == 10) before = enemy.static_pose ? enemy.actor_presented_frame : enemy.time;
+                }
+                const auto* shown = enemy.static_pose ? enemy.actor_presented :
+                    &enemy.clips[static_cast<std::size_t>(enemy.motion)];
+                const float now = enemy.static_pose ? enemy.actor_presented_frame : enemy.time;
+                std::printf("ENEMY_FEET expected=%s clip=%s before=%.4f after=%.4f facing=%.3f\n",
+                    name,shown ? shown->clip_name.c_str() : "-",static_cast<double>(before),
+                    static_cast<double>(now),static_cast<double>(enemy.facing));
+                if (!shown || shown->clip_name != name || now == before || enemy.facing != 0)
+                    fail("Enemy stride failed to advance the expected PCANIM");
+            };
+            stride({0,0,4},"venwalk");
+            stride({0,0,7},"venrun");
+            put_probe_enemy("S02_GANG_PACK","GANG_SKIN_BASE","",true);
+            stride({0,0,2},"gss_walk");
+            stride({0,0,4},"gss_run");
+            stride({4,0,0},"gss_strafert");
+            stride({0,0,-4},"gss_strafebk");
+            auto& enemy = walk.rival;
+            const auto hero = walk.hero.body.position;
+            enemy.body.position = {hero[0],hero[1],hero[2]+4};
+            enemy.facing = 3.14159265f;
+            enemy.cooldown = 0;
+            enemy.feet.reset();
+            walk.sparring = true;
+            int advancing = 0;
+            for (int i = 0; i < 240; ++i) {
+                const auto previous = enemy.body.position;
+                step_city_combat(step,{});
+                if (!enemy.actor_moving || enemy.attack > 0 || traffic_distance(previous,enemy.body.position) < 0.001f) continue;
+                pose_city_fighter(enemy);
+                if (!enemy.step_anim || !enemy.actor_presented ||
+                    openusm::retail_hash(enemy.actor_presented->clip_name) != enemy.step_anim)
+                    fail("S02 thug moved without presenting his locomotion clip");
+                ++advancing;
+            }
+            if (advancing < 2) fail("S02 thug never approached the player");
+            std::printf("ENEMY_FEET_TEST S01=2 S02=4 ai_steps=%d\n",advancing);
+            return;
+        }
         auto hero0 = walk.hero;
         hero0.facing += 0.7f;  // straight ahead a lamp post stops half of the shots
         const auto rival0 = walk.rival;
@@ -35542,7 +35771,7 @@ struct App {
     // and a load from the pause menu and from the main menu. Every file is
     // written under a temp storage; the user's %LOCALAPPDATA%\OpenUSM saves
     // are never opened for writing.
-    void verify_save_round_trip() {
+    void verify_save_round_trip(const std::wstring& capture_file) {
         namespace progression = openusm::world::progression;
         namespace sm = openusm::world::save_menu;
         using openusm::world::combat::convert_to_progression_step;
@@ -35652,6 +35881,19 @@ struct App {
         front_key(VK_RETURN);  // TERMINADO -> state 3, back to the root
         settle_pause();
         if (front.pause_menu.active() == openusm::world::pause::Menu::SaveLoad) fail("The save page did not close");
+        const auto save_frame = [&](const wchar_t* name) {
+            auto path = std::filesystem::path(capture_file);
+            if (!path.empty()) path.replace_filename(path.stem().wstring()+L"-"+name+path.extension().wstring());
+            if (!render(path.wstring())) fail("Could not render the save dialog");
+        };
+#if OPENUSM_REMASTER
+        const auto click_answer = [&](int id) {
+            const auto hit = std::find_if(remaster_zones.begin(),remaster_zones.end(),
+                [id](const auto& z) { return z.id == id; });
+            if (hit == remaster_zones.end()) fail("Missing save dialog click target");
+            remaster_mouse(static_cast<int>((hit->left+hit->right)/2),static_cast<int>((hit->top+hit->bottom)/2),true);
+        };
+#endif
         // 4. Pause SAVE over slot 1: the overwrite question, NO keeps the file.
         front_key(VK_ESCAPE);
         settle_pause();
@@ -35670,16 +35912,52 @@ struct App {
         front_key(VK_RETURN);
         if (front.save_menu.state() != sm::State::ConfirmOverwrite ||
             front.save_menu.message_text() != sm::kTextConfirmOverwrite) fail("An occupied slot did not ask to overwrite");
+        save_frame(L"overwrite");
+        SendMessageW(window,WM_KEYDOWN,VK_RETURN,1L << 30);
+        SendMessageW(window,WM_KEYDOWN,VK_SPACE,1L << 30);
+        if (front.save_menu.state() != sm::State::ConfirmOverwrite || slot_name(0) != "OLD")
+            fail("A held key confirmed an overwrite");
+#if OPENUSM_REMASTER
+        if (remaster()) {
+            if (!remaster_asked || remaster_zones.size() != 2 || remaster_asked->left != remaster_text(sm::kTextNo) ||
+                remaster_asked->right != remaster_text(sm::kTextYes) || remaster_asked->left_selected)
+                fail("The overwrite dialog did not show both answers with Yes focused");
+            front_gamepad(XINPUT_GAMEPAD_DPAD_LEFT);
+            save_frame(L"decline");
+            if (!remaster_asked || !remaster_asked->left_selected || front.save_menu.focused_button() != kSaveNo)
+                fail("D-pad left did not select No");
+            front_key(VK_RIGHT);
+            click_answer(0);
+            if (front.save_menu.state() != sm::State::SaveList || slot_name(0) != "OLD")
+                fail("Clicking No changed the slot");
+            front_key(VK_RETURN);
+        }
+#endif
         front_key(VK_DOWN);
         front_key(VK_RETURN);  // NO
         if (front.save_menu.state() != sm::State::SaveList || slot_name(0) != "OLD")
             fail("Declining the overwrite changed the slot");
         front_key(VK_RETURN);
-        front_key(VK_RETURN);  // SI
+#if OPENUSM_REMASTER
+        if (remaster()) {
+            front_key(VK_LEFT);
+            save_frame(L"confirm");
+            click_answer(1);
+        } else
+#endif
+            front_key(VK_RETURN);  // SI
         if (front.save_menu.state() != sm::State::SaveDone || front.save_menu.message_text() != sm::kTextOverwriteSuccess ||
             slot_name(0) != "SAVE")
             fail("Confirming the overwrite did not rewrite the slot");
-        front_key(VK_RETURN);
+        save_frame(L"saved");
+#if OPENUSM_REMASTER
+        if (remaster()) {
+            if (!remaster_asked || remaster_zones.size() != 1 || remaster_asked->left != remaster_text(sm::kTextFinished))
+                fail("Saving did not show its single completion button");
+            click_answer(0);
+        } else
+#endif
+            front_key(VK_RETURN);
         settle_pause();
         front_key(VK_ESCAPE);
         settle_pause();
@@ -35700,6 +35978,16 @@ struct App {
         front_key(VK_RETURN);
         if (front.save_menu.state() != sm::State::ConfirmLoad || front.save_menu.message_text() != sm::kTextLoadWarning)
             fail("Loading did not warn about unsaved progress");
+        save_frame(L"load");
+#if OPENUSM_REMASTER
+        if (remaster()) {
+            if (!remaster_asked || remaster_zones.size() != 2) fail("Missing load confirmation buttons");
+            front_gamepad(XINPUT_GAMEPAD_DPAD_LEFT);
+            front_gamepad(XINPUT_GAMEPAD_A);
+            if (front.save_menu.state() != sm::State::LoadList) fail("Controller did not cancel loading");
+            front_key(VK_RETURN);
+        }
+#endif
         front_key(VK_RETURN);  // SI
         if (front.save_menu.state() != sm::State::LoadDone) fail("The pause load did not reach its success dialog");
         front_key(VK_RETURN);  // VALE
@@ -36496,13 +36784,18 @@ struct App {
                 }
                 return filled;
             };
-            fill(ActorClipRole::Idle,ActorClipSet::Idle,1);
-            fill(ActorClipRole::Move,ActorClipSet::Move,1);
-            set->attacks = fill(ActorClipRole::Attack,ActorClipSet::Attack1,3);
-            fill(ActorClipRole::Hit,ActorClipSet::Hit,1);
-            fill(ActorClipRole::Knockdown,ActorClipSet::Knockdown,1);
-            fill(ActorClipRole::Down,ActorClipSet::Down,1);
             const auto actor_hash = openusm::retail_hash(actor);
+            // PK_V01_FEEDING_TIME has the child's own ALS but no BASE_AI for
+            // him. The other clips, melee AI and knife belong to GANG_SKIN_BASE.
+            const bool balloon_child = actor_hash == openusm::retail_hash("GMU_CHILD_MALE");
+            if (!balloon_child) {
+                fill(ActorClipRole::Idle,ActorClipSet::Idle,1);
+                fill(ActorClipRole::Move,ActorClipSet::Move,1);
+                set->attacks = fill(ActorClipRole::Attack,ActorClipSet::Attack1,3);
+                fill(ActorClipRole::Hit,ActorClipSet::Hit,1);
+                fill(ActorClipRole::Knockdown,ActorClipSet::Knockdown,1);
+                fill(ActorClipRole::Down,ActorClipSet::Down,1);
+            }
             const auto rhino = openusm::retail_hash("RHINO");
             const auto rhino_phase2 = openusm::retail_hash("RHINO_PHASE2");
             const auto shocker = openusm::retail_hash("SHOCKER");
@@ -36556,7 +36849,12 @@ struct App {
                 };
                 // Direct states measured in the PC packs. This binds poses
                 // to the viewer's current transitions and combat events.
-                if (actor_hash == rhino) {
+                if (balloon_child && entry->name_hash == actor_hash) {
+                    from_state(ActorClipSet::Idle,"idle");
+                    from_state(ActorClipSet::Move,"RUN");
+                    from_state(ActorClipSet::Walk,"Walk");
+                    from_state(ActorClipSet::Down,"lie_subdued");
+                } else if (actor_hash == rhino) {
                     const bool fight = entry->name_hash == rhino_phase2;
                     from_state(ActorClipSet::Move,fight ? "RUN" : "ChgRun");
                     if (fight) {
@@ -36680,18 +36978,19 @@ struct App {
                 for (const auto& [slot,state_name] : web_states) from_state(slot,state_name);
                 break;
             }
-            std::string names;
-            for (const auto& clip : set->clips) names += (clip ? clip->clip_name : std::string("-"))+",";
-            std::printf("CAMPAIGN_CLIPS actor=%s clips=%s attacks=%zu%s",actor,names.c_str(),set->attacks,"\n");
-            load_enemy_actors(*set,pack,actor,entity,bank,decode,decode_aim);
+            if (!balloon_child) load_enemy_actors(*set,pack,actor,entity,bank,decode,decode_aim);
             // An actor whose idle has no telling name (GREEN_GOBLIN) stands in his
             // machine's own rest state, and runs in its RUN state.
             if (!set->enemies.empty()) {
                 const auto& profile = *set->enemies.front()->profile;
                 const auto from_machine = [&](std::size_t slot, std::uint32_t id) {
-                    if (set->get(slot)) return;
+                    const auto* current_clip = set->get(slot);
                     for (const auto& state : profile.als->base->states) {
                         if (state.id != id) continue;
+                        // S02 carries both gbs_run and gss_run. The actor's ALS
+                        // decides which belongs to this skeleton, not bank order.
+                        if (current_clip && (slot != ActorClipSet::Move || state.base_layer_field_54 != openusm::world::als::kMcLocomotion ||
+                            openusm::retail_hash(current_clip->clip_name) == state.anim)) return;
                         for (std::size_t i = 0; i < bank.clips.size(); ++i)
                             if (bank.clips[i].name.hash == state.anim)
                                 try { if (auto clip = decode(i)) set->clips[slot] = std::move(*clip); } catch (const std::exception&) {}
@@ -36702,6 +37001,9 @@ struct App {
                 from_machine(ActorClipSet::Move,openusm::retail_hash("RUN"));
                 from_machine(ActorClipSet::Walk,openusm::retail_hash("Walk"));
             }
+            std::string names;
+            for (const auto& clip : set->clips) names += (clip ? clip->clip_name : std::string("-"))+",";
+            std::printf("CAMPAIGN_CLIPS actor=%s clips=%s attacks=%zu\n",actor,names.c_str(),set->attacks);
             if (eager)
                 std::printf("TEST_ACTOR_INPUTS actor=%s entity=%s reads=%zu hits=%zu decodes=%zu reused=%zu bytes=%zu clip_ms=%.3f\n",
                     actor,entity.c_str(),eager->reads,eager->hits,eager->decodes,eager->reused,eager->used,ms_since(clip_start));
@@ -38635,7 +38937,14 @@ struct App {
             done = length < 0 || (!loops && target->interaction_anim_time >= length);
         } else if (!target) done = object_clip_over(session.target());
         const auto before = session.phase();
-        const auto events = session.step(seconds,done,std::nullopt,buttons);
+        auto events = session.step(seconds,done,std::nullopt,buttons);
+        // 0x92 gives the object its own lift clip. Character grapples keep
+        // their existing strength controller.
+        if (!target && before != session.phase() && session.phase() == ia::Phase::Interact && session.has_strength_test()) {
+            const auto* entity = campaign.world->entity(session.target());
+            if (entity && entity->type_name == "map")
+                if (const auto anim = ia::lift_target_anim(*session.interaction().data)) events.anims.emplace_back(anim,true);
+        }
         for (const auto& [anim, on_target] : events.anims) {
             if (on_target && target) borrow_event_clip(*target,anim);
             if (!on_target) borrow_event_clip(walk.hero,anim);
@@ -38647,7 +38956,7 @@ struct App {
                 walk.hero.interaction_anim_time = 0;
             }
             auto* actor = on_target ? target : &walk.hero;
-            const bool thing = on_target && !target && play_object_clip(*campaign.world,session.target(),anim);
+            const bool thing = on_target && !target && play_object_clip(*campaign.world,session,anim);
             std::printf("INTERACTION_ANIM anim=%08X target=%d clip=%d\n",anim,on_target ? 1 : 0,
                         thing || (actor && (actor->als || actor->victim.source) && victim_clip(*actor,anim)) ? 1 : 0);
         }
@@ -39009,6 +39318,7 @@ struct App {
                 select_electro_power(fighter.model,fighter.electro_discharged);
                 select_electro_power(scene,fighter.electro_discharged,fighter.part);
             }
+            const bool became_vulnerable = fighter.unhurt && !entity->invulnerable;
             fighter.unhurt = entity->invulnerable;
             fighter.time_dilation = std::max(entity->time_dilation,9.99999975e-05f);  // 0x66C2D4
             const auto enabled = [&](const char* name) {
@@ -39017,6 +39327,17 @@ struct App {
             };
             fighter.hit_react = enabled("std_default_trans_inode/hit_react_enabled");
             fighter.hit_avoid = enabled("std_default_trans_inode/hit_avoid_enabled");
+            // V01 eat_me drops invulnerability only after VENOM_HAS_FED.
+            // That event was raised by the catch, so 0x4FDC2D still blocked
+            // its reaction. Deliver just the paired ALS request on that edge,
+            // while the same catch is active. No damage or second feed event.
+            if (became_vulnerable && &fighter == &rival && !fighter.victim.driving && fighter.health &&
+                entity->team == static_cast<int>(mw::ai_team::Team::Civilian) &&
+                walk.rival_interaction == CityRivalInteraction::Feeding && walk.hero.combo_table &&
+                walk.hero.combo_move && walk.hero.attack > 0 && victim_can_be_fed_on(fighter)) {
+                const auto& move = walk.hero.combo_table->moves.at(*walk.hero.combo_move);
+                if (mw::combat::catches_food(move)) react_city_victim(fighter,walk.hero.body.position,move);
+            }
             if (const auto hp = entity->ifc.find(hit_points); hp != entity->ifc.end()) {
                 const int written = std::max(0,static_cast<int>(hp->second));
                 if (written != reported) {
@@ -42114,7 +42435,10 @@ struct App {
             if (entity.type_name != "map") continue;
             const bool known = !walk.map_entities.emplace(handle,entity.name_hash).second;
             if (known || !entity.visible) show(entity.name_hash,entity.visible);
-            set_solid(entity.name_hash,entity.solid);
+            // This surface belongs to the district placement. It must not
+            // keep obstructing a rescue once its rigid object has moved.
+            set_solid(entity.name_hash,entity.solid && !(walk.map_moved.count(entity.name_hash) &&
+                        (walk.object_plays_entity(handle) || walk.kept_cut_models.count(entity.name_hash))));
         }
         // U11: neither needs the scene again. The models of a cut do.
         if (changed && !walk.igc) {
@@ -48607,7 +48931,8 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         if (!(lparam & (1L << 30)) && app->mods_shortcut(wparam)) return 0; // MODS: unbound F5/F6
         if (app->frontend && (lparam & (1L << 30)) &&
             (app->frontend->page == FrontPage::Legal || app->frontend->page == FrontPage::Intro ||
-             app->frontend->binding_capture))
+             app->frontend->binding_capture ||
+             (app->frontend->save_menu_open && (wparam == VK_RETURN || wparam == VK_SPACE))))
             return 0;
         if (app->front_key(wparam)) return 0;
         if (app->city) {
@@ -48833,7 +49158,7 @@ int run(HINSTANCE instance) {
         }
     }
     if (options.validate_only) return 0;
-    const wchar_t* class_name = L"OpenUSMDiagnosticAssetViewer";
+    const wchar_t* class_name = L"USMProjectDiagnosticAssetViewer";
     WNDCLASSEXW klass{};
     klass.cbSize = sizeof(klass);
     klass.hInstance = instance;
@@ -48869,7 +49194,7 @@ int run(HINSTANCE instance) {
     if (options.benchmark_1080 && options.picture_chosen) rectangle = {0,0,kDisplay1080Width,kDisplay1080Height};
     if (!AdjustWindowRect(&rectangle, window_style, menu != nullptr)) fail("AdjustWindowRect failed");
     const HWND window = CreateWindowExW(
-        0, class_name, L"openusm diagnostic", window_style, CW_USEDEFAULT, CW_USEDEFAULT,
+        0, class_name, L"USMProject", window_style, CW_USEDEFAULT, CW_USEDEFAULT,
         rectangle.right - rectangle.left, rectangle.bottom - rectangle.top, nullptr, menu, instance, &app);
     if (!window) {
         if (menu) DestroyMenu(menu);
@@ -48924,7 +49249,7 @@ int run(HINSTANCE instance) {
             return 0;
         }
         if (options.save_test) {
-            app.verify_save_round_trip();
+            app.verify_save_round_trip(capture_file);
             DestroyWindow(window);
             UnregisterClassW(class_name,instance);
             return 0;
@@ -50644,7 +50969,9 @@ int run(HINSTANCE instance) {
             fail("Bounded rendering ended before completion");
         }
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "asset_viewer_win32: %s\n", e.what());
+        std::fprintf(stderr, "USMProject: %s\n", e.what());
+        if (options.game_menu && !options.hidden && !options.frames && !app.presented)
+            MessageBoxA(nullptr, e.what(), "USMProject", MB_OK | MB_ICONERROR);
         result = 1;
     }
     if (IsWindow(window)) DestroyWindow(window);
@@ -50659,7 +50986,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     try {
         return run(instance);
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "asset_viewer_win32: %s\n", e.what());
+        std::fprintf(stderr, "USMProject: %s\n", e.what());
         return 2;
     }
 }

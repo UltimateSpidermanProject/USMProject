@@ -5,6 +5,8 @@
 #include <cstring>
 
 #include "core/retail_string_hash.h"
+#include "format/pc_scene.h"
+#include "format/pcanim_preview.h"
 
 namespace openusm::world::interaction {
 namespace {
@@ -42,6 +44,21 @@ std::uint32_t anim_key_for_phase(Phase phase) noexcept {
         case Phase::PostFailInteract: return 5;
         default: return 0;
     }
+}
+
+std::uint32_t lift_target_anim(const format::AiInteractionData& data) noexcept {
+    const auto* r = data.anim_for_key(anim_key_for_phase(Phase::Interact));
+    return r && r->type == 0x92 ? r->extra[0] : 0;
+}
+
+void chain_lift_clip(format::PcanimRigidTrack& next, const format::PcanimRigidTrack& previous, Phase phase) noexcept {
+    if (next.bones != 1 || previous.bones != 1 || previous.poses.empty()) return;
+    if (phase != Phase::Interact && phase != Phase::PostInteract && phase != Phase::PostFailInteract) return;
+    // S03_TAM4_PACK: cargrab * carlift * carwin (in playback order)
+    // closes to within 3 mm of the map pose. On failure carlose starts
+    // at zero lift, where the grab ended. Root deltas are local (0x4A9390).
+    const auto& base = phase == Phase::PostFailInteract ? previous.poses.front() : previous.poses.back();
+    for (auto& pose : next.poses) pose = format::compose_poses(pose,base);
 }
 
 Interaction* Interface::find(std::uint32_t name_hash) noexcept {

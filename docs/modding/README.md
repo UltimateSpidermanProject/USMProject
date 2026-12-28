@@ -1,6 +1,6 @@
-# OpenUSM modding wiki
+# USMProject modding wiki
 
-[OpenUSM](../../README.md) / **Modding** · [First mod](../MODS.md#your-first-five-minutes) · [Example packs](../../openusm/mods_examples/README.md) · [Mod manager manual](../../modtool/README.md)
+[USMProject](../../README.md) / **Modding** · [First mod](../MODS.md#your-first-five-minutes) · [Example packs](../../openusm/mods_examples/README.md) · [Mod manager manual](../../modtool/README.md)
 
 ## Try a mod
 

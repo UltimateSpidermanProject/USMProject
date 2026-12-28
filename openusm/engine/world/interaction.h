@@ -87,6 +87,8 @@
 
 #include "format/ai_interaction.h"
 
+namespace openusm::format { struct PcanimRigidTrack; }
+
 namespace openusm::world::interaction {
 
 enum class Phase : int { PreAnims = 0, PreInteract = 1, Interact = 2, PostInteract = 3, PostFailInteract = 4 };
@@ -99,6 +101,11 @@ inline constexpr const char* kFailureSignal = "entity::INTERACTION_FAILURE";
 // The enum_anim_key each phase plays (set_curr_anim): 1, 2, 4, 5; 0 for
 // phase 0, which plays none.
 [[nodiscard]] std::uint32_t anim_key_for_phase(Phase phase) noexcept;
+
+// Strength-controlled rigid objects use a relative grab, lift, then win
+// or lose track. The 0x92 record stores the owner's clip separately.
+[[nodiscard]] std::uint32_t lift_target_anim(const format::AiInteractionData& data) noexcept;
+void chain_lift_clip(format::PcanimRigidTrack& next, const format::PcanimRigidTrack& previous, Phase phase) noexcept;
 
 using Vec3 = std::array<float, 3>;
 

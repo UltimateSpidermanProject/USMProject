@@ -15,4 +15,4 @@ See README.md for the manifest and the modding guide.
 Shader and channels
 
 STR_STREETMID in CITY_ARENA is a 256 × 128 base map. Both usstreet and smsimple use it. Both repeat along U and V. Paint an opaque tile and compare road seams in Original and Remaster. A filename cannot change the shader.
-See docs/TEXTURE_SHADERS.md in the OpenUSM folder.
+See docs/TEXTURE_SHADERS.md in the USMProject folder.

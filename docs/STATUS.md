@@ -4,7 +4,7 @@ What works, what is missing and how we know. Last reviewed: December 2026.
 
 ## Game fidelity
 
-**73% of the tasks on the December 27, 2026 checklist are complete.** The checklist tracks differences between OpenUSM and the original PC game. Each numbered task counts once. Only completed tasks count toward the percentage.
+**73% of the tasks on the December 27, 2026 checklist are complete.** The checklist tracks differences between USMProject and the original PC game. Each numbered task counts once. Only completed tasks count toward the percentage.
 
 | Task group | Complete | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |

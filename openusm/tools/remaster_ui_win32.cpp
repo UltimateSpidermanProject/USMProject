@@ -164,7 +164,7 @@ std::wstring sentence(std::wstring text) {
         if (c == L'.' || c == L'!' || c == L'?' || c == 0xBF || c == 0xA1) first = true;
     }
     static constexpr std::pair<const wchar_t*,const wchar_t*> fixed[]{
-        {L"msaa",L"MSAA"},{L"Msaa",L"MSAA"},{L"fps",L"FPS"},{L"Vsync",L"VSync"},{L"hd",L"HD"},{L"openusm",L"OpenUSM"},
+        {L"msaa",L"MSAA"},{L"Msaa",L"MSAA"},{L"fps",L"FPS"},{L"Vsync",L"VSync"},{L"hd",L"HD"},{L"usmproject",L"USMProject"},{L"Usmproject",L"USMProject"},
         {L"spider-man",L"Spider-Man"},{L"Spider-man",L"Spider-Man"},{L"venom",L"Venom"},{L"veneno",L"Veneno"}};
     for (const auto& [from,to] : fixed) {
         const std::size_t n = std::wcslen(from);

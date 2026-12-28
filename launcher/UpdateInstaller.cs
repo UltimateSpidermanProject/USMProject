@@ -11,6 +11,10 @@ namespace OpenUSM {
 // from the helper's location, never passed in by the network or command line.
 internal static class UpdateInstaller {
     const string Helper="USMProject.Update.exe";
+    const string Launcher="USMProject.exe";
+    // Version 1 clients require the original entry name in the signed ZIP.
+    // The local executable keeps its installation name through updates and rollback.
+    const string Legacy="OpenUSM.exe";
     internal sealed class BusyException:IOException {}
     static string Cache(string root){return Path.Combine(root,".launcher","updates");}
     internal static void SafeDirectory(string path){
@@ -36,15 +40,16 @@ internal static class UpdateInstaller {
         if(new FileInfo(file).Length>UpdatePackage.MaxManifest)throw new InvalidDataException();
         return new UpdatePackage(File.ReadAllBytes(file));
     }
-    static void CheckInstallation(string root){
+    static void CheckInstallation(string root,string launcher){
         var marker=Path.Combine(root,"USMProject.edition");
         if((File.Exists(marker) && !UpdatePackage.IsPortable(root)) ||
            File.Exists(Path.Combine(root,"build","windows","OpenUSM.Game.exe")) ||
-           !File.Exists(Path.Combine(root,"OpenUSM.exe")))
+           !File.Exists(Path.Combine(root,launcher)))
             throw new InvalidDataException("Incompatible installation.");
         int current;
         using(var process=Process.GetCurrentProcess())current=process.Id;
-        foreach(var name in UpdatePackage.Files.Where(f=>f.EndsWith(".exe"))){
+        var files=UpdatePackage.Files;
+        foreach(var name in files.Concat(files.Select(UpdatePackage.PortableName)).Distinct().Where(f=>f.EndsWith(".exe"))){
             var path=Path.GetFullPath(Path.Combine(root,name));
             foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name))){
                 using(p)try{
@@ -59,21 +64,30 @@ internal static class UpdateInstaller {
             WorkingDirectory=Path.GetDirectoryName(file),UseShellExecute=false,CreateNoWindow=true
         });
     }
-    internal static void Launch(bool restart){
+    internal static void Launch(UpdatePackage selected){
         string root=Game.Home,dir=Cache(root);
         using(Lock(root)){
-            CheckInstallation(root);
-            var package=ReadManifest(Path.Combine(dir,"release.update"));
-            if(!package.Newer)throw new InvalidDataException();
             string exe=Assembly.GetExecutingAssembly().Location;
-            if(!string.Equals(exe,Path.Combine(root,"OpenUSM.exe"),StringComparison.OrdinalIgnoreCase))
+            string launcher=string.Equals(exe,Path.Combine(root,Launcher),StringComparison.OrdinalIgnoreCase)?Launcher:Legacy;
+            if(!string.Equals(exe,Path.Combine(root,launcher),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Unexpected launcher path.");
+            CheckInstallation(root,launcher);
+            var package=ReadManifest(Path.Combine(dir,"release.update"));
+            // Check the actual bytes again before creating or starting the helper.
+            package.RequireSelection(selected.Target,selected.Hash);
+            using(var zip=File.OpenRead(Path.Combine(dir,"release.zip")))package.Verify(zip);
             var helper=Path.Combine(dir,Helper);
             File.Delete(helper);
             File.Copy(exe,helper);
-            using(var parent=Process.GetCurrentProcess())
-            using(var child=Start(helper,"--apply-update "+parent.Id+(restart?" 1":" 0")))
-                if(child==null)throw new IOException("Cannot start the updater.");
+            // Keep the verified helper open read-only until Windows loads it.
+            using(var locked=File.OpenRead(helper)){
+                if(!File.ReadAllBytes(exe).SequenceEqual(File.ReadAllBytes(helper)))
+                    throw new InvalidDataException("Updater copy mismatch.");
+                using(var parent=Process.GetCurrentProcess())
+                using(var child=Start(helper,"--apply-update "+parent.Id+" "+selected.Target+" "+selected.Hash+
+                    (launcher==Launcher?" project":"")))
+                    if(child==null)throw new IOException("Cannot start the updater.");
+            }
         }
     }
     internal static void AcknowledgeStartup(){
@@ -82,8 +96,8 @@ internal static class UpdateInstaller {
         if(args.Length!=3 || args[1]!="--updated" || !Guid.TryParseExact(args[2],"N",out id))return;
         Game.Save(Path.Combine(Cache(Game.Home),id.ToString("N")+".ready"),UpdatePackage.Version);
     }
-    static void TestLaunch(string root,UpdatePackage release,bool restart){
-        string exe=Path.Combine(root,"OpenUSM.exe");
+    static void TestLaunch(string root,UpdatePackage release,string launcher){
+        string exe=Path.Combine(root,launcher);
         using(var probe=Start(exe,"--update-probe "+release.Target+" "+UpdatePackage.Edition)){
             if(!probe.WaitForExit(30000)){
                 probe.Kill();probe.WaitForExit();
@@ -91,7 +105,6 @@ internal static class UpdateInstaller {
             }
             if(probe.ExitCode!=0)throw new IOException("Update self-test failed.");
         }
-        if(!restart)return;
         string id=Guid.NewGuid().ToString("N"),ack=Path.Combine(Cache(root),id+".ready");
         using(var child=Start(exe,"--updated "+id)){
             for(int i=0;i<300;++i){
@@ -105,7 +118,7 @@ internal static class UpdateInstaller {
             throw new IOException("The new launcher did not start.");
         }
     }
-    static void Install(string root,UpdatePackage release,bool restart){
+    static void Install(string root,UpdatePackage release,string launcher){
         string cache=Cache(root),workspace=Path.Combine(cache,Guid.NewGuid().ToString("N"));
         string stage=Path.Combine(workspace,"new"),backup=Path.Combine(workspace,"previous");
         var changed=new List<string>();
@@ -114,9 +127,14 @@ internal static class UpdateInstaller {
             SafeDirectory(stage);
             SafeDirectory(backup);
             using(var zip=File.OpenRead(Path.Combine(cache,"release.zip")))release.Extract(zip,stage);
-            CheckInstallation(root);
+            CheckInstallation(root,launcher);
+            var files=UpdatePackage.InstallationFiles(root,launcher==Launcher);
+            for(int i=0;i<files.Length;i++){
+                var wire=UpdatePackage.Files[i];
+                if(wire!=files[i])File.Move(Path.Combine(stage,wire),Path.Combine(stage,files[i]));
+            }
             // Probe every destination before changing any file. Keep the old launcher until last.
-            foreach(var file in UpdatePackage.Files){
+            foreach(var file in files){
                 var path=Path.Combine(root,file);
                 if(file=="Mods.cmd" && File.Exists(path))continue;
                 SafeDirectory(Path.GetDirectoryName(path));
@@ -126,7 +144,7 @@ internal static class UpdateInstaller {
                     using(File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
                 }
             }
-            foreach(var file in UpdatePackage.Files){
+            foreach(var file in files){
                 string from=Path.Combine(stage,file),to=Path.Combine(root,file),old=Path.Combine(backup,file);
                 if(file=="Mods.cmd" && File.Exists(to))continue; // Preserve a locally edited shortcut.
                 if(File.Exists(to)){
@@ -135,7 +153,7 @@ internal static class UpdateInstaller {
                 }else File.Move(from,to);
                 changed.Add(file);
             }
-            TestLaunch(root,release,restart);
+            TestLaunch(root,release,launcher);
         }catch{
             changed.Reverse();
             foreach(var file in changed){
@@ -157,21 +175,23 @@ internal static class UpdateInstaller {
         int pid;
         if(dir.Name!="updates" || dir.Parent==null || dir.Parent.Name!=".launcher" || dir.Parent.Parent==null ||
            Path.GetFileName(Assembly.GetExecutingAssembly().Location)!=Helper ||
-           args.Length!=3 || !int.TryParse(args[1],out pid) || pid<=0 || (args[2]!="1" && args[2]!="0"))return 2;
+           (args.Length!=4 && !(args.Length==5 && args[4]=="project")) ||
+           !int.TryParse(args[1],out pid) || pid<=0)return 2;
         string root=dir.Parent.Parent.FullName;
-        bool restart=args[2]=="1";
+        string launcher=args.Length==5?Launcher:Legacy;
         string hash="";
         try{
             try{using(var parent=Process.GetProcessById(pid))if(!parent.WaitForExit(30000))return 3;}
             catch(ArgumentException){} // Already closed.
             using(Lock(root)){
                 if(!File.ReadAllBytes(Assembly.GetExecutingAssembly().Location).SequenceEqual(
-                    File.ReadAllBytes(Path.Combine(root,"OpenUSM.exe"))))return 5;
+                    File.ReadAllBytes(Path.Combine(root,launcher))))return 5;
                 var manifest=Path.Combine(dir.FullName,"release.update");
                 var release=ReadManifest(manifest);
                 hash=release.Hash;
-                if(!release.Newer)return 4;
-                Install(root,release,restart);
+                // The download may have changed while this process waited for its parent.
+                release.RequireSelection(args[2],args[3]);
+                Install(root,release,launcher);
                 try{
                     File.Delete(manifest);
                     File.Delete(Path.Combine(dir.FullName,"release.zip"));
@@ -185,7 +205,7 @@ internal static class UpdateInstaller {
                 SafeDirectory(dir.FullName);
                 if(!(ex is BusyException))Game.Save(Path.Combine(dir.FullName,"failed.txt"),hash+"\n"+ex.Message);
             }catch(Exception){}
-            if(restart)try{using(Start(Path.Combine(root,"OpenUSM.exe"),"--rollback")){} }catch(Exception){}
+            try{using(Start(Path.Combine(root,launcher),"--rollback")){} }catch(Exception){}
             return 1;
         }
     }

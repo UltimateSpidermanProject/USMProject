@@ -140,7 +140,11 @@ Point sweep_foot_capsule(CollisionSurface surface, const FootCapsule& body, cons
                     hit = n;
                     break;
                 }
-                moved += distance-body.radius-kSkin;
+                // A grazing wall can exhaust all iterations before contact.
+                // Only the inward component closes the gap to its separating
+                // plane. Keep the original stepping over kerbs and slopes.
+                const float gap_to_skin = distance-body.radius-kSkin;
+                moved += std::fabs(n[1]) < 1e-5f ? gap_to_skin/approach : gap_to_skin;
             }
         }
         at = add(at,rest,first/travel);

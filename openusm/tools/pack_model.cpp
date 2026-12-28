@@ -313,7 +313,7 @@ int run(int argc, char** argv) {
                     << ",\"changed_float_words\":" << edits.size() << ",\"pack_bytes\":" << output.size() << "}\n";
                 return 0;
             }
-            std::cout << "# OpenUSM geometry-only OBJ; no rig/skin/LOD/material textures\n"
+            std::cout << "# USMProject geometry-only OBJ; no rig/skin/LOD/material textures\n"
                 "# Source coordinates and UVs preserved; winding " << (flip ? "flipped" : "preserved") << "\n"
                 << "o mesh_" << i << '_' << token(mesh.name.text()) << '\n' << std::setprecision(9);
             bool uv = true, normal = true;

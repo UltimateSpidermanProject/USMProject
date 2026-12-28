@@ -1,7 +1,7 @@
 # Controls
 
 The defaults are those of the original PC game. Options > Controls changes any of them, up to three per action.
-Its row for the OpenUSM layout moves punch to F, kick to G, walls to C, the web swing to E and the web shot to Q.
+Its row for the USMProject layout moves punch to F, kick to G, walls to C, the web swing to E and the web shot to Q.
 
 | Action | Keyboard and mouse | Controller (XInput) |
 |---|---|---|

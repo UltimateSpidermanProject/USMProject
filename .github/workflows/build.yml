@@ -35,6 +35,9 @@ jobs:
       - name: BUILD.bat
         shell: cmd
         run: BUILD.bat all
+      - name: Windows build recovery
+        shell: powershell
+        run: scripts\test_build_recovery.ps1
       - name: Signed update package tests
         shell: powershell
         run: scripts\test_updates.ps1

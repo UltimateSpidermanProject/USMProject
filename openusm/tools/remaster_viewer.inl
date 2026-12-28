@@ -569,7 +569,7 @@
         switch (action) {
         case FrontAction::Sound: case FrontAction::Music: return 0;
         case FrontAction::Vibration: case FrontAction::InvertX: case FrontAction::InvertY: return 1;
-        case FrontAction::Binding: case FrontAction::ControlsDefault: case FrontAction::ControlsOpenUsm:
+        case FrontAction::Binding: case FrontAction::ControlsDefault: case FrontAction::ControlsUSMProject:
         case FrontAction::MouseSensitivity: return 2;
         case FrontAction::Msaa: case FrontAction::Vsync: case FrontAction::FpsLimit: case FrontAction::ShowFps:
         case FrontAction::Resolution: case FrontAction::WindowMode: return 4;
@@ -637,7 +637,7 @@
                 out.keys[c] = remaster_key_label(binding_label(bindings.slot(static_cast<openusm::world::input::Action>(row.value),c)));
             break;
         case FrontAction::ControlsDefault: out.label = L"Valores por defecto"; break;
-        case FrontAction::ControlsOpenUsm: out.label = L"Teclas de OpenUSM"; break;
+        case FrontAction::ControlsUSMProject: out.label = L"Teclas de USMProject"; break;
         case FrontAction::PickResolution: case FrontAction::PickLanguage:
             if (out.kind == Kind::Value) out.value = row.action == FrontAction::PickLanguage ? L"Elegido" : L"Activa";
             break;
@@ -665,7 +665,7 @@
         case FrontAction::Binding: return L"Elige la columna con \u2190 \u2192 y luego la tecla. Si ya est\u00e1 en uso, *cambia de acci\u00f3n*.";
         case FrontAction::ControlsDefault: return L"Vuelve a las teclas y a la sensibilidad *del juego original*. No borra tu partida.";
         case FrontAction::MouseSensitivity: return L"Cu\u00e1nto gira la c\u00e1mara al mover el *mouse*. De f\u00e1brica: *50*.";
-        case FrontAction::ControlsOpenUsm: return L"Teclas pensadas para *teclado y rat\u00f3n*.";
+        case FrontAction::ControlsUSMProject: return L"Teclas pensadas para *teclado y rat\u00f3n*.";
         case FrontAction::Picture: return L"Luz, sombras, reflejos y materiales *nuevos*. *Original*: la imagen del juego de 2005.";
         case FrontAction::PictureHdr: return L"Brillos m\u00e1s intensos en monitores *HDR*. Primero activa HDR en *Windows*.";
         case FrontAction::PictureTime: return L"Solo cambia la *imagen* del modo libre. Las misiones conservan *su hora*.";
@@ -963,6 +963,21 @@
     }
 
     // ----- pause ----------------------------------------------------------------
+    // SaveLoadMenu uses sparse link positions. The two visible answers
+    // follow the pause menu layout (No on the left, Yes on the right).
+    static constexpr int kSaveYes = 0, kSaveSingle = 1, kSaveNo = 2;
+
+    bool remaster_focus_save_answer(int zone) {
+        const auto& menu = frontend->save_menu;
+        const auto buttons = menu.buttons();
+        if (zone != 0 && zone != 1) return false;
+        if (buttons[kSaveSingle]) return zone == 0 && menu.focused_button() == kSaveSingle;
+        if (!buttons[kSaveYes] || !buttons[kSaveNo]) return false;
+        const int target = zone == 0 ? kSaveNo : kSaveYes;
+        if (menu.focused_button() != target) front_key(VK_DOWN);
+        return menu.focused_button() == target;
+    }
+
     void remaster_pause(RemasterKey key, ULONGLONG now) {
         namespace rm = openusm::remaster;
         using openusm::world::pause::Menu;
@@ -987,7 +1002,6 @@
             return;
         }
         case Menu::SaveLoad: {
-            namespace sm = openusm::world::save_menu;
             const auto& hookup = front.save_menu;
             const bool save = menu.save_mode();
             rm::Saves page_view;
@@ -1013,18 +1027,15 @@
                 ask->title = page_view.title;
                 ask->sign = rm::Sign::Save;
                 if (const auto message = hookup.message_text()) ask->body = remaster_sink.text(pause_string(front,message));
-                // Links: right, left, centre.
                 const auto buttons = hookup.buttons();
-                const auto label = [&](std::size_t i) { return buttons[i] ? remaster_text(buttons[i]) : std::wstring{}; };
-                if (buttons[1] && buttons[0]) {
-                    ask->left = label(1);
-                    ask->right = label(0);
-                    ask->left_selected = hookup.focused_button() == 1;
+                if (buttons[kSaveNo] && buttons[kSaveYes]) {
+                    ask->left = remaster_text(buttons[kSaveNo]);
+                    ask->right = remaster_text(buttons[kSaveYes]);
+                    ask->left_selected = hookup.focused_button() == kSaveNo;
                 } else {
-                    ask->left = label(2).empty() ? std::wstring(L"Un momento\u2026") : label(2);
+                    ask->left = buttons[kSaveSingle] ? remaster_text(buttons[kSaveSingle]) : L"Un momento\u2026";
                     ask->left_selected = true;
                 }
-                (void)sm::State::Saving;
             }
             remaster_show_saves(std::move(key),page_view,ask);
             return;
@@ -1042,6 +1053,14 @@
                 row.enabled = texts[i].color != pause_ui::kDisabled;
                 row.id = static_cast<int>(i);
                 if (static_cast<int>(i) == menu.selected()) page_view.selected = page_view.rows.size();
+                page_view.rows.push_back(std::move(row));
+            }
+            if (context.can_recover()) {
+                rm::Row row;
+                row.label = remaster_sink.text(front.recovery_label);
+                row.enabled = true;
+                row.id = pause_ui::kRootSlots-1;
+                if (menu.selected() == row.id) page_view.selected = page_view.rows.size();
                 page_view.rows.push_back(std::move(row));
             }
             const auto script = city->campaign ? std::string(city->campaign->chapter->script) : std::string{};
@@ -1445,6 +1464,11 @@
         const bool previous = key == 'Q', next = key == 'E';
         if (front.page == FrontPage::Exit && (key == VK_LEFT || key == VK_RIGHT)) return front_key(key == VK_LEFT ? VK_UP : VK_DOWN);
         if (front.page == FrontPage::Options && key == VK_RIGHT) return front_key(VK_RETURN);
+        if (front.page == FrontPage::Pause && front.pause_menu.active() == Menu::SaveLoad &&
+            front.save_menu_open && front.save_menu.dialog_visible() && (key == VK_LEFT || key == VK_RIGHT)) {
+            remaster_focus_save_answer(key == VK_LEFT ? 0 : 1);
+            return true;
+        }
         if (!front.binding_capture && (previous || next) &&
             (front.page == FrontPage::Audio || front.page == FrontPage::Controls || front.page == FrontPage::Graphics || front.page == FrontPage::Game ||
              front.page == FrontPage::Interfaces)) {
@@ -1558,9 +1582,11 @@
                 if ((id == 1000) != (active == Menu::Status)) front_key('E');
             } else if (active == Menu::SaveLoad && front.save_menu_open) {
                 auto& slots = front.save_menu;
+                // A second click can arrive before the next frame replaces the slot hit boxes.
+                if (slots.dialog_visible() != remaster_asked.has_value()) return true;
                 if (slots.dialog_visible()) {
-                    // 1 is the left link, 0 the right one, 2 the centre.
-                    if (slots.focused_button() < 2 && (id == 0) != (slots.focused_button() == 1)) front_key(id == 0 ? VK_LEFT : VK_RIGHT);
+                    if (remaster_asked->right.empty() != (slots.buttons()[kSaveSingle] != 0)) return true;
+                    if (!remaster_focus_save_answer(id)) return true;
                 } else {
                     for (int i = 0; i < 3 && slots.cursor() != id; ++i) front_key(VK_DOWN);
                     if (slots.cursor() != id) return true;
@@ -2145,6 +2171,16 @@
         play(120);
         hud(L"hud-city");
         expect(remaster_map_shown,"the minimap is missing");
+        front_pause();
+        settle_pause();
+        expect(pause_context().can_recover(),"no recovery in free roam");
+        front_key(VK_UP);
+        expect(frontend->pause_menu.selected() == pause_ui::kRootSlots-1,"Daily Bugle row skipped");
+        frame(L"recovery-spider");
+        front_key(VK_RETURN);
+        const auto roof = openusm::world::vitals::respawn_point(false,2);
+        expect(!front_overlay() && city->hero.body.position == Vec{roof.x,roof.y,roof.z},"recovery missed Daily Bugle");
+        play(60);
         auto& script = *city->roam->state;
         const auto text = script.mission_text;
         script.mission_text = "Persigue a Johnny Storm por toda la ciudad";
@@ -2193,6 +2229,9 @@
         tips_test = false;
         // One shadow into the pause, and the other hero.
         wipe_test = true;
+        // The hidden run skips wipes during play. Present the world once
+        // with wipes on, so wipe_update sees that the previous pause ended.
+        render({});
         front_pause();
         int sweeps = 0;
         for (int i = 0; i < 240; ++i) {

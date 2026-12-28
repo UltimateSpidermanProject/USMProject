@@ -15,4 +15,4 @@ See README.md for the manifest and the modding guide.
 Shader and channels
 
 This GLB keeps the donor materials. Inspect the original base texture before repainting it. If you give a primitive its own embedded base color, edit that image in the GLB and press F6 to reload the model.
-See docs/TEXTURE_SHADERS.md in the OpenUSM folder.
+See docs/TEXTURE_SHADERS.md in the USMProject folder.

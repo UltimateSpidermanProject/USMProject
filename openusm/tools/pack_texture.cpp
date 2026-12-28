@@ -1,4 +1,4 @@
-// Shared retail/OpenUSM texture tool. Same-size edits and explicitly experimental
+// Shared retail/USMProject texture tool. Same-size edits and explicitly experimental
 // append/redirect relocation; no executable patching. Outputs stay in OS temp.
 #include <algorithm>
 #include <cerrno>
@@ -151,11 +151,11 @@ std::string inventory(const Options& o, const Bytes& pack,
 
 std::uint32_t decode_mips(const Bytes& pack, std::size_t row) {
     const auto patch = openusm::format::inspect_pcpack_texture_patch(pack.data(), pack.size(), row);
-    if (!patch) fail("cannot inspect patched DDS for OpenUSM decoding");
+    if (!patch) fail("cannot inspect patched DDS for USMProject decoding");
     for (std::uint32_t mip = 0; mip < patch->dds.header.mip_levels(); ++mip) {
         const auto decoded = openusm::format::decode_dds_image(pack.data() + patch->payload_offset,
             patch->payload_size, mip);
-        if (!decoded) fail("OpenUSM could not decode mip " + std::to_string(mip));
+        if (!decoded) fail("USMProject could not decode mip " + std::to_string(mip));
     }
     return patch->dds.header.mip_levels();
 }
@@ -236,7 +236,7 @@ void preview(const Bytes& pack, const openusm::format::PcPackDirectory& director
         if (row.payload_size < 128) fail("DDS header is truncated");
         const auto decoded = openusm::format::decode_dds_image(
             pack.data() + static_cast<std::size_t>(row.payload_offset), row.payload_size);
-        if (!decoded) fail(std::string("OpenUSM preview: ") + openusm::to_string(decoded.error()));
+        if (!decoded) fail(std::string("USMProject preview: ") + openusm::to_string(decoded.error()));
         if (decoded->rgba.size() > std::numeric_limits<std::uint32_t>::max() - 54u) fail("preview is too large for BMP");
         Bytes bmp(54 + decoded->rgba.size(), 0);
         const auto put = [&](std::size_t at, std::uint32_t value) {

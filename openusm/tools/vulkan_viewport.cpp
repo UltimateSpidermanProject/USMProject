@@ -4,6 +4,7 @@
 #include <volk.h>
 
 #include "vulkan_viewport.h"
+#include "vulkan_devices.h"
 #include "render_stages.h" // gated experiments
 #include "cost_span.h"
 
@@ -28,6 +29,35 @@ void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation)+" (VkResult "+std::to_string(result)+")");
 }
+
+// The Windows Vulkan loader reads these process variables when it builds the
+// instance layer chain. Restore the caller's settings even if creation fails.
+class ScopedLayerSetting {
+public:
+    ScopedLayerSetting(const wchar_t* key, const wchar_t* value, bool append = false) : key_(key) {
+        const DWORD size = GetEnvironmentVariableW(key_,nullptr,0);
+        present_ = size != 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND;
+        if (size) {
+            previous_.resize(size);
+            const auto length = GetEnvironmentVariableW(key_,previous_.data(),size);
+            if (length != size - 1) throw std::runtime_error("Vulkan layer settings changed during startup");
+            previous_.resize(length);
+        }
+        const std::wstring next = append && !previous_.empty() ? previous_ + L"," + value : value;
+        if (!SetEnvironmentVariableW(key_,next.c_str()))
+            throw std::runtime_error("Could not set temporary Vulkan layer filter");
+    }
+    ScopedLayerSetting(const ScopedLayerSetting&) = delete;
+    ScopedLayerSetting& operator=(const ScopedLayerSetting&) = delete;
+    ~ScopedLayerSetting() {
+        if (!SetEnvironmentVariableW(key_,present_ ? previous_.c_str() : nullptr))
+            std::fprintf(stderr,"USMProject: Could not restore Vulkan layer settings\n");
+    }
+private:
+    const wchar_t* key_;
+    bool present_;
+    std::wstring previous_;
+};
 
 template<class T>
 T info(VkStructureType type) {
@@ -364,7 +394,7 @@ static VkImageMemoryBarrier texture_transition(VkImage image, VkImageLayout old_
 void VulkanViewport::State::init(HWND hwnd) {
     check(volkInitialize(),"Load Vulkan runtime");
     auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
-    app.pApplicationName = "OpenUSM";
+    app.pApplicationName = "USMProject";
     std::uint32_t loader_version = VK_API_VERSION_1_0;
     if (vkEnumerateInstanceVersion)
         check(vkEnumerateInstanceVersion(&loader_version),"Query Vulkan loader version");
@@ -386,17 +416,35 @@ void VulkanViewport::State::init(HWND hwnd) {
     instance_info.pApplicationInfo = &app;
     instance_info.enabledExtensionCount = static_cast<std::uint32_t>(instance_extensions.size());
     instance_info.ppEnabledExtensionNames = instance_extensions.data();
-    check(vkCreateInstance(&instance_info,nullptr,&instance),"Create Vulkan instance");
-    volkLoadInstance(instance);
-
+    const auto create_instance = [this,&instance_info] {
+        VkInstance next{};
+        check(vkCreateInstance(&instance_info,nullptr,&next),"Create Vulkan instance");
+        instance = next;
+        volkLoadInstance(instance);
+    };
+    create_instance();
+    const auto devices = enumerate_vulkan_devices([this](std::uint32_t* count, VkPhysicalDevice* out) {
+        const auto capacity = *count;
+        const auto result = vkEnumeratePhysicalDevices(instance,count,out);
+        std::fprintf(stderr,"USMProject Vulkan GPU list capacity=%u returned=%u VkResult=%d\n",
+                     capacity,*count,static_cast<int>(result));
+        return result;
+    }, [this,&create_instance] {
+        // Older AMD switchable graphics layers can truncate a two-GPU list
+        // indefinitely (KhronosGroup/Vulkan-Loader#1165). No surface or device
+        // exists yet. Rebuild the instance once, leaving OBS and NVIDIA alone.
+        std::fprintf(stderr,"USMProject Vulkan: persistent VK_INCOMPLETE, retrying without VK_LAYER_AMD_switchable_graphics\n");
+        vkDestroyInstance(instance,nullptr);
+        instance = VK_NULL_HANDLE;
+        ScopedLayerSetting legacy(L"DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1",L"1");
+        ScopedLayerSetting filter(L"VK_LOADER_LAYERS_DISABLE",L"VK_LAYER_AMD_switchable_graphics",true);
+        create_instance();
+        return true;
+    });
     auto surface_info = info<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
     surface_info.hinstance = GetModuleHandleW(nullptr);
     surface_info.hwnd = hwnd;
     check(vkCreateWin32SurfaceKHR(instance,&surface_info,nullptr,&surface),"Create Vulkan Win32 surface");
-    std::uint32_t count = 0;
-    check(vkEnumeratePhysicalDevices(instance,&count,nullptr),"Count Vulkan devices");
-    std::vector<VkPhysicalDevice> devices(count);
-    check(vkEnumeratePhysicalDevices(instance,&count,devices.data()),"List Vulkan devices");
     for (const auto candidate : devices) {
         std::uint32_t extension_count = 0;
         check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,nullptr),"Count device extensions");

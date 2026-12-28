@@ -5,7 +5,7 @@ One 64-bit executable supports both editions. Choose **Edition** under Options >
 The game saves your choice in `graphics.txt` (`edition` 0 for Original, 1 for Remaster) and restarts.
 The first launch uses Original. In that edition the game draws none of the features below, although `graphics.txt` retains the Remaster settings for next time.
 
-This visual layer runs on top of the OpenUSM viewer. It reads the game state and draws it differently.
+This visual layer runs on top of the USMProject viewer. It reads the game state and draws it differently.
 Missions, physics, combat, the gameplay camera and save files are unaffected.
 All of this is NATIVE code with no corresponding retail address. The original interface remains intact.
 

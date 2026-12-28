@@ -1,4 +1,4 @@
-// USM Mod Tool contributors (MIT). Adaptación NATIVE para OpenUSM.
+// USM Mod Tool contributors (MIT). Adaptación NATIVE para USMProject.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -189,7 +189,7 @@ namespace UsmModTool.Gui
         One useProgram, activeTexture; Int1 uniform1i; Float4 uniform4f;
         uint program; int uDiffuse, uSphere, uTint, uMode;
 
-        // The game's own character shader (as OpenUSM reads it in USM.exe): the texture by the tint of the
+        // The game's own character shader (as USMProject reads it in USM.exe): the texture by the tint of the
         // material, by the alpha of a sphere map that darkens the edges, plus its shine. Then a black shell seen from inside: the ink line.
         const string VertexText = @"#version 120
 uniform vec4 mode; // x: outline, y: darken, z: shine, w: alpha test

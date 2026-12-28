@@ -39,7 +39,7 @@ function Get-Dropped {
 }
 
 Write-Host ''
-Write-Host '  OpenUSM' -ForegroundColor Red
+Write-Host '  USMProject' -ForegroundColor Red
 Write-Host ''
 if (-not $Folder) { $Folder = Get-Dropped }
 if (-not $Folder) {
@@ -63,7 +63,7 @@ if (-not $game) {
   $other = $false
   try { $other = @(Get-ChildItem -LiteralPath $Folder -Recurse -Depth 4 -File -ErrorAction SilentlyContinue |
       Where-Object { $_.Extension -match '^\.(iso|xbe|PS2PACK|XBPACK|GCPACK|gcm)$' } | Select-Object -First 1).Count -gt 0 } catch { }
-  if ($other) { Say 'That looks like a console version. OpenUSM needs the PC one.' 'Eso parece una version de consola. OpenUSM necesita la de PC.' 'Yellow' }
+  if ($other) { Say 'That looks like a console version. USMProject needs the PC one.' 'Eso parece una version de consola. USMProject necesita la de PC.' 'Yellow' }
   Say 'It is the folder that contains USM.exe and Data. If it only has an installer, install the game first.' `
       'Es la carpeta que contiene USM.exe y Data. Si solo tiene un instalador, instala primero el juego.'
   Leave 1

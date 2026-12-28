@@ -1,4 +1,4 @@
-// NATIVE. All writes use the tool folders, OpenUSM's mod library or its isolated profile.
+// NATIVE. All writes use the tool folders, USMProject's mod library or its isolated profile.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -47,11 +47,17 @@ namespace UsmModTool
             Backups=Path.Combine(tool,"Respaldos");
             Output=Path.Combine(tool,"Exportaciones");
             Profiles=Path.Combine(tool,"Perfiles");
-            Launcher=Path.Combine(repo,portable ? "OpenUSM.exe" : "Play.cmd");
+            Launcher=Path.Combine(repo,portable ? "USMProject.exe" : "Play.cmd");
+            if (portable && !File.Exists(Launcher))
+            {
+                // A manager copied into a pre-rename portable install can still start it.
+                var legacy=Path.Combine(repo,"OpenUSM.exe");
+                if (File.Exists(legacy)) Launcher=legacy;
+            }
             Settings=new Settings(Path.Combine(Path.GetDirectoryName(StateFile),"modtool.json"));
             if(Settings["edition"]=="original" || !HasRemaster) Library.Edition="original";
             if(Settings["game"]!="" && Directory.Exists(Settings["game"])) Game=Settings["game"];
-            using (var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenUSM.Examples.zip"))
+            using (var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("USMProject.Examples.zip"))
                 Samples=Package.Archive(s,true).Values.ToDictionary(m=>m.Info.Id);
             foreach (var package in Samples.Values) package.Info.Example=true;
             Reload();

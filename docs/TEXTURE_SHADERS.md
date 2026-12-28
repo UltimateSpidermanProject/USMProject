@@ -1,12 +1,12 @@
 # Which shader will my texture use?
 
-A texture replacement supplies new pixels to an existing material. The material on each mesh section determines how OpenUSM reads those pixels. One image can feed several shaders. A new filename, a suffix such as `_normal`, or a different PNG resolution cannot select a shader.
+A texture replacement supplies new pixels to an existing material. The material on each mesh section determines how USMProject reads those pixels. One image can feed several shaders. A new filename, a suffix such as `_normal`, or a different PNG resolution cannot select a shader.
 
 **Start with the target.** In the [asset browser](modding/index.html), search for the original name or hexadecimal ID. Pick the source pack, then open **Shaders & materials**. Use the **All shaders** filter to find textures by shader. Choose **Mod targets only** to hide frame lists and other references.
 
 ## Read a texture card
 
-- **Source** gives the original width, height and DDS format. These dimensions help preserve proportions. OpenUSM can scale a mod image. Direct edits to a PCPACK have stricter requirements.
+- **Source** gives the original width, height and DDS format. These dimensions help preserve proportions. USMProject can scale a mod image. Direct edits to a PCPACK have stricter requirements.
 - **Shader** is the material name for the rendering technique, such as `usstreet`. **Base map**, **Window map** and **Sphere map** describe what the image does in that material.
 - **Remaster** estimates the lighting category before the game draws a frame. It uses the shader, source pack, original texture and material names, and flags. A window mask can turn individual pixels into glass. Sky, distant geometry and special effects can take separate passes.
 - **UV** shows how the surface samples beyond the image border. Repeating textures need matching edges. Clamped textures stretch their edge pixels. Scroll values are measured in texture widths and heights per second.
@@ -71,7 +71,7 @@ The following rules apply to Vulkan when the corresponding material path is acti
 ## Models, menus and custom shaders
 
 - A GLB primitive without a material keeps the donor material. A primitive with an imported material uses its own base color and embedded PNG. A replacement for the donor diffuse texture may then have no visible effect. A character can still use its donor sphere map.
-- Set `alphaMode` inside the **GLB material**. `OPAQUE` ignores alpha, `MASK` uses `alphaCutoff` (default 0.5), and `BLEND` requests transparency. Export UV0. OpenUSM does not read metallic, roughness, normal or emission maps from this material. Reload model edits with **F6** and reload the scene.
+- Set `alphaMode` inside the **GLB material**. `OPAQUE` ignores alpha, `MASK` uses `alphaCutoff` (default 0.5), and `BLEND` requests transparency. Export UV0. USMProject does not read metallic, roughness, normal or emission maps from this material. Reload model edits with **F6** and reload the scene.
 - For a HUD image or a loading cover, follow the `ui` example. Check the panel's alpha and layout in the menu. World lighting categories do not predict the appearance of a menu.
 - Changing shader code requires an engine build. See the [build guide](BUILDING.md) and the [mod reference](MODS.md) for the supported image and model formats.
 

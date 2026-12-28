@@ -1,4 +1,4 @@
-# Builds OpenUSM from Windows through WSL. Same arguments as build.sh:
+# Builds USMProject from Windows through WSL. Same arguments as build.sh:
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [deps|tests|windows|all] [filter]
 # -Distro picks a WSL distribution other than the default one.
 param([ValidateSet('deps', 'tests', 'windows', 'all')][string]$Mode = 'all', [string]$Filter = '', [string]$Distro = '')

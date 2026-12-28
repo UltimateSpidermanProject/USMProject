@@ -1,4 +1,4 @@
-# OpenUSM mods
+# USMProject mods
 
 **Replacing an image?** Check [Texture shaders and alpha](TEXTURE_SHADERS.md) first. The same image can supply a wall mask, a character highlight or an opaque street surface, depending on its material. In the [asset browser](modding/index.html#q=STR_STREETMID&type=Textures&pack=CITY_ARENA), select a texture and open **Shaders & materials**. A texture change inherits the existing shader. A `shader` field in `mod.json` is invalid.
 
@@ -6,13 +6,13 @@ Use the [Asset browser](modding/index.html) to look up resource names, IDs and p
 
 ## Your first five minutes
 
-1. In OpenUSM Mods, open **Examples** and click **Install** on `example_text`. You can also copy that folder from `openusm/mods_examples` into `openusm/mods`. A standalone viewer launched without the launcher looks for `mods` beside its executable. Check that you have `mods/example_text/mod.json`. Leave `_source` outside the active library.
+1. In USMProject Mods, open **Examples** and click **Install** on `example_text`. You can also copy that folder from `openusm/mods_examples` into `openusm/mods`. A standalone viewer launched without the launcher looks for `mods` beside its executable. Check that you have `mods/example_text/mod.json`. Leave `_source` outside the active library.
 2. Open **Mods** from the main menu. You can also press **M** on the main menu or while paused. On a controller, press **Y** while paused.
 3. Select a mod with **Up** or **Down** and press **Space** to toggle it. In Remaster, press **Down** on the last mod to enter the **2 × 6 action grid** below the list. **Left** or **Right** also moves focus from the list to the actions. Navigate the grid with the arrow keys or D-pad and press **Enter** or **A** to run the selected action. A vertical move past the outer edge returns to the selected mod. You can also click a row or button.
 4. Press **R** to apply your changes. **Escape** closes the menu and discards any unapplied edits. With the English text example active, look for **KEEP PLAYING** and **NEW ADVENTURE**. The Spanish version displays “SEGUIR JUGANDO” and “NUEVA AVENTURA”.
 5. Edit `en.json` or `es.json` in the installed copy, save it as UTF-8 and press **F5** or choose **Apply**. **F6** also requests a model reload. A key assigned under **Controls** retains its gameplay function.
 
-Mods start disabled. The game opens original assets read-only. Mod preferences live in `mods.json` beside `graphics.txt`. Runs with `--hidden` leave those preferences unchanged. To try another library, pass `--mods-dir "D:\my mods"`. To start without loading mods, use `--no-mods`. If OpenUSM closes unexpectedly with mods active, choose **Start without mods** to check the game for one session or **Start with mods** to load your usual selection. Enter starts without mods. Both options keep your saved preferences.
+Mods start disabled. The game opens original assets read-only. Mod preferences live in `mods.json` beside `graphics.txt`. Runs with `--hidden` leave those preferences unchanged. To try another library, pass `--mods-dir "D:\my mods"`. To start without loading mods, use `--no-mods`. If USMProject closes unexpectedly with mods active, choose **Start without mods** to check the game for one session or **Start with mods** to load your usual selection. Enter starts without mods. Both options keep your saved preferences.
 
 ## A complete example
 
@@ -79,7 +79,7 @@ Use `"type": "skin"` to group textures and models or `"type": "model"` for a GLB
 
 For Spider-Man skins and models in **add** mode, leave out `preview.png` to show a portrait of the model wearing the new textures in **Unlockables → Costumes**. The game renders the head and chest from the idle pose. Highlight a tile to inspect the rotating model before equipping it. The gold check stays on the worn suit.
 
-For custom artwork, place a valid `preview.png` beside `mod.json`. It takes priority in the tile and appears in the large Remaster preview before equipping. Keep important details near the center. The Remaster tile is 164 × 116 design units. The generated portrait is 328 × 232 and stays in memory. OpenUSM never writes it to the mod folder.
+For custom artwork, place a valid `preview.png` beside `mod.json`. It takes priority in the tile and appears in the large Remaster preview before equipping. Keep important details near the center. The Remaster tile is 164 × 116 design units. The generated portrait is 328 × 232 and stays in memory. USMProject never writes it to the mod folder.
 
 After editing the texture, press **F5**. After changing a GLB, press **F6** and reopen Costumes. For a quick test, enable two added suits that change the same body texture. The two tiles should show different colors, and switching the highlighted tile should leave the equipped model unchanged.
 
@@ -149,9 +149,9 @@ $env:TEMP = $env:TMP = $testDir
 - A topology change can prevent facial expressions from working. An existing mesh instance may need a scene reload. Geometry-only replacements use the donor materials.
 - Share only your own files. Keep private exports and original game packs out of the examples.
 
-## OpenUSM Mods
+## USMProject Mods
 
-From the repository root, run **Mods.cmd** to open the manager. If it has not been built yet, run [BUILD.bat](BUILDING.md#on-windows-buildbat) first. **Play.cmd** opens the game. Both use the library in `openusm/mods` and the profile in `%LOCALAPPDATA%\OpenUSM`.
+Run **Mods.cmd** to open the manager and **USMProject.exe** to open the launcher. If you downloaded the source code, run [BUILD.bat](BUILDING.md#on-windows-buildbat) first. Both use the library in `openusm/mods` and the profile in `%LOCALAPPDATA%\OpenUSM`.
 
 The examples are embedded in the manager and available in `openusm/mods_examples`. Collector's Edition extras work with every example disabled. To try a package, install it from **Examples**, enable it in **Library** and click **Save**. If you install and enable both conflict examples, the later row takes priority. Open **Conflicts** to check the result after reordering them.
 
@@ -164,7 +164,7 @@ Start with [Sound lookup](modding/index.html#q=FE_MM_ACCEPT). Search for `FE_MM_
 | `ALIASED_SOUND_FE_MM_ACCEPT` | `0x4EEDD2AD` | The Mods menu requests this wave directly for its confirmation sound. Use this target to test `example_sound`. |
 | `FE_MM_ACCEPT` | `0x49D2C453` | Use this target when the caller requests the alias. Its GLOBAL record selects the same wave with a gain multiplier of 0.5 and a pitch multiplier of 1. |
 
-OpenUSM checks for a direct wave first. If it finds none, it resolves one alias through the GLOBAL table in `GAME.PCPACK`. The mod lookup uses the original request ID. A replacement for the wave therefore leaves requests made through `FE_MM_ACCEPT` unchanged, and replacing that alias leaves direct requests unchanged. Other aliases that share the wave keep their own behavior.
+USMProject checks for a direct wave first. If it finds none, it resolves one alias through the GLOBAL table in `GAME.PCPACK`. The mod lookup uses the original request ID. A replacement for the wave therefore leaves requests made through `FE_MM_ACCEPT` unchanged, and replacing that alias leaves direct requests unchanged. Other aliases that share the wave keep their own behavior.
 
 The shipped `example_sound` example uses a short test click for the direct request.
 

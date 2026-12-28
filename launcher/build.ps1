@@ -1,10 +1,10 @@
-﻿param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable)
+param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable)
 $ErrorActionPreference = 'Stop'
 if(!$Compiler){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ throw 'The .NET Framework compiler was not found.' }
 [void][IO.Directory]::CreateDirectory($Destination)
-$exe=Join-Path $Destination "OpenUSM.exe"
+$exe=Join-Path $Destination "USMProject.exe"
 $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',"/out:$exe","/resource:$PSScriptRoot\pc-files.tsv,pc.tsv")
 if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
@@ -31,5 +31,5 @@ if(!$Portable -and $Cover){
     $opts+="/resource:$preview,rooftop.jpg"
 }
 & $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
-if($LASTEXITCODE){ throw "Could not compile OpenUSM.exe (exit code $LASTEXITCODE)." }
+if($LASTEXITCODE){ throw "Could not compile USMProject.exe (exit code $LASTEXITCODE)." }
 Write-Output $exe

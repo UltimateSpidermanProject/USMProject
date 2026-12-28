@@ -172,7 +172,7 @@ Bytes build(PcmeshBytes payload, const PcmeshMesh& mesh, const DecodedPcMesh& ge
     roots.push_back(std::to_string(nodes.size()));
     nodes.push_back("{\"name\":" + quote(mesh.name.text()) + ",\"mesh\":0" +
         (joints.empty() ? "}" : ",\"skin\":0}"));
-    std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"OpenUSM pack_model\"},\"scene\":0,"
+    std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"USMProject pack_model\"},\"scene\":0,"
         "\"scenes\":[{\"nodes\":" + list(roots) + "}],\"nodes\":" + list(nodes) +
         ",\"meshes\":[{\"primitives\":" + list(primitives) + "}],\"materials\":" + list(materials);
     if (!joints.empty()) {

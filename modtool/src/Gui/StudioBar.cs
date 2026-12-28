@@ -23,7 +23,7 @@ namespace UsmModTool.Gui
             internal StudioLogo()
             {
                 DoubleBuffered = ResizeRedraw = true; TabStop = false;
-                AccessibleName = "OpenUSM Mods";
+                AccessibleName = "USMProject Mods";
                 AccessibleRole = AccessibleRole.StaticText;
             }
             protected override void OnPaint(PaintEventArgs e)
@@ -56,7 +56,7 @@ namespace UsmModTool.Gui
                 using (var face = new FontFamily("Segoe UI"))
                 using (var fit = new Matrix())
                 {
-                    word.AddString("OPENUSM",face,(int)(FontStyle.Bold|FontStyle.Italic),28f,new Point(0,0),StringFormat.GenericTypographic);
+                    word.AddString("USMProject",face,(int)(FontStyle.Bold|FontStyle.Italic),28f,new Point(0,0),StringFormat.GenericTypographic);
                     var box=word.GetBounds();
                     int left=S(15);
                     float ht=S(16);

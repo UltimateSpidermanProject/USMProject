@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds OpenUSM and runs its unit tests. Linux or WSL (Ubuntu 22.04 is the
+# Builds USMProject and runs its unit tests. Linux or WSL (Ubuntu 22.04 is the
 # tested toolchain). No game data is needed to build.
 #
 #   scripts/build.sh deps              say which packages are missing
@@ -123,7 +123,7 @@ build_windows() {
     "-DOPENUSM_GAME_ICON=$icon"
   # The game's movie decoder (binkw32.dll) is 32-bit, so its helper is too.
   if [ -n "$icon" ]; then
-    (cd "$OBJ/windows" && i686-w64-mingw32-windres -i OpenUSM.rc -O coff -o bridge_icon.o)
+    (cd "$OBJ/windows" && i686-w64-mingw32-windres -i USMProject.rc -O coff -o bridge_icon.o)
     bridge_resources+=("$OBJ/windows/bridge_icon.o")
   fi
   i686-w64-mingw32-g++ -std=c++17 -O2 -municode -mwindows -static "$SRC/tools/movie_bridge32.cpp" \

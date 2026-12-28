@@ -1,4 +1,4 @@
-// USM Mod Tool contributors (MIT). Adaptación NATIVE para OpenUSM.
+// USM Mod Tool contributors (MIT). Adaptación NATIVE para USMProject.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,7 +30,7 @@ namespace UsmModTool.Core
         public Mat At(int frame, int bone) { var m = new float[16]; Array.Copy(Matrices, (frame * Bones + bone) * 16, m, 0, 16); return new Mat(m); }
     }
 
-    /// <summary>The animations of the whole game. usm_anim.dll (the decoder of OpenUSM, sources in src/Anim) reads the compressed data.</summary>
+    /// <summary>The animations of the whole game. usm_anim.dll (the decoder of USMProject, sources in src/Anim) reads the compressed data.</summary>
     public sealed class Animations
     {
         const string Dll = "usm_anim.dll";

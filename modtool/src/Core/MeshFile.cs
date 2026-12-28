@@ -1,4 +1,4 @@
-// USM Mod Tool contributors (MIT). Adaptación NATIVE para OpenUSM.
+// USM Mod Tool contributors (MIT). Adaptación NATIVE para USMProject.
 using System;
 using System.Collections.Generic;
 using System.Linq;

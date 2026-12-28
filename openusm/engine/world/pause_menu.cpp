@@ -431,8 +431,11 @@ void PauseMenu::root_cross(const Context& context) {
         if (!context.hero_switch_blocked)
             open_dialog(context.hero == 1 ? kBodySpideyToVenom : kBodyVenomToSpidey, true);
         break;
-    case 9:  // the blank slot resumes (OnTriangle)
-        start_transition(21);
+    case 9:  // the blank slot resumes (OnTriangle) unless the viewer offered recovery
+        if (context.can_recover()) {
+            sounds_.push_back(Sound::PsAccept);
+            commands_.push_back(Command::ReturnToBugle);
+        } else start_transition(21);
         break;
     default: break;
     }

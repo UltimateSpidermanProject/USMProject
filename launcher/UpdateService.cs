@@ -21,26 +21,13 @@ internal sealed class UpdateService:IDisposable {
     internal event Action Changed;
     bool disposed;
     CancellationTokenSource pending;
+    UpdatePackage ready;
 
     internal UpdateService(){
         try{
             // A source checkout may contain locally built binaries. Require opt-in there.
             Automatic=File.Exists(Setting)?File.ReadAllText(Setting).Trim()=="on":UpdatePackage.IsPortable(Game.Home);
         }catch(IOException){}catch(UnauthorizedAccessException){}
-    }
-    // Launching a game closes the menu without swapping any files. Finish a
-    // verified download on the next normal launch, including when offline.
-    internal static bool ResumePending(){
-        string manifest=Path.Combine(Cache,"release.update");
-        if(!File.Exists(manifest) || !File.Exists(Path.Combine(Cache,"release.zip")) ||
-            File.Exists(Path.Combine(Cache,"failed.txt")))return false;
-        try{
-            using(var service=new UpdateService()){
-                if(!service.Automatic || !UpdateInstaller.ReadManifest(manifest).Newer)return false;
-                UpdateInstaller.Launch(true);
-                return true;
-            }
-        }catch(Exception){return false;}
     }
     void Show(UpdatePhase phase){
         Phase=phase;
@@ -85,7 +72,7 @@ internal sealed class UpdateService:IDisposable {
             Percent=100;
             // A downloaded package may come from the local cache. Only a live
             // comparison with the signed release can confirm the installed version.
-            if(release.Newer)phase=UpdatePhase.Ready;
+            if(release.Newer){ready=release;phase=UpdatePhase.Ready;}
             else{
                 CheckedAt=DateTime.Now;
                 phase=release.MatchesInstalled?UpdatePhase.Current:UpdatePhase.Ahead;
@@ -189,9 +176,10 @@ internal sealed class UpdateService:IDisposable {
         }
         throw new InvalidDataException("Too many redirects.");
     }
-    internal bool Apply(bool restart){
-        if(disposed || Phase!=UpdatePhase.Ready)return false;
-        try{UpdateInstaller.Launch(restart);return true;}
+    // Only the player's "Restart and update" action can start installation.
+    internal bool Apply(){
+        if(disposed || Phase!=UpdatePhase.Ready || ready==null)return false;
+        try{UpdateInstaller.Launch(ready);return true;}
         catch(UpdateInstaller.BusyException){Show(UpdatePhase.Busy);}
         catch(Exception){Show(UpdatePhase.Failed);}
         return false;

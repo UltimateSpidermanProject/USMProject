@@ -4,6 +4,9 @@ Building never needs game data. Playing does, and so do some of the tests, which
 
 ## On Windows: BUILD.bat
 
+To play without compiling, choose the Windows ZIP for your edition on the [latest release page](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). If there are two ZIPs for that edition, choose the one ending in `-Portable.zip`.
+Extract it into a new folder outside both the source tree and your game folder. Open `USMProject.exe` and select your PC game folder.
+
 When updating a build made with a localized compiler from before the container reader change, set `CLEAN=1` for the first build. Older Ninja caches may have missed header dependencies. A new checkout requires no extra steps.
 
 The Windows build places the [distribution notices](LICENSING.md) in `build/windows/licenses/` and beside the mod manager in `modtool/bin/licenses/`. Keep them with the corresponding binaries.
@@ -16,14 +19,15 @@ Double-click `BUILD.bat`. It uses Microsoft's C++ tools, Visual Studio 2022 or l
 | `build\windows\movie_bridge32.exe` | Plays the movies. It has 32 bits, like the decoder that comes with the game, and must stay next to it. |
 | `build\windows\usm_anim.dll` | Animation decoder of the mod manager |
 | `build\windows\pack_texture.exe`, `pack_model.exe` | Command-line tools for [textures](PCPACK_TEXTURE_TOOLS.md) and [models](PCPACK_MODEL_MODDING.md) |
-| `modtool\bin\OpenUSMMods.exe` | The mod manager |
+| `modtool\bin\USMProjectMods.exe` | The mod manager |
 
 `BUILD.bat all` adds the unit tests and the rest of the tools. The log is `build\build.log`. It builds again only what changed;
 `set CLEAN=1` before it starts over, and `set JOBS=2` limits the parallel jobs on computers with little memory.
 
-If Ninja cannot load `build.ninja` or `CMakeFiles\rules.ninja`, the script asks CMake to regenerate the files once.
-If the same error returns, close other builds and extract the source ZIP into a new writable folder. Run `BUILD.bat` there.
-If it still fails, include the first error from `build\build.log` in your report. Remove personal folder names before posting.
+If Ninja cannot read `build.ninja` or `CMakeFiles\rules.ninja`, the log identifies the file and CMake regenerates it once.
+If the problem persists or Ninja is missing, the script uses Microsoft NMake in `build\obj-win-nmake`.
+This build uses the same compiler and output folders, but runs one job at a time. Compiler and linker errors stop the build immediately.
+If the build fails, include the first error from `build\build.log` in your report. Remove personal folder names before posting.
 
 If the tools are missing, it offers two ways:
 
@@ -35,7 +39,7 @@ Nothing else is needed. The Vulkan headers and Volk are in `openusm/third_party`
 
 ## Launcher and file verification
 
-The Windows build also generates `OpenUSM.exe` in the project root. Start it and select the installation folder containing `USM.exe` and `Data`. The launcher checks the files against its reference catalog. After verification, choose Original or Remaster. Both editions use the same local files and save data.
+The Windows build also generates `USMProject.exe` in the project root. Start it and select the installation folder containing `USM.exe` and `Data`. The launcher checks the files against its reference catalog. After verification, choose Original or Remaster. Both editions use the same local files and save data.
 
 The launcher stores the selected path in `game_folder.txt` and caches verification results under `.launcher/`. Both are ignored by version control. Use **Verify files** to run the full check again. A patched or localized installation can differ from the reference edition. Avoid replacing your game files to match an unexpected check result.
 
@@ -74,7 +78,7 @@ Everything looks for a folder with `Data\packs\amalga_PC.PAK`, in this order:
 3. `pc\`
 4. any folder directly inside `pc\`
 
-Git ignores `game_folder.txt` and `pc\`. OpenUSM opens those files for reading only. The mod manager can use another folder, chosen in its settings.
+Git ignores `game_folder.txt` and `pc\`. USMProject opens those files for reading only. The mod manager can use another folder, chosen in its settings.
 
 ## Tests
 

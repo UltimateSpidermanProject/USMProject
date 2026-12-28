@@ -1,4 +1,4 @@
-// A small C door to the animation decoder of OpenUSM, for the viewer of USM Mod Tool.
+// A small C door to the animation decoder of USMProject, for the viewer of USM Mod Tool.
 #include <cstring>
 #include <memory>
 

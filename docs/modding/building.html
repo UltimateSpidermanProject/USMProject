@@ -1,9 +1,10 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Building · OpenUSM Modding</title><link rel="stylesheet" href="site.css"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Building · USMProject Modding</title><link rel="icon" href="../media/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="site.css"></head><body>
 <a class="skip" href="#content">Skip to content</a>
-<header><div class="wrap top"><a href="../index.html" class="brand" aria-label="OpenUSM home"><span>OPEN</span>USM <small>MODDING</small></a>
+<header><div class="wrap top"><a href="../index.html" class="brand" aria-label="USMProject home"><span>USM</span>Project <small>MODDING</small></a>
 <nav aria-label="Modding"><a href="index.html">Asset browser</a><a href="guide.html">First mod</a><a href="shaders.html">Shaders</a><a href="guide.html#guides">Reference</a><a class="home" href="../index.html">Project home</a></nav></div></header>
 <main class="wrap" id="content" tabindex="-1"><article class="paper">
 <a href="guide.html#guides">← All guides</a><h1 id="building-and-testing">Building and testing</h1>
+<p>To play without compiling, download the Windows ZIP for your edition from the <a href="https://github.com/UltimateSpidermanProject/USMProject/releases/latest">latest stable release</a>. Extract the complete ZIP and open the included launcher.</p>
 <p>These instructions apply to a source checkout of the engine. The website contains the modding guides and catalog. <a href="../index.html#progress">Check project status</a>.</p>
 <details class="contents"><summary>On this page</summary><ul><li><a href="#on-windows-build.bat">On Windows: BUILD.bat</a></li><li><a href="#changing-a-shader">Changing a shader</a></li><li><a href="#from-linux-or-wsl">From Linux or WSL</a></li><li><a href="#where-the-game-is">Where the game is</a></li><li><a href="#tests">Tests</a></li><li><a href="#game-files-stay-on-your-pc">Game files stay on your PC</a></li><li><a href="#options-of-the-cmake-project">Options of the CMake project</a></li></ul></details>
 <p>Building never needs game data. Playing does, and so do some of the tests, which are skipped without it.</p>
@@ -17,6 +18,10 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>USMProject.exe</code></td>
+<td>The launcher. Select the folder containing <code>USM.exe</code> and <code>Data</code> to verify your installation.</td>
+</tr>
 <tr>
 <td><code>build\windows\asset_viewer_win32.exe</code></td>
 <td>The game and the model viewer. The name is historical.</td>
@@ -34,13 +39,14 @@
 <td>Command-line tools for textures and <a href="models.html">models</a></td>
 </tr>
 <tr>
-<td><code>modtool\bin\OpenUSMMods.exe</code></td>
+<td><code>modtool\bin\USMProjectMods.exe</code></td>
 <td>The mod manager</td>
 </tr>
 </tbody>
 </table>
 <p><code>BUILD.bat all</code> adds the unit tests and the rest of the tools. The log is <code>build\build.log</code>. It builds again only what changed;
 <code>set CLEAN=1</code> before it starts over, and <code>set JOBS=2</code> limits the parallel jobs on computers with little memory.</p>
+<p>If Ninja cannot read <code>build.ninja</code> or <code>CMakeFiles\rules.ninja</code>, CMake regenerates them once. If the problem persists or Ninja is missing, the script tries Microsoft NMake in <code>build\obj-win-nmake</code>. This runs one job at a time. Compiler and linker errors still stop the build.</p>
 <p>If the tools are missing, it offers two ways:</p>
 <ul>
 <li><strong>winget</strong>, included in Windows, installs <em>Visual Studio Build Tools 2022</em> from Microsoft, version 17.14.47, with the C++ workload. It checks the
@@ -98,7 +104,7 @@ refuses to run a script, start it with <code>powershell -ExecutionPolicy Bypass 
 <li><code>pc\</code></li>
 <li>any folder directly inside <code>pc\</code></li>
 </ol>
-<p>Git ignores <code>game_folder.txt</code> and <code>pc\</code>. OpenUSM opens those files for reading only. The mod manager can use another folder, chosen in its settings.</p>
+<p>Git ignores <code>game_folder.txt</code> and <code>pc\</code>. USMProject opens those files for reading only. The mod manager can use another folder, chosen in its settings.</p>
 <h2 id="tests">Tests</h2>
 <p><code>scripts\test.ps1</code> runs on Windows, after <code>BUILD.bat all</code> or <code>scripts\build.ps1 windows</code>: the unit tests plus hidden runs of the game itself (city, Venom,
 first mission, a cut scene, menus). It uses its own profile in <code>build\windows\test</code>, so it does not touch your saves. Without game data the

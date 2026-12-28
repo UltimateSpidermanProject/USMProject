@@ -57,9 +57,9 @@ try {
         }
     }
 } finally { $zip.Dispose() }
-$exe=Join-Path $output 'OpenUSMMods.exe'
+$exe=Join-Path $output 'USMProjectMods.exe'
 $icon=if($env:OPENUSM_GAME_ICON){(Get-Item -LiteralPath $env:OPENUSM_GAME_ICON).FullName}else{"$src\icon.ico"}
-$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$icon","/win32manifest:$src\app.manifest","/resource:$zipfile,OpenUSM.Examples.zip")
+$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$icon","/win32manifest:$src\app.manifest","/resource:$zipfile,USMProject.Examples.zip")
 foreach($assembly in 'mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions','System.Web','System.Xml','System.Data','System.IO.Compression','System.IO.Compression.FileSystem','System.Numerics'){
     $file=Join-Path $References "$assembly.dll"
     if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing: $file"}
@@ -75,7 +75,7 @@ if(Test-Path -LiteralPath $anim){
     $licenses=Join-Path (Split-Path -Parent $anim) 'licenses'
     if(Test-Path -LiteralPath $licenses){Copy-Item -LiteralPath $licenses -Destination $output -Recurse -Force}
 }
-else{Write-Output "Without $anim the viewer does not play animations: build OpenUSM first."}
+else{Write-Output "Without $anim the viewer does not play animations: build USMProject first."}
 Write-Output "$exe  /  $(@($examples).Count) examples"
 if($Test){
     $result=Start-Process -FilePath $exe -WindowStyle Hidden -WorkingDirectory $output -Wait -PassThru -ArgumentList '--self-test'

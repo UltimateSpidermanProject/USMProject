@@ -8,7 +8,7 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 
 | Component | License | Packaged file |
 | --- | --- | --- |
-| USMProject engine | [OpenUSM Noncommercial License 1.0][engine] | `OpenUSM.txt` |
+| USMProject engine | [OpenUSM Noncommercial License 1.0][engine] | `USMProject.txt` |
 | Desktop mod manager | [MIT][manager] | `Mod-manager-MIT.txt` |
 | volk 1.2.198 | [MIT][volk] | `Volk-MIT.txt` |
 | Vulkan headers 1.3.204 | [Apache-2.0][vulkan] | `Vulkan-Apache-2.0.txt` |

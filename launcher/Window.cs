@@ -27,7 +27,7 @@ sealed partial class MenuWindow:Form {
     internal bool HasArtwork {get{return art!=null;}}
     readonly List<TextId> menu=new List<TextId>();
     int selected,hot=-1,completed;
-    bool checking,starting,languages,updateMenu,applying;
+    bool checking,starting,languages,updateMenu;
     string status="",examining="";
     static readonly Color White=Color.FromArgb(246,249,255);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -71,9 +71,6 @@ sealed partial class MenuWindow:Form {
         };
         FormClosed+=(s,e)=>{
             if(checkTask!=null)checkTask.Cancel();
-            // Launching the game also closes this window. Leave staged files for next time.
-            if(!starting && !applying && updates.Automatic && updates.Phase==UpdatePhase.Ready &&
-               e.CloseReason==CloseReason.UserClosing)updates.Apply(false);
         };
         Rebuild();
     }
@@ -215,8 +212,7 @@ sealed partial class MenuWindow:Form {
             case TextId.CheckNow:updates.CheckNow();return;
             case TextId.AutoDownload:updates.SetAutomatic(!updates.Automatic);return;
             case TextId.Restart:
-                applying=updates.Apply(true);
-                if(applying)Close();
+                if(updates.Apply())Close();
                 return;
             case TextId.Verify:Inspect(copy.Root,true,null);return;
             case TextId.Original:case TextId.Remaster:Inspect(copy.Root,false,menu[i]);return;
@@ -320,7 +316,7 @@ sealed partial class MenuWindow:Form {
     }
     string UpdateHint(){
         switch(updates.Phase){
-            case UpdatePhase.Ready:return T(updates.Automatic?TextId.InstallOnExit:TextId.RestartHint);
+            case UpdatePhase.Ready:return T(TextId.RestartHint);
             case UpdatePhase.Offline:return T(TextId.OfflineHint);
             case UpdatePhase.Busy:return T(TextId.BusyHint);
             case UpdatePhase.Failed:return T(TextId.FailedHint);
