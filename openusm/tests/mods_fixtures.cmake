@@ -1,0 +1,15 @@
+# NATIVE: include the two synthetic meshes only in the tests. The target
+# runs on Windows where a cross-compiler's __FILE__ is not a usable path.
+function(openusm_mods_fixtures)
+  set(output "// Generated from original example meshes. Test data only.\n")
+  foreach(which IN ITEMS example_model example_rigged_model)
+    set(file "${CMAKE_CURRENT_SOURCE_DIR}/mods_examples/${which}/model.glb")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+    file(READ "${file}" bytes HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," bytes "${bytes}")
+    string(APPEND output "static constexpr unsigned char ${which}[] = { ${bytes} };\n")
+  endforeach()
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mods_fixtures.h" CONTENT "${output}")
+  set_property(SOURCE tests/test_mods.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+endfunction()
+openusm_mods_fixtures()

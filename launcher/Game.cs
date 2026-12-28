@@ -1,0 +1,187 @@
+// NATIVE. The launcher's only input from a PC installation is read-only data.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace OpenUSM {
+internal sealed class Inspection {
+    internal string Root;
+    internal int Count;
+    internal int Hashed;
+    internal readonly List<string> Errors=new List<string>();
+    internal bool Valid { get { return Root!=null && Count>0 && Errors.Count==0; } }
+}
+internal static class Game {
+    internal static readonly string Home=AppDomain.CurrentDomain.BaseDirectory;
+    internal static readonly string Bin=Path.Combine(Home,"build","windows");
+    internal static string Viewer {
+        get {
+            var installed=Path.Combine(Bin,"OpenUSM.Game.exe");
+            return File.Exists(installed)?installed:Path.Combine(Bin,"asset_viewer_win32.exe");
+        }
+    }
+    internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
+    internal static readonly string Cache=Path.Combine(Home,".launcher");
+    internal static readonly string Report=Path.Combine(Cache,"validacion.txt");
+    internal static readonly string Mods=Path.Combine(Home,"openusm","mods");
+#if ORIGINAL
+    internal static readonly bool HasRemaster=false;
+#else
+    internal static readonly bool HasRemaster=true;
+#endif
+    internal static bool Built { get { return File.Exists(Viewer) && File.Exists(Path.Combine(Bin,"movie_bridge32.exe")); } }
+    internal static Bitmap EmbeddedArt(string name) {
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(name)){
+            if(stream!=null)using(var image=new Bitmap(stream))return new Bitmap(image);
+        }
+        return null;
+    }
+    internal static Bitmap Background(string root) {
+        // An explicit build-time cover takes precedence over the installed comic.
+        return EmbeddedArt("loading.png") ?? ComicCover.Read(root);
+    }
+    internal static readonly string[] Files=Load();
+    static string[] Load(){
+        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("pc.tsv"),Encoding.UTF8))
+            return reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+    }
+    static bool LooksLike(string path) {
+        return Directory.Exists(Path.Combine(path,"Data","packs","pc")) || File.Exists(Path.Combine(path,"Data","packs","amalga_PC.PAK"));
+    }
+    internal static string Resolve(string input) {
+        if(String.IsNullOrWhiteSpace(input))return null;
+        string path=Path.GetFullPath(input.Trim().Trim('"'));
+        if(File.Exists(path))path=Path.GetDirectoryName(path);
+        if(!Directory.Exists(path))return null;
+        var dir=new DirectoryInfo(path);
+        for(int i=0;i<6 && dir!=null;i++,dir=dir.Parent)if(LooksLike(dir.FullName))return dir.FullName;
+        return Directory.EnumerateDirectories(path).FirstOrDefault(LooksLike);
+    }
+    internal static string Find() {
+        // Automatic startup is only for a folder the player has already selected.
+        try{return File.Exists(Config)?File.ReadAllText(Config).Trim():null;}
+        catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+    }
+    internal static void Save(string file,string contents){
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            File.WriteAllText(temp,contents,new UTF8Encoding(false));
+            if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    static string Hash(string path) {
+        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan))
+        using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","").ToLowerInvariant();
+    }
+    internal static Inspection Check(string input,bool full,Action<int,string> progress,CancellationToken token) {
+        var result=new Inspection();
+        try {
+            string dir=Resolve(input);
+            result.Root=dir;
+            if(dir==null) {
+                result.Errors.Add(Words.Get(TextId.Choose));
+                return result;
+            }
+            string state=Path.Combine(Cache,"archivos.tsv");
+            var known=new HashSet<string>();
+            if(!full && File.Exists(state)){
+                string[] lines=File.ReadAllLines(state);
+                if(lines.Length>0 && lines[0]==dir)known=new HashSet<string>(lines.Skip(1));
+            }
+            var next=new StringBuilder().AppendLine(dir);
+            int done=0, hashed=0;
+            var errors=new string[Files.Length];
+            var stamps=new string[Files.Length];
+            Parallel.For(0,Files.Length,new ParallelOptions {MaxDegreeOfParallelism=3,CancellationToken=token},i=>{
+                string[] f=Files[i].Split('\t');string file=f[0].Replace('/',Path.DirectorySeparatorChar);
+                try{
+                    var info=new FileInfo(Path.Combine(dir,file));
+                    if(!info.Exists)errors[i]=Words.Get(TextId.Missing)+" "+file;
+                    else if(info.Length!=long.Parse(f[1]))errors[i]=Words.Get(TextId.Size)+" "+file;
+                    else {
+                        string k=file+"\t"+f[1]+"\t"+f[2]+"\t"+info.LastWriteTimeUtc.Ticks+"\t"+info.CreationTimeUtc.Ticks;
+                        if(full || !known.Contains(k) || file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) {
+                            Interlocked.Increment(ref hashed);
+                            if(Hash(info.FullName)!=f[2])errors[i]=Words.Get(TextId.Changed)+" "+file;
+                        }
+                        stamps[i]=k;
+                    }
+                }catch(Exception ex){errors[i]=file+" — "+ex.Message;}
+                int n=Interlocked.Increment(ref done);
+                if(progress!=null && (n%9==0 || n==Files.Length))progress(n,Path.GetFileName(file));
+            });
+            result.Hashed=hashed;result.Count=done;
+            result.Errors.AddRange(errors.Where(x=>x!=null));
+            token.ThrowIfCancellationRequested();
+            if(result.Valid) {
+                foreach(string s in stamps)next.AppendLine(s);
+                Save(state,next.ToString());
+            }
+        }catch(OperationCanceledException){throw;}
+         catch(Exception e){result.Errors.Add(e.GetBaseException().Message);}
+        if(!result.Valid) {
+            try{Save(Report,(result.Root??input)+Environment.NewLine+String.Join(Environment.NewLine,result.Errors));}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        return result;
+    }
+    static string Q(string path){return "\""+path+"\"";}
+    internal static ProcessStartInfo StartInfo(Inspection result,bool remaster) {
+        if(!result.Valid)throw new InvalidOperationException(Words.Get(TextId.SelectPC));
+        if(remaster && !HasRemaster)throw new InvalidOperationException(Words.Get(TextId.OnlyOriginal));
+        if(!Built)throw new FileNotFoundException(Words.Get(TextId.Build));
+        string args="--game "+Q(Path.Combine(result.Root,"Data","packs","pc"))+" --renderer vulkan "+
+                    (remaster?"--remaster-ui --picture 3":"--retail-ui --picture 0");
+        Directory.CreateDirectory(Mods);
+        args+=" --language "+Words.Code+" --dev-menu --mods-dir "+Q(Mods);
+        var start=new ProcessStartInfo(Viewer,args){WorkingDirectory=Bin,UseShellExecute=false,CreateNoWindow=true};
+        foreach(string k in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
+            if(k.StartsWith("OPENUSM_",StringComparison.OrdinalIgnoreCase))start.EnvironmentVariables.Remove(k);
+        return start;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [STAThread] public static int Main(string[] args) {
+        SetProcessDPIAware();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        try {
+            Words.Load();
+            if(args.Length>0 && (args[0]=="--validate" || args[0]=="--test" || args[0]=="--snapshot")) {
+                if(args.Length>=4){
+                    int language=Array.IndexOf(Words.Codes,args[3]);
+                    if(language<0)return 3;
+                    Words.Current=language;
+                }
+                var check=Check(args.Length>1?args[1]:Find(),args[0]=="--validate",null,CancellationToken.None);
+                if(args[0]=="--test" && check.Valid){
+                    foreach(bool rem in HasRemaster?new[]{false,true}:new[]{false}){
+                        var info=StartInfo(check,rem);
+                        if(!info.Arguments.Contains("--language "+Words.Code+" "))return 6;
+                        if(!info.Arguments.Contains(rem?"--remaster-ui --picture 3":"--retail-ui --picture 0"))return 5;
+                    }
+                    using(var art=Background(check.Root))if(art==null)return 7;
+                }
+                if(args[0]=="--snapshot")using(var win=new MenuWindow(null)){win.Snapshot(args[2],check,args.Length>4 && args[4]=="languages");}
+                if(args.Length>2 && args[0]!="--snapshot")Save(Path.GetFullPath(args[2]),"Files "+check.Count+" / "+Files.Length+"\r\nSHA-256 "+check.Hashed+"\r\n"+String.Join("\r\n",check.Errors));
+                return check.Valid?0:2;
+            }
+            Application.Run(new MenuWindow(args.Length>0?args[0]:Find()));return 0;
+        } catch(Exception ex){
+            if(args.Length>0 && args[0].StartsWith("--")){
+                try{Save(Path.Combine(Cache,"diagnostic.txt"),ex.ToString());}catch(IOException){}
+                return 4;
+            }
+            MessageBox.Show(ex.GetBaseException().Message,"OpenUSM",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;
+        }
+    }
+}
+}

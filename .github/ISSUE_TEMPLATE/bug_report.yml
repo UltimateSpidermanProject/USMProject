@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a crash, rendering issue or difference from the PC game.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please keep game files, save data and personal information out of the report.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Start with the chapter or menu, then list the actions that trigger it.
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options: [Original, Remaster, Both, Unsure]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or build version
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Windows version, graphics card and driver
+  - type: textarea
+    id: mods
+    attributes:
+      label: Enabled mods
+      description: List any active mods and whether the issue also occurs with mods disabled.

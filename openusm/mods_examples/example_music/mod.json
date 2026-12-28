@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.musica",
+  "name": "Silent Menu",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "music",
+  "description": {
+    "en": "Replaces the main menu theme with one second of silence. Menu sound effects remain audible.",
+    "es": "Sustituye el tema del menú por un segundo de silencio. Los efectos del menú se siguen oyendo.",
+    "fr": "Remplace la musique du menu par une seconde de silence. Les effets sonores restent audibles.",
+    "de": "Ersetzt das Hauptmenüthema durch eine Sekunde Stille. Die Menügeräusche bleiben hörbar.",
+    "it": "Sostituisce il tema del menu con un secondo di silenzio. Gli effetti sonori restano udibili."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "music",
+      "target": "FE_MUSIC_MAINMENU",
+      "file": "sample.wav"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+# Building and testing
+
+Building never needs game data. Playing does, and so do some of the tests, which are skipped without it.
+
+## On Windows: BUILD.bat
+
+When updating a build made with a localized compiler from before the container reader change, set `CLEAN=1` for the first build. Older Ninja caches may have missed header dependencies. A new checkout requires no extra steps.
+
+The Windows build places the [distribution notices](LICENSING.md) in `build/windows/licenses/` and beside the mod manager in `modtool/bin/licenses/`. Keep them with the corresponding binaries.
+
+Double-click `BUILD.bat`. It uses Microsoft's C++ tools, Visual Studio 2022 or later or its free Build Tools, and builds:
+
+| Result | What it is |
+|---|---|
+| `build\windows\asset_viewer_win32.exe` | The game and the model viewer. The name is historical. |
+| `build\windows\movie_bridge32.exe` | Plays the movies. It has 32 bits, like the decoder that comes with the game, and must stay next to it. |
+| `build\windows\usm_anim.dll` | Animation decoder of the mod manager |
+| `build\windows\pack_texture.exe`, `pack_model.exe` | Command-line tools for [textures](PCPACK_TEXTURE_TOOLS.md) and [models](PCPACK_MODEL_MODDING.md) |
+| `modtool\bin\OpenUSMMods.exe` | The mod manager |
+
+`BUILD.bat all` adds the unit tests and the rest of the tools. The log is `build\build.log`. It builds again only what changed;
+`set CLEAN=1` before it starts over, and `set JOBS=2` limits the parallel jobs on computers with little memory.
+
+If the tools are missing, it offers two ways:
+
+- **winget**, included in Windows, installs *Visual Studio Build Tools 2022* from Microsoft, version 17.14.47, with the C++ workload. It checks the
+  SHA-256 of the installer against the published one. That installer then downloads the components from Microsoft: about 2 GB.
+- **By hand**: [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), ticking *Desktop development with C++*.
+
+Nothing else is needed. The Vulkan headers and Volk are in `openusm/third_party`, and the shaders come already translated.
+
+## Launcher and file verification
+
+The Windows build also generates `OpenUSM.exe` in the project root. Start it and select the installation folder containing `USM.exe` and `Data`. The launcher checks the files against its reference catalog. After verification, choose Original or Remaster. Both editions use the same local files and save data.
+
+The launcher stores the selected path in `game_folder.txt` and caches verification results under `.launcher/`. Both are ignored by version control. Use **Verify files** to run the full check again. A patched or localized installation can differ from the reference edition. Avoid replacing your game files to match an unexpected check result.
+
+## Changing a shader
+
+Install `glslangValidator` (package `glslang-tools`, or the Vulkan SDK) and run `scripts/shaders.sh`, from Linux or WSL. The build stops
+if a shader is newer than its translation. If the program is installed, the build translates the shaders by itself.
+
+## From Linux or WSL
+
+This is the build that has been used the longest and the one that has to be free of warnings. It makes the same Windows programs with MinGW-w64,
+except the mod manager, and it also runs the unit tests on Linux. Tested on **Ubuntu 22.04**:
+
+```sh
+sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 g++-mingw-w64-i686 glslang-tools
+```
+
+| Linux or WSL | From Windows, through WSL | Result |
+|---|---|---|
+| `bash scripts/build.sh deps` | `scripts\build.ps1 deps` | Says which packages are missing |
+| `bash scripts/build.sh tests` | `scripts\build.ps1 tests` | Builds and runs the unit tests |
+| `bash scripts/build.sh tests Pause,Subtitles` | `scripts\build.ps1 tests Pause,Subtitles` | Only the tests whose name contains one of those words |
+| `bash scripts/build.sh windows` | `scripts\build.ps1 windows` | Leaves the Windows programs in `build/windows` |
+
+WSL is installed once with `wsl --install -d Ubuntu-22.04`. Use `-Distro Ubuntu-22.04` if that is not your default distribution. If PowerShell
+refuses to run a script, start it with `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 ...`.
+
+`openusm/tools/asset_viewer_win32.cpp` is one very large file: it alone can take several minutes and a few GB of memory.
+
+## Where the game is
+
+Everything looks for a folder with `Data\packs\amalga_PC.PAK`, in this order:
+
+1. the variable `OPENUSM_GAME`
+2. the folder that `SETUP - drop your game folder here.bat` saved in `game_folder.txt`
+3. `pc\`
+4. any folder directly inside `pc\`
+
+Git ignores `game_folder.txt` and `pc\`. OpenUSM opens those files for reading only. The mod manager can use another folder, chosen in its settings.
+
+## Tests
+
+`scripts\test.ps1` runs on Windows, after `BUILD.bat all` or `scripts\build.ps1 windows`: the unit tests plus hidden runs of the game itself (city, Venom,
+first mission, a cut scene, menus). It uses its own profile in `build\windows\test`, so it does not touch your saves. Without game data the
+runs of the game say `SKIPPED`. `-Only city,venom` picks some of them, and `-Campaign` adds the run through all the chapters
+(about 40 minutes).
+
+## Game files stay on your PC
+
+`python scripts/check_repo.py` fails if it finds a file of the game by name, extension or content, long tables of numbers or encoded data inside
+the code, or private data. GitHub runs it on every change. With `--game "D:\path\to\your\game"` it also compares every file with your copy, on your
+computer: no list of its files is published.
+
+## Options of the CMake project
+
+| Option | Default | Meaning |
+|---|---|---|
+| `OPENUSM_REMASTER` | On if its files are in the tree | Include the Remaster renderer and interface in the same build as Original. |
+| `OPENUSM_VULKAN` | Off (the scripts turn it on) | Vulkan renderer |
+| `OPENUSM_BUILD_TOOLS`, `OPENUSM_BUILD_TESTS` | On | Tools and tests |

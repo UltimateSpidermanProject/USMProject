@@ -1,0 +1,27 @@
+Activar|Enable|Activer|Aktivieren|Attiva
+Apagar|Disable|Désactiver|Deaktivieren|Disattiva
+Aplicar|Apply|Appliquer|Anwenden|Applica
+Subir|Move up|Monter|Nach oben|Sposta su
+Bajar|Move down|Descendre|Nach unten|Sposta giù
+Filtrar|Filter|Filtrer|Filtern|Filtra
+Conflictos|Conflicts|Conflits|Konflikte|Conflitti
+Carpeta|Folder|Dossier|Ordner|Cartella
+Apagar todo|Disable all|Tout désactiver|Alle deaktivieren|Disattiva tutto
+Nuevo|New|Nouveau|Neu|Nuovo
+Edición|Editing|Édition|Bearbeitung|Modifica
+Exportar|Export|Exporter|Exportieren|Esporta
+Detalle|Details|Détails|Details|Dettagli
+Volver|Back|Retour|Zurück|Indietro
+Activo|Enabled|Actif|Aktiv|Attivo
+Apagado|Disabled|Désactivé|Inaktiv|Disattivo
+Error|Error|Erreur|Fehler|Errore
+Conflicto|Conflict|Conflit|Konflikt|Conflitto
+Todos|All|Tous|Alle|Tutti
+Trajes|Skins|Costumes|Kostüme|Costumi
+Modelos|Models|Modèles|Modelle|Modelli
+Texturas|Textures|Textures|Texturen|Texture
+Fuentes|Fonts|Polices|Schriftarten|Caratteri
+Otros|Other|Autres|Andere|Altro
+Recargar|Reload|Recharger|Neu laden|Ricarica
+Sin conflictos activos|No active conflicts|Aucun conflit actif|Keine aktiven Konflikte|Nessun conflitto attivo
+Cambios aplicados|Changes applied|Modifications appliquées|Änderungen übernommen|Modifiche applicate

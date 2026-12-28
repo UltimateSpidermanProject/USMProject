@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "example.fuente",
+  "name": "Scoreboard Letters",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "font",
+  "description": {
+    "en": "Redraws vowels and the letters in MODS as pixel shapes in both cases.",
+    "es": "Dibuja las vocales y las letras de MODS con píxeles, en mayúsculas y minúsculas.",
+    "fr": "Redessine en pixels les voyelles et les lettres de MODS, en majuscules et en minuscules.",
+    "de": "Zeichnet Vokale und die Buchstaben von MODS als Pixelgrafik in Groß- und Kleinschreibung.",
+    "it": "Ridisegna in pixel le vocali e le lettere di MODS, sia maiuscole sia minuscole."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "font",
+      "target": "i_upupandaway",
+      "file": "glyphs.png"
+    }
+  ]
+}

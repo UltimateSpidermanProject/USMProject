@@ -1,0 +1,23 @@
+#pragma once
+// SPIR-V of shaders/enhanced, written at build time (CMakeLists.txt).
+#include <cstdint>
+#include "enh_full_vert.h"
+#include "enh_world_vert.h"
+#include "enh_world_frag.h"
+#include "enh_stain_frag.h"
+#include "enh_effect_frag.h"
+#include "enh_cube_frag.h"
+#include "enh_rain_frag.h"
+#include "enh_rays_frag.h"
+#include "enh_rays_frag_rays.h"
+#include "enh_light_frag.h"
+#include "enh_light_frag_rays.h"
+#include "enh_fog_frag.h"
+#include "enh_fog_frag_rays.h"
+#include "enh_blur_frag.h"
+#include "enh_copy_frag.h"
+#include "enh_temporal_frag.h"
+#include "enh_bloom_frag.h"
+#include "enh_final_frag.h"
+#include "enh_hdr_frag.h"
+#include "enh_detail_comp.h"

@@ -1,0 +1,80 @@
+<h1 align="center">USMProject</h1>
+
+<p align="center">
+  <strong>Ultimate Spider-Man (2005) for modern Windows</strong><br>
+  <a href="https://ultimatespidermanproject.github.io/">Website</a> &nbsp;·&nbsp;
+  <a href="https://youtu.be/joiFiHivtjc">Watch the trailer</a> &nbsp;·&nbsp;
+  <a href="#play-on-windows">Get started</a> &nbsp;·&nbsp;
+  <a href="https://ultimatespidermanproject.github.io/modding/">Modding wiki</a> &nbsp;·&nbsp;
+  <a href="docs/CONTROLS.md">Controls</a> &nbsp;·&nbsp;
+  <a href="docs/STATUS.md">Project status</a> &nbsp;·&nbsp;
+  <a href="https://discord.gg/N8xvCjch9Y">Join Discord</a>
+</p>
+
+[![USMProject Remastered — Watch the Ultimate Spider-Man trailer](docs/media/screenshots/usmproject-trailer-v2.jpg)](https://youtu.be/joiFiHivtjc)
+
+**USMProject** is a fan-made engine for the PC edition of *Ultimate Spider-Man* (2005).
+
+> **Game fidelity · 73% of tracked tasks complete**<br>
+> 70 of 96 tasks are done, 23 are partial and 3 remain open. [Progress breakdown and known issues](docs/STATUS.md#game-fidelity)
+
+## Features
+
+- **Free roam and missions.** Swing through New York as Spider-Man, play as Venom and take on story missions.
+- **Two editions, one save.** Choose Original or Remaster in the launcher. Remaster adds longer draw distances, reflections and a redesigned HUD.
+- **Native mod support.** Toggle suits, sounds and texture packs in the game. Use the desktop mod manager to change load order and check conflicts.
+- **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of twelve examples](openusm/mods_examples/README.md).
+
+## Original vs. Remaster
+
+We recorded the controls once and replayed them in both editions. Each row shows the same moment. Select a screenshot to see it at full size.
+
+| Original | Remaster |
+| :---: | :---: |
+| [![Spider-Man swings past a water tower at sunset in Original](docs/media/screenshots/sunset-original.jpg)](docs/media/screenshots/sunset-original.jpg) | [![Spider-Man swings past a water tower at sunset in Remaster](docs/media/screenshots/sunset-remaster.jpg)](docs/media/screenshots/sunset-remaster.jpg) |
+| [![Spider-Man leaps over the river beside the bridge in Original](docs/media/screenshots/waterfront-original.jpg)](docs/media/screenshots/waterfront-original.jpg) | [![Spider-Man leaps over the river beside the bridge in Remaster](docs/media/screenshots/waterfront-remaster.jpg)](docs/media/screenshots/waterfront-remaster.jpg) |
+| [![Peter faces Venom in the rain on the football field in Original](docs/media/screenshots/venom-original.jpg)](docs/media/screenshots/venom-original.jpg) | [![Peter faces Venom in the rain on the football field in Remaster](docs/media/screenshots/venom-remaster.jpg)](docs/media/screenshots/venom-remaster.jpg) |
+
+[Watch the comparison on YouTube](https://youtu.be/joiFiHivtjc) · [Remaster graphics settings](docs/remaster/README.md)
+
+## Play on Windows
+
+You’ll need **64-bit Windows 10 or 11**, a **Vulkan-capable GPU** and your own installed **PC copy of Ultimate Spider-Man**. USMProject includes the engine and tools. You supply the game files.
+
+1. [Download the source ZIP](https://github.com/UltimateSpidermanProject/USMProject/archive/refs/heads/main.zip) and extract it to a writable folder.
+2. Run **`BUILD.bat`** to build the launcher, game and mod manager. The first build can take several minutes.
+3. Run **`Play.cmd`** to open the launcher. Select the installation folder containing `USM.exe` and `Data`.
+4. Once verification finishes, choose **Play Original** or **Play Remaster**.
+
+[Build instructions](docs/BUILDING.md) · [File verification](docs/BUILDING.md#launcher-and-file-verification) · [Controls](docs/CONTROLS.md)
+
+## [Modding wiki](docs/modding/README.md)
+
+Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. The [twelve examples](openusm/mods_examples/README.md) stay separate from your active library.
+
+[![USMProject Mods showing the installed mod library, conflicts and a texture preview](docs/media/mod-manager.png)](docs/modding/README.md)
+
+[First mod](docs/MODS.md#your-first-five-minutes) · [Sound aliases](docs/MODS.md#sound-aliases-and-direct-requests) · [Texture shaders](docs/TEXTURE_SHADERS.md) · [Models](docs/PCPACK_MODEL_MODDING.md) · [Mod manager](modtool/README.md)
+
+For the searchable asset catalog, open `docs/modding/index.html` in your extracted copy. The catalog works offline.
+
+<details>
+<summary><strong>Branches and development</strong></summary>
+
+| Branch | Contents |
+| --- | --- |
+| [main](https://github.com/UltimateSpidermanProject/USMProject/tree/main) | Both editions, launcher, mod manager, examples and wiki |
+| [original](https://github.com/UltimateSpidermanProject/USMProject/tree/original) | Classic presentation only |
+| [remaster](https://github.com/UltimateSpidermanProject/USMProject/tree/remaster) | Both editions for graphics and interface work |
+| [dev](https://github.com/UltimateSpidermanProject/USMProject/tree/dev) | Integration branch for upcoming changes |
+
+The [engine](openusm/engine/) uses C++17. See [Building and testing](docs/BUILDING.md) and [Contributing](CONTRIBUTING.md) for the Windows and Linux workflows.
+</details>
+
+---
+
+USMProject is an unofficial fan project with no affiliation to the original developers, publisher or rights holders. All trademarks belong to their respective owners.
+
+Original USMProject contributions are available for free noncommercial use, modification and sharing. Third-party material keeps its own terms.
+
+[Noncommercial license](LICENSE) · [Scope and attribution](docs/LICENSING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Mod manager license](modtool/LICENSE)

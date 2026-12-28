@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "id": "example.modelo",
+  "name": "Box Mailbox",
+  "version": "1.0.0",
+  "author": "Example",
+  "type": "model",
+  "description": {
+    "en": "Replaces a street mailbox with a simple two-piece model using the original materials.",
+    "es": "Sustituye un buzón por un modelo de dos piezas con los materiales originales.",
+    "fr": "Remplace une boîte aux lettres par un modèle en deux pièces avec les matériaux d'origine.",
+    "de": "Ersetzt einen Briefkasten durch ein zweiteiliges Modell mit den ursprünglichen Materialien.",
+    "it": "Sostituisce una cassetta delle lettere con un modello in due parti che usa i materiali originali."
+  },
+  "tags": [
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "requires": [],
+  "incompatible": [],
+  "load_after": [],
+  "changes": [
+    {
+      "kind": "model",
+      "target": "mailboxa000",
+      "pack": "CITY_ARENA",
+      "file": "model.glb"
+    }
+  ]
+}

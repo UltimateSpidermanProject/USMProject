@@ -1,0 +1,47 @@
+# Checks the tree, runs the unit tests and builds the Windows programs. It never needs game data.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the source tree and project site
+        run: |
+          python3 scripts/check_repo.py
+          python3 scripts/check_pages.py
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ g++-mingw-w64-x86-64 g++-mingw-w64-i686 glslang-tools
+      - name: Unit tests
+        run: bash scripts/build.sh tests
+      - name: Windows programs
+        run: bash scripts/build.sh windows
+  # What a player does: BUILD.bat, with Microsoft's compiler. It also builds the mod manager.
+  build-bat:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      OPENUSM_NO_PAUSE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: BUILD.bat
+        shell: cmd
+        run: BUILD.bat all
+      - name: Unit tests
+        shell: powershell
+        run: scripts\test.ps1
+      - name: Mod manager
+        shell: powershell
+        run: modtool\build.ps1 -Test
+      - name: Log
+        if: failure()
+        shell: powershell
+        run: Get-Content build\build.log -Tail 80

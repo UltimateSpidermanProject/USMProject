@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement or identify a missing feature.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should change?
+      description: Describe the feature and when you would use it.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Area
+      options: [Original game behavior, Remaster, Modding, Launcher, Build and documentation]
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How does the original game handle this?
+      description: If relevant, include steps to see it in the PC game. Keep game data out of the report.
