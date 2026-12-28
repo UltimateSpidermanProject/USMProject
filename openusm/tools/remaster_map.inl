@@ -156,7 +156,7 @@
     // ours; the camera, its levels and its limits stay the game's.
     void remaster_map_input(openusm::world::zoom_map::Input& input, const CityPadInput& pad, float seconds) {
         const auto& map = city->zoom_map;
-        const auto press = [&](WORD button) { return (pad.pressed & button) != 0; };
+        const auto press = [&](WORD button) { return (pad.physical_pressed & button) != 0; };
         input.close |= press(XINPUT_GAMEPAD_B);
         if (press(XINPUT_GAMEPAD_RIGHT_SHOULDER)) remaster_map_advance();
         if (press(XINPUT_GAMEPAD_LEFT_SHOULDER)) remaster_map_mode(options.picture_time%5+1);

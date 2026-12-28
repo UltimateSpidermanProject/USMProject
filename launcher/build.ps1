@@ -10,6 +10,7 @@ if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
 # Keep v1's exact ZIP layout. The verified launcher carries the two source repair files.
 $opts+=@("/resource:$PSScriptRoot\..\BUILD.bat,BUILD.bat","/resource:$PSScriptRoot\..\scripts\build_windows.ps1,build_windows.ps1","$PSScriptRoot\BuildRepair.cs")
+$opts+="$PSScriptRoot\LauncherPad.cs"
 if($Portable -and $Compiler -match '[\\/]Roslyn[\\/]csc\.exe$'){$opts+='/deterministic+'}
 if($env:OPENUSM_GAME_ICON){
     $icon=Get-Item -LiteralPath $env:OPENUSM_GAME_ICON

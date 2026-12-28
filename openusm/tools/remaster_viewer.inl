@@ -302,7 +302,7 @@
                openusm::remaster::Theme::Rival;
     }
     bool remaster_controller() const {
-        return (city && city->gamepad.slot.has_value()) || (frontend && frontend->gamepad.slot.has_value());
+        return controllers.connected();
     }
     RemasterSink* remaster_begin_hud(std::uint64_t now) {
         remaster_paint();

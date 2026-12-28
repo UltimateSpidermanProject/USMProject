@@ -378,6 +378,7 @@ if(OPENUSM_BUILD_TESTS)
     tests/test_ai_team.cpp
     tests/test_mission_text.cpp
     tests/test_control_texts.cpp
+    tests/test_controller_state.cpp
     tests/test_combat_rules.cpp
     tests/test_hero_vitals.cpp
     tests/test_combat_motion.cpp
@@ -552,12 +553,12 @@ if(OPENUSM_BUILD_TOOLS)
   if(WIN32)
     add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp
                    tools/mods_runtime.cpp tools/collector_session.cpp tools/collector_video.cpp # MODS: in-memory resources and collector extras
-                   tools/ui_language.cpp)
+                   tools/ui_language.cpp tools/controller_win32.cpp)
     if(OPENUSM_REMASTER)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()
     target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
-    target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 windowscodecs ole32 uuid)
+    target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
     # The viewer holds a whole district, its audio banks and the 2D canvases;
     # a 32-bit build can use 4 GB on 64-bit Windows when marked for it.

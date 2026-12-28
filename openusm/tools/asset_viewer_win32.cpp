@@ -14,6 +14,7 @@
 #include <d3d9.h>
 #include <d3dcompiler.h>
 #include <xinput.h>
+#include "controller_win32.h"
 #include <mmsystem.h>
 #include <wincodec.h>
 #include <intrin.h>
@@ -3711,18 +3712,16 @@ enum class CityRivalInteraction { None, Feeding, VenomFeedingPlayer };
 
 struct CityPadInput {
     std::array<float,2> movement{}, look{};
-    WORD held = 0, pressed = 0;
+    WORD held = 0, pressed = 0, physical_pressed = 0;
     bool confirm_pressed = false;
     unsigned triggers_pressed = 0;
     bool climb = false, traversal = false, grapple = false;
 };
 
 struct CityGamepad {
-    std::optional<DWORD> slot;
     std::optional<WORD> buttons;
-    bool confirm_held = false;
+    WORD physical = 0;
     unsigned triggers = 0;
-    ULONGLONG next_search = 0;
     const openusm::world::input::Bindings* layout = nullptr;  // N22: which button does what; none, the default
 
     // pc_joypad_device's per-axis dead zone (0x58E7F0). INFERENCE: the
@@ -3771,9 +3770,13 @@ struct CityGamepad {
         input.grapple = spare && (state.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER);
         // Dialogs use physical A even if Jump is rebound. Keep sampling the
         // gameplay layout too, so accepting cannot queue a jump or an attack.
-        const bool confirm = (state.wButtons & XINPUT_GAMEPAD_A) != 0;
-        input.confirm_pressed = buttons.has_value() && confirm && !confirm_held;
-        confirm_held = confirm;
+        if (buttons) input.physical_pressed = static_cast<WORD>(state.wButtons & ~physical);
+        physical = state.wButtons;
+        input.confirm_pressed = (input.physical_pressed & XINPUT_GAMEPAD_A) != 0;
+        const unsigned raw_triggers = (state.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 1u : 0u) |
+                                      (state.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 2u : 0u);
+        if (buttons) input.triggers_pressed = raw_triggers & ~triggers;
+        triggers = raw_triggers;
         if (layout) state = arranged(state);
         input.movement = stick(state.sThumbLX,state.sThumbLY);
         input.look = stick(state.sThumbRX,state.sThumbRY);
@@ -3782,28 +3785,19 @@ struct CityGamepad {
         buttons = input.held;
         input.climb = state.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
         input.traversal = state.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
-        const unsigned held_triggers = (input.climb ? 1u : 0u) | (input.traversal ? 2u : 0u);
-        input.triggers_pressed = held_triggers & ~std::exchange(triggers,held_triggers);
         return input;
     }
 
-    CityPadInput poll(ULONGLONG now) {
-        XINPUT_STATE state{};
-        if (slot) {
-            if (XInputGetState(*slot,&state) == ERROR_SUCCESS) return sample(state.Gamepad);
-            slot.reset();
-            buttons.reset();
-            triggers = 0;
-            next_search = now+500;
-        }
-        if (now < next_search) return {};
-        next_search = now+500;
-        for (DWORD candidate = 0; candidate < XUSER_MAX_COUNT; ++candidate) {
-            if (XInputGetState(candidate,&state) != ERROR_SUCCESS) continue;
-            slot = candidate;
-            return sample(state.Gamepad);
-        }
-        return {};
+    CityPadInput poll(openusm::pad::WindowsControllers& devices, HWND window, ULONGLONG now) {
+        const auto& selected = devices.poll(window,now);
+        if (!selected.active) { buttons.reset(); return {}; }
+        const auto convert = [](const openusm::pad::State& s) {
+            return XINPUT_GAMEPAD{s.buttons,s.lt,s.rt,s.lx,s.ly,s.rx,s.ry};
+        };
+        // Use the selected controller's own previous reading. This preserves
+        // the press that changed devices without replaying a held button.
+        sample(convert(selected.before));
+        return sample(convert(selected.current));
     }
 };
 
@@ -15135,6 +15129,8 @@ struct App {
     // N32: rumble_manager, and what the pad was last told.
     openusm::world::RumbleManager rumble;
     std::optional<openusm::world::RumbleManager> rumble_saved;
+    openusm::pad::WindowsControllers controllers;
+    openusm::pad::Navigation menu_navigation;
     std::optional<DWORD> rumble_pad;
     std::uint16_t rumble_speed = 0;
     ULONGLONG rumble_tick = 0;
@@ -15294,14 +15290,14 @@ struct App {
                 (city->venom ? L" / Venom " : L" / Spider-Man ") + std::to_wstring(city->hero.health) +
                 L" HP | Rival " + std::to_wstring(city->rival.health) +
                 L" HP | " + phases[options.city_time] + L" | " + backend + graphics + lights +
-                (city->gamepad.slot
-                    ? (city->venom ? L" | XInput: A jump, X/Y combo, B feed, LT climb, RT leap, RB grab"
-                                   : L" | XInput: sticks move/look, A jump, X/Y combo, B special, LT climb, RT traversal")
+                (controllers.connected()
+                    ? (city->venom ? L" | Gamepad: A jump, X/Y combo, B feed, LT climb, RT leap, RB grab"
+                                   : L" | Gamepad: sticks move/look, A jump, X/Y combo, B special, LT climb, RT traversal")
                     : (city->venom
                         ? L" | WASD, Space jump, F grab, RMB leap, Q/E combo, LMB feed, R reset"
                         : L" | WASD, Space x2, F climb, RMB swing, Q/E combo, LMB web, 1–4 light, R reset")) +
                 // N17 NATIVE: the inspection teleport only exists behind its flag.
-                (options.debug_interior_teleport ? (city->gamepad.slot ? L", View interior" : L", I interior") : L"");
+                (options.debug_interior_teleport ? (controllers.connected() ? L", View interior" : L", I interior") : L"");
             SetWindowTextW(window, text.c_str());
             return;
         }
@@ -16148,7 +16144,7 @@ struct App {
         // A real-time cutscene hides the gameplay HUD.
         const bool cinematic = walk.igc && (!walk.igc->cut || walk.igc->cut->hide_hud);
         const auto now = GetTickCount64();
-        const bool controller = walk.gamepad.slot.has_value();
+        const bool controller = controllers.connected();
         const auto combo_word = !walk.combo_words[0].empty() ? walk.combo_words_state.shown : -1;
         const auto* script = script_state();
         // enable_mini_map 0x672B60.
@@ -17812,6 +17808,10 @@ struct App {
     }
     void leave_game_window() {
         if (!city && !frontend && !mouse_captured) return;
+        controllers.reset();
+        menu_navigation = {};
+        step_rumble(true);
+        if (frontend) frontend->gamepad.buttons.reset();
         // A minimized window can stop receiving render ticks immediately.
         release_play_cursor();
         if (GetCapture() == window) ReleaseCapture();
@@ -22424,7 +22424,7 @@ struct App {
         // cancel_vibrations of hero_death.
         if (city && city->death && city->death->vibration_stopped()) rumble.stop();
         const float level = rumble.update(seconds);
-        const auto pad = city && city->gamepad.slot ? city->gamepad.slot : frontend ? frontend->gamepad.slot : std::nullopt;
+        const auto pad = controllers.rumble_slot();
         const auto speed = !closing && GetForegroundWindow() == window ? openusm::world::motor_speed(level) : std::uint16_t{};
         if (rumble_pad && rumble_speed && (pad != rumble_pad || !speed)) {
             XINPUT_VIBRATION off{};
@@ -26339,16 +26339,16 @@ struct App {
     void apply_city_gamepad(const CityPadInput& pad, float elapsed) {
         auto& walk = *city;
         if (cut_holds() || mission_movie) {
-            skip_cut |= (pad.pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_START)) != 0;
+            skip_cut |= (pad.physical_pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_START)) != 0;
             return;
         }
         if (walk.zoom_map.active()) {
             auto& map = walk.zoom_input;
-            map.toggle |= (pad.pressed & XINPUT_GAMEPAD_BACK) != 0;
-            map.zoom_in |= (pad.pressed & XINPUT_GAMEPAD_A) != 0;
+            map.toggle |= (pad.physical_pressed & XINPUT_GAMEPAD_BACK) != 0;
+            map.zoom_in |= pad.confirm_pressed;
             map.zoom_out |= pad.triggers_pressed != 0;
-            map.legend |= (pad.pressed & XINPUT_GAMEPAD_X) != 0;
-            map.close |= (pad.pressed & XINPUT_GAMEPAD_Y) != 0;
+            map.legend |= (pad.physical_pressed & XINPUT_GAMEPAD_X) != 0;
+            map.close |= (pad.physical_pressed & XINPUT_GAMEPAD_Y) != 0;
             return;
         }
         if (frontend && (pad.pressed & XINPUT_GAMEPAD_START)) {
@@ -27453,7 +27453,7 @@ struct App {
     }
     ButtonNames button_names() const {
         ButtonNames out;
-        const bool pad = (city && city->gamepad.slot.has_value()) || (frontend && frontend->gamepad.slot.has_value());
+        const bool pad = controllers.connected();
         const auto key = [&](std::uint16_t dik) { return binding_label({1,dik}); };
         if (front_overlay()) {
             out = {{"~cross",pad ? "A" : key(28)},{"~triangle",pad ? "B" : key(1)},
@@ -28363,13 +28363,15 @@ struct App {
         auto& front = *frontend;
         pause_step();
         if (front.page == FrontPage::Legal && now-front.entered >= 4000) advance_startup_movies();
+        const bool focused = GetForegroundWindow() == window && !options.hidden;
+        const auto pad = focused ? front.gamepad.poll(controllers,window,now) : CityPadInput{};
         if (front.page == FrontPage::Credits) {
             // N22: 0x633500 scrolls by rate*dt: -75, -350 / +350 past 0.3 on
             // the axis (INFERENCE: down = forward). dt is capped at 0.25 s
             // (NATIVE) so a stalled window does not jump.
-            const bool focused = GetForegroundWindow() == window && !options.hidden;
-            const float axis = !focused ? 0.0f : (GetAsyncKeyState(VK_DOWN) & 0x8000) ? 1.0f :
-                               (GetAsyncKeyState(VK_UP) & 0x8000) ? -1.0f : 0.0f;
+            const float axis = !focused ? 0.0f :
+                ((GetAsyncKeyState(VK_DOWN) & 0x8000) || (pad.held & XINPUT_GAMEPAD_DPAD_DOWN)) ? 1.0f :
+                ((GetAsyncKeyState(VK_UP) & 0x8000) || (pad.held & XINPUT_GAMEPAD_DPAD_UP)) ? -1.0f : -pad.movement[1];
             const auto dt = std::min(static_cast<float>(now-front.credit_tick)*0.001f,0.25f);
             front.credit_tick = now;
             front.credit_scroll.advance(openusm::world::credits::rate(axis,0)*dt);
@@ -28387,9 +28389,10 @@ struct App {
                     break;
                 }
         }
-        if (GetForegroundWindow() != window || options.hidden) return;
-        const auto pad = front.gamepad.poll(now);
-        front_gamepad(pad.pressed,pad.triggers_pressed);
+        if (!focused) return;
+        const WORD directions = menu_navigation.step(controllers.current(),now);
+        const WORD actions = static_cast<WORD>(pad.physical_pressed & ~0x0f);
+        front_gamepad(static_cast<WORD>(actions | directions),pad.triggers_pressed);
     }
 
     void front_gamepad(WORD pressed, unsigned triggers = 0) {
@@ -44009,7 +44012,7 @@ struct App {
                 pad = walk.gamepad.sample(*test_pad);
             } else if (GetForegroundWindow()==window) {
                 walk.gamepad.layout = &bindings;
-                pad = walk.gamepad.poll(GetTickCount64());
+                pad = walk.gamepad.poll(controllers,window,GetTickCount64());
             }
             if (pad.confirm_pressed) campaign_key(VK_RETURN);
             return;
@@ -44037,11 +44040,11 @@ struct App {
         if (walk.campaign && (walk.campaign->progress.failed || walk.campaign->progress.complete)) {
             walk.camera.clear_look_input();
             if (GetForegroundWindow() == window) {
-                const auto pad = walk.gamepad.poll(GetTickCount64());
-                if (pad.pressed & XINPUT_GAMEPAD_A) campaign_key(VK_RETURN);
-                if (pad.pressed & XINPUT_GAMEPAD_B) campaign_key('N');
-                if (pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT) campaign_key(VK_LEFT);
-                if (pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) campaign_key(VK_RIGHT);
+                const auto pad = walk.gamepad.poll(controllers,window,GetTickCount64());
+                if (pad.confirm_pressed) campaign_key(VK_RETURN);
+                if (pad.physical_pressed & XINPUT_GAMEPAD_B) campaign_key('N');
+                if (pad.physical_pressed & XINPUT_GAMEPAD_DPAD_LEFT) campaign_key(VK_LEFT);
+                if (pad.physical_pressed & XINPUT_GAMEPAD_DPAD_RIGHT) campaign_key(VK_RIGHT);
             }
             // N13: a defeat by HIT_POINTS = 0 runs hero_death's story branch
             // (shared +484), with one button in the stories 1 and 2 (S01, S02).
@@ -44107,10 +44110,10 @@ struct App {
             pad = walk.gamepad.sample(*test_pad);
             apply_city_gamepad(pad,static_cast<float>(step));
         } else if (focused) {
-            const bool connected = walk.gamepad.slot.has_value();
+            const bool connected = controllers.connected();
             walk.gamepad.layout = &bindings;
-            pad = walk.gamepad.poll(now);
-            if (connected != walk.gamepad.slot.has_value()) title();
+            pad = walk.gamepad.poll(controllers,window,now);
+            if (connected != controllers.connected()) title();
             apply_city_gamepad(pad,static_cast<float>(elapsed));
         }
         if (auto& scroll = g_dialog_scroll; scroll.active(now)) {  // U28: up / down held
@@ -44135,14 +44138,14 @@ struct App {
         }
         watch_script_box();
         if ((pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) && !walk.zoom_map.active()) static_cast<void>(remaster_close_tip());
-        if ((walk.campaign || (walk.roam && walk.roam->state->dialog)) && (pad.pressed & XINPUT_GAMEPAD_A)) campaign_key(VK_RETURN);
-        if (walk.death && (pad.pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))
-            campaign_key((pad.pressed & XINPUT_GAMEPAD_A) ? VK_RETURN : 'N');
+        if ((walk.campaign || (walk.roam && walk.roam->state->dialog)) && pad.confirm_pressed) campaign_key(VK_RETURN);
+        if (walk.death && (pad.physical_pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))
+            campaign_key(pad.confirm_pressed ? VK_RETURN : 'N');
         // N04: the selection of a yes/no box (death or script dialog).
         if ((walk.death || (script_state() && script_state()->dialog)) &&
             (pad.pressed & (XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT)))
             campaign_key((pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT) ? VK_LEFT : VK_RIGHT);
-        if (script_state() && script_state()->dialog && (pad.pressed & XINPUT_GAMEPAD_B))
+        if (script_state() && script_state()->dialog && (pad.physical_pressed & XINPUT_GAMEPAD_B))
             campaign_key('N');
         poll_mission_cut();
         // The wind loop's sound frame (0x559380) only runs while the world
@@ -44240,7 +44243,9 @@ struct App {
         if (walk.roam) {
             // N23: the medal box and the race announcer hold the game (0x54FBE0).
             auto& roam = *walk.roam;
-            roam.city->set_accept(explicit_accept() ? std::exchange(medal_enter,false) : (pad.held & XINPUT_GAMEPAD_A)!=0);
+            roam.city->set_accept(explicit_accept() ?
+                (std::exchange(medal_enter,false) || (roam.city->pauses_game() && pad.confirm_pressed)) :
+                (pad.held & XINPUT_GAMEPAD_A)!=0);
             if (roam.city->pauses_game()) {
                 update_free_roam(static_cast<float>(std::min(walk.accumulator,0.1)));
                 walk.accumulator = 0;
@@ -48699,6 +48704,9 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         // Allow the startup brush until the first frame. Later invalidations
         // must not paint a black rectangle over the current game image.
         if ((app->frontend || app->city) && app->presented) return 1;
+        return DefWindowProcW(window,message,wparam,lparam);
+    case WM_DEVICECHANGE:
+        app->controllers.rescan();
         return DefWindowProcW(window,message,wparam,lparam);
     case WM_KILLFOCUS:
         app->leave_game_window();
