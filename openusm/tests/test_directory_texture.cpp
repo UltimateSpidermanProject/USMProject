@@ -157,11 +157,15 @@ OPENUSM_TEST(DirectoryTextureCorpus, vector_tl1_population_preserves_dds_and_rep
     if (root == nullptr || *root == '\0') SKIP_AT("set OPENUSM_CORPUS for vector TL texture census");
     const auto paths = openusm::fs::list_files_recursive(root);
     CHECK_OK(paths, "explicit corpus path");
-    const auto dictionary = TextureDictionary::load(
-        (std::filesystem::u8path(root) / "string_hash_dictionary.txt").u8string());
-    CHECK_OK(dictionary, "full shipped dictionary is a required positive control");
-    CHECK_EQ(dictionary->conflict_count(), std::size_t{0});
-    CHECK_EQ(dictionary->size(), std::size_t{142496});
+    const auto path_to_names = std::filesystem::u8path(root) / "string_hash_dictionary.txt";
+    const auto dictionary = TextureDictionary::load(path_to_names.u8string());
+    if (std::filesystem::exists(path_to_names)) {
+        CHECK_OK(dictionary, "load the installed dictionary");
+        if (!dictionary) return;
+        CHECK_EQ(dictionary->conflict_count(), std::size_t{0});
+        // PC copies differ in the number of names. All DDS rows must still resolve.
+        CHECK_EQ(dictionary->count_round_trip_failures(), std::size_t{0});
+    }
     std::size_t packs = 0, parsed_packs = 0, generic = 0, tl = 0, type1 = 0;
     std::size_t accepted = 0, bad_magic = 0, other_errors = 0, named = 0, mismatches = 0;
     std::size_t dxt1 = 0, dxt3 = 0, dxt5 = 0, raw = 0;
@@ -178,7 +182,8 @@ OPENUSM_TEST(DirectoryTextureCorpus, vector_tl1_population_preserves_dds_and_rep
         for (const auto& row : directory->tl_entries) {
             if (row.tl_type != 1) continue;
             ++type1;
-            const auto texture = parse_directory_texture(image->data(), image->size(), row, &*dictionary);
+            const auto texture = parse_directory_texture(image->data(), image->size(), row,
+                                                         dictionary ? &*dictionary : nullptr);
             if (!texture) {
                 if (texture.error() == Error::BadMagic) ++bad_magic;
                 else ++other_errors;
@@ -210,7 +215,7 @@ OPENUSM_TEST(DirectoryTextureCorpus, vector_tl1_population_preserves_dds_and_rep
     CHECK_EQ(accepted, std::size_t{10888});
     CHECK_EQ(bad_magic, std::size_t{582});
     CHECK_EQ(accepted + bad_magic, type1);
-    CHECK_EQ(named, accepted);
+    CHECK_EQ(named, dictionary ? accepted : std::size_t{0});
     CHECK_EQ(dxt1, std::size_t{8399});
     CHECK_EQ(dxt3, std::size_t{1539});
     CHECK_EQ(dxt5, std::size_t{592});

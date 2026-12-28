@@ -18,14 +18,14 @@ if(!$Portable){
         $icon=Join-Path $GameRoot 'GameIcon.ico'
         if(Test-Path -LiteralPath $icon -PathType Leaf){$opts+="/win32icon:$icon"}
     }
-    if($Cover){
-        $opts+="/resource:$Cover,loading.png"
-    }else{
-        # Include the project screenshot even in builds without a game installation.
-        $preview=Join-Path $PSScriptRoot '..\docs\media\screenshots\rooftop.jpg'
-        if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
-        $opts+="/resource:$preview,rooftop.jpg"
-    }
+}
+if(!$Portable -and $Cover){
+    $opts+="/resource:$Cover,loading.png"
+}else{
+    # First launch must also work in a portable ZIP without the docs folder.
+    $preview=Join-Path $PSScriptRoot '..\docs\media\screenshots\rooftop.jpg'
+    if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
+    $opts+="/resource:$preview,rooftop.jpg"
 }
 & $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
 if($LASTEXITCODE){ throw "Could not compile OpenUSM.exe (exit code $LASTEXITCODE)." }

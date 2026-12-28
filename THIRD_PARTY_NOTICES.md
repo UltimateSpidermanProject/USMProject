@@ -36,7 +36,7 @@ The game, trademarks, characters, music and artwork belong to their respective o
 
 ### PC installation checks
 
-The launcher embeds `launcher/pc-files.tsv` as `pc.tsv` and accepts either resource name. The manifest lists 761 relative paths, file sizes and SHA-256 digests. For `string_hash_dictionary.txt`, `launcher/Game.cs` also recognizes a second verified size and digest. Both checks use the player's local file.
+The launcher embeds `launcher/pc-files.tsv` as `pc.tsv` and accepts either resource name. The manifest lists 760 required files with their sizes and SHA-256 digests. The optional `string_hash_dictionary.txt` supplies readable resource names for tools and diagnostics. Its contents vary between PC installations, so the launcher and setup omit it from their checks.
 
 ### PC and PlayStation 2 research
 
