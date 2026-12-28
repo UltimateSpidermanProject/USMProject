@@ -20,7 +20,7 @@ try {
     $key.PersistKeyInCsp = $false
     [IO.File]::WriteAllText("$scratch\updates.xml", $key.ToXmlString($false), [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText("$scratch\version.txt", '1.9.7', [Text.Encoding]::ASCII)
-    Copy-Item -LiteralPath "$launcher\UpdatePackage.cs", "$launcher\update-files.txt", "$PSScriptRoot\UpdateTests.cs" -Destination $scratch
+    Copy-Item -LiteralPath "$launcher\UpdatePackage.cs", "$launcher\UpdateInstaller.cs", "$launcher\update-files.txt", "$PSScriptRoot\UpdateTests.cs" -Destination $scratch
     Push-Location -LiteralPath $scratch
     try {
         $readers = @()
@@ -30,7 +30,7 @@ try {
                 '/r:System.IO.Compression.dll', '/resource:updates.xml,updates.xml',
                 '/resource:version.txt,version.txt', '/resource:update-files.txt,update-files.txt')
             if ($edition -eq 'original') { $options += '/define:ORIGINAL' }
-            & $compiler @options UpdatePackage.cs UpdateTests.cs
+            & $compiler @options UpdatePackage.cs UpdateInstaller.cs UpdateTests.cs
             if ($LASTEXITCODE) { throw "Could not compile package tests for $edition." }
             # Loading bytes keeps the DLL unlocked for cleanup even on a failing assertion.
             $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$scratch\$dll"))

@@ -6,11 +6,11 @@ Choose `USMProject-Windows-Portable.zip` (Original and Remaster) or `USMProject-
 
 ### Moving from v1.0.5 or earlier to the x64 movie player
 
-The first upgrade requires a **manual download**. Older launchers require the previous 32-bit helper in every update. They may show an offline message after the new release goes live. Check that the release notes mention the x64 movie player before downloading. Earlier ZIPs use the same filenames.
+On v1.0.5, close the game and mod manager, then open **Updates → Check now**. Once v1.0.6 is ready, choose **Restart and update**. The launcher downloads one package for your edition (about 7.2 MB for Windows or 6.7 MB for Original). Keep the existing installation, game data, saves and mods. Leave any quarantined files alone.
 
-1. Close the launcher, game and mod manager. Keep the old folder and extract the new release separately. Leave any quarantined files alone.
-2. To keep your setup, copy `game_folder.txt`, `openusm/mods` and `modtool/Perfiles` if present. Launcher preferences are in `.launcher/appearance.txt`, `.launcher/background.img`, `.launcher/language.txt` and `.launcher/automatic-updates.txt`. Leave old executables, DLLs, the `build` folder and `.launcher/updates` behind.
-3. Run the new `USMProject.exe` and check your settings. Future updates use the new launcher's **Updates** menu.
+The old installer requires 21 specific entries. Its signed transition package contains a plain-text retirement notice at the old helper path, even if the file was already missing. Nothing runs from that path. The new launcher installs the five x64 movie libraries and both license texts from its signed package, then removes only the exact notice on successful startup. Subsequent updates use the new format.
+
+If an update fails, close other launcher windows and retry. If the old launcher itself cannot run, use the **-Portable.zip** for a fresh installation. The ZIPs without **-Portable** are for the old updater only.
 
 ### Updating the x64 movie player build
 
@@ -21,7 +21,7 @@ At startup, portable builds check the latest stable GitHub Release in the backgr
 * Turn **Automatic download** off for manual updates. **Check now** looks for a release and downloads it. Choose **Restart and update** to install it.
 * In a source build, automatic updates are off by default. Enabling them opts the local binaries into the stable channel. Local source edits stay on disk.
 
-The updater checks the signed manifest, version, edition, archive size, SHA-256 and [exact package entries](../launcher/update-files.txt). Game data, saves, installed mods, profiles and settings are outside those destinations. A normal installation error or failed launcher startup test triggers rollback. If a file cannot be restored, keep the backup folder named in `.launcher/updates/failed.txt`. Close other programs before retrying **Check now**. If necessary, extract a fresh portable ZIP to a new folder.
+The updater checks the signed manifest, version, edition, archive size and SHA-256. It restricts the incoming file list to known application locations, then checks that list against the [catalog embedded in the new launcher](../launcher/update-files.txt). Only the installed launcher’s catalog can authorize retiring a file. A new component cannot overwrite an unrelated existing file. Game data, saves, installed mods, profiles and settings are outside those destinations. A normal installation error or failed launcher startup test triggers rollback. If a file cannot be restored, keep the backup folder named in `.launcher/updates/failed.txt`. Close other programs before retrying **Check now**. If necessary, extract a fresh portable ZIP to a new folder.
 
 ## Repairing a source download
 
@@ -59,12 +59,17 @@ The package script signs staged project executables and `usm_anim.dll` with SHA-
 
 1. Choose a new three-part package version in [version.txt](../launcher/version.txt) on both source editions. Each version corresponds to one immutable tag such as `v1.0.0`. Keep the version, public key and package layout compatible with installed launchers.
 2. Build the [Bink-only FFmpeg SDK](BUILDING.md#movie-libraries) and set `USMPROJECT_FFMPEG_ROOT` to its absolute path. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep both variables set for builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1`, `scripts\test_build_repair.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
-3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and the same command with `-Original` in the separately built original checkout. Use the same empty output folder for the pair. Each edition produces one `-Portable.zip` for both manual installation and updates. Scan both archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing. Test both editions, including movie playback and a clean installation.
-4. On the publishing computer run `scripts\sign_windows.ps1 -Directory <output-folder>` in Windows PowerShell. It requires the release key protected for the publishing Windows account. Keep that key outside the repository and release. Only the public key belongs in the launcher.
-5. Create a draft GitHub release on the matching main commit. Attach both ZIPs, the two matching `-Portable.update` files and `SHA256SUMS.txt`. Attach the exact FFmpeg source archive used by `scripts/build_movie_sdk.sh` separately so recipients can rebuild the libraries. Verify the uploaded files and include the manual migration steps above. Publish as latest and check the public download links.
+3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and add `-Original` in the separately built Original checkout. Use a single empty output folder for the pair. For v1.0.6 only, add `-IncludeLegacy` to both commands. It also produces the v1-compatible ZIPs. Test both editions, movie playback and a fresh installation. Scan the archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing.
+4. For the transition, fetch tag v1.0.5 and run `scripts\test_migration.ps1 -Directory <output-folder>` with and without `-Original`. It uses the original installer and a temporary signing key, executes the new launcher's probe and simulates its window-ready signal.
+5. On the publishing computer run `scripts\sign_windows.ps1 -Directory <output-folder>` in Windows PowerShell. For v1.0.6 add `-IncludeLegacy` and repeat both migration tests with `-Signed` to validate the actual release using the v1.0.5 public key. Keep the publishing account’s protected key outside the repository and release.
+6. Create a draft GitHub release on the matching main commit. Attach the ZIPs, matching `.update` files, `SHA256SUMS.txt` and the exact FFmpeg source archive used by `scripts/build_movie_sdk.sh`. Verify the uploaded files, publish and check the public links.
 
-The `USMProject-2` manifest uses a separate channel so previous launchers never offer an incompatible package. Leave the v1 manifests out of the new release. The new channel uses the exact paths in `launcher/update-files.txt` for both installation and rollback. The launcher must remain the last entry.
+### Maintaining compatibility after v1.0.6
 
-Keep the build scripts embedded in the launcher. Existing clients reject extra ZIP entries. When a published script needs replacement, add its SHA-256 to [BuildRepair.cs](../launcher/BuildRepair.cs) using UTF-8 with LF line endings, including the final newline. Test a repair from that release before publishing.
+Keep both signed **v1 manifests** (`USMProject-Windows.update` and `USMProject-Original.update`) from v1.0.6 on every later stable release. Their signed version points old clients to the unchanged transition ZIPs under the v1.0.6 tag. Keep those ZIPs available. Never point a v1 client at a v2 ZIP. Players who skipped v1.0.6 can then use the new launcher to get the latest version.
 
-The launcher reads `releases/latest/download/USMProject-Windows-Portable.update` or `USMProject-Original-Portable.update`, then downloads the ZIP from the signed version's tag. Never replace an existing version in place. Drafts, commits and prereleases do not advance this channel. Publish a higher version to roll out a correction. Future changes to the signing key or exact file list require a transition plan.
+The normal v2 channel uses the **-Portable** files. Add or retire runtime components by updating `launcher/update-files.txt` together with the build. Keep the launcher last. New paths must fit the updater's allowed application directories and file types. Maintain the stable entry points for the game, launcher, mod manager and edition. Test installation and rollback before publishing.
+
+Keep the build scripts embedded in the launcher. When a published script needs replacement, add its SHA-256 to [BuildRepair.cs](../launcher/BuildRepair.cs) using UTF-8 with LF line endings, including the final newline. Test a repair from that release before publishing.
+
+The launcher reads `releases/latest/download/USMProject-Windows-Portable.update` or `USMProject-Original-Portable.update`, then downloads the ZIP from the signed version's tag. Never replace an existing version in place. Drafts, commits and prereleases do not advance this channel. Publish a higher version to roll out a correction. A signing-key change requires a transition plan.

@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Destination,
     [switch]$Original,
+    [switch]$IncludeLegacy,
     [string]$SigningThumbprint = $env:USMPROJECT_SIGNING_THUMBPRINT,
     [string]$TimestampUrl = $env:USMPROJECT_TIMESTAMP_URL
 )
@@ -84,7 +85,7 @@ function Set-PublisherSignature([string]$Path) {
     }
 }
 
-function New-WindowsArchive {
+function New-WindowsArchive([string]$ArchiveName, [string[]]$Entries, [hashtable]$Sources, [switch]$Legacy) {
 $target = Join-Path $output $archiveName
 $pending = Join-Path $output ".$archiveName.$id.tmp"
 $probe = Join-Path $work $archiveName
@@ -93,7 +94,7 @@ try {
     $stamp = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
     $archive = [IO.Compression.ZipFile]::Open($pending,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($name in $names) {
+        foreach ($name in $Entries) {
             $entry = $archive.CreateEntry($name,[IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = $stamp
             $inputFile = [IO.File]::OpenRead($sources[$name])
@@ -109,21 +110,24 @@ try {
     $remaining = 512MB
     $archive = [IO.Compression.ZipFile]::OpenRead($pending)
     try {
-        if ($archive.Entries.Count -ne $names.Length) { throw 'Wrong ZIP entry count.' }
-        for ($i=0; $i -lt $names.Length; ++$i) {
-            $name = $names[$i]
+        if ($archive.Entries.Count -ne $Entries.Length) { throw 'Wrong ZIP entry count.' }
+        for ($i=0; $i -lt $Entries.Length; ++$i) {
+            $name = $Entries[$i]
             $entry = $archive.Entries[$i]
             if ($entry.FullName -cne $name -or $entry.Length -le 0 -or $entry.Length -gt $remaining) {
                 throw "Unexpected entry or size at $name"
             }
             $remaining -= $entry.Length
-            $path = [IO.Path]::Combine($probe,$name)
+            # A v1 portable updater maps verified destination names before probing.
+            $path = [IO.Path]::Combine($probe,$name.Replace('OpenUSM','USMProject'))
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$path)
             if ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $sources[$name]).Hash) {
                 throw "Content mismatch: $name"
             }
-            if ($env:OPENUSM_GAME_ICON -and $name -like '*.exe') { Test-PackageIcon $path }
+            if ($env:OPENUSM_GAME_ICON -and $name -like '*.exe' -and $name -cne 'build/windows/movie_bridge32.exe') {
+                Test-PackageIcon $path
+            }
         }
     } finally { $archive.Dispose() }
 
@@ -139,8 +143,23 @@ try {
             $check.WaitForExit()
             throw 'Launcher probe timed out.'
         }
-        if ($check.ExitCode -ne 0) { throw "Launcher probe failed ($($check.ExitCode))." }
+        if ($check.ExitCode -ne 0) {
+            $report = Join-Path $probe '.launcher\diagnostic.txt'
+            $detail = if ([IO.File]::Exists($report)) { [IO.File]::ReadAllText($report) } else { '' }
+            throw "Launcher probe failed for $ArchiveName ($($check.ExitCode)). $detail"
+        }
     } finally { $check.Dispose() }
+
+    if ($Legacy) {
+        # Probe the exact extracted update. The migration launcher must supply
+        # every missing runtime file before it acknowledges the old installer.
+        foreach ($name in $names) {
+            if ($name -ceq 'USMProject.exe') { continue }
+            if ((Get-FileHash -LiteralPath "$probe\$name").Hash -cne (Get-FileHash -LiteralPath "$built\$name").Hash) {
+                throw "Migrated file differs from the portable package: $name"
+            }
+        }
+    }
 
     # Leave the previous ZIP untouched until the entire new package has passed.
     if ([IO.File]::Exists($target)) { [IO.File]::Replace($pending,$target,[NullString]::Value) }
@@ -176,7 +195,33 @@ try {
             if ($name -match '\.exe$|/usm_anim\.dll$') { Set-PublisherSignature $sources[$name] }
         }
     }
-    New-WindowsArchive
+    New-WindowsArchive -ArchiveName $archiveName -Entries $names -Sources $sources
+    if ($IncludeLegacy) {
+        $legacyNames = [IO.File]::ReadAllLines("$launcher\update-files-v1.txt")
+        $retired = 'build/windows/movie_bridge32.exe'
+        if ($legacyNames.Length -ne 21 -or $legacyNames[-1] -cne 'OpenUSM.exe' -or $legacyNames -cnotcontains $retired) {
+            throw 'Unexpected v1 file list.'
+        }
+        # This fixed v1 slot carries only a short, human-readable retirement notice.
+        $notice = "$launcher\movie-retired.txt"
+        $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($notice))
+        if (!$text.Trim() -or $text.Length -gt 2048 -or $text -match '[^\x20-\x7e\r\n\t]|^MZ') {
+            throw 'Expected a plain ASCII retirement notice.'
+        }
+        $migration = Join-Path $work 'migration'
+        & "$launcher\build.ps1" -Portable -Destination $migration -Compiler $compiler -Original:$Original -MigrationRoot $built | Out-Host
+        if ($signing) { Set-PublisherSignature "$migration\USMProject.exe" }
+        $legacySources = @{}
+        foreach ($name in $legacyNames) {
+            $current = $name.Replace('OpenUSM','USMProject')
+            if ($legacySources.ContainsKey($name)) { throw "Duplicate v1 entry: $name" }
+            if ($name -ceq $retired) { $legacySources[$name] = $notice }
+            elseif ($name -ceq 'OpenUSM.exe') { $legacySources[$name] = "$migration\USMProject.exe" }
+            elseif ($names -ccontains $current) { $legacySources[$name] = $sources[$current] }
+            else { throw "Unexpected v1 entry: $name" }
+        }
+        New-WindowsArchive -ArchiveName ($archiveName.Replace('-Portable.zip','.zip')) -Entries $legacyNames -Sources $legacySources -Legacy
+    }
 } finally {
     if ([IO.Directory]::Exists($work) -and (Resolve-Path -LiteralPath $work).ProviderPath -eq $work) {
         Remove-Item -LiteralPath $work -Recurse -Force

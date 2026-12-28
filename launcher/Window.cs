@@ -68,6 +68,9 @@ sealed partial class MenuWindow:Form {
         };
         Shown+=(s,e)=>{
             UpdateService.AcknowledgeStartup();
+#if MOVIE_MIGRATION
+            MovieMigration.Finish();
+#endif
             padTimer.Start();
             updates.Changed+=OnUpdateChanged;
             updates.Start();

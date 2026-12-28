@@ -179,9 +179,15 @@ internal static class Game {
             if(args.Length>0 && args[0]=="--apply-update")return UpdateInstaller.Run(args);
             Words.Load();
             if(args.Length>0 && args[0]=="--update-probe"){
-                if(args.Length!=3 || args[1]!=UpdatePackage.Version || args[2]!=UpdatePackage.Edition ||
-                    !Built || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
-                using(var window=new MenuWindow(null))return window.IsDisposed || !window.HasArtwork?9:0;
+                if((args.Length!=3 && args.Length!=4) || args[1]!=UpdatePackage.Version ||
+                    args[2]!=UpdatePackage.Edition || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
+                if(args.Length==4 && args[3]!=UpdatePackage.CatalogHash(UpdatePackage.Files))return 8;
+                using(var window=new MenuWindow(null))if(window.IsDisposed || !window.HasArtwork)return 9;
+#if MOVIE_MIGRATION
+                // The v1 installer still owns the lock and can roll back on failure.
+                if(args.Length==3)MovieMigration.Install();
+#endif
+                return Built?0:8;
             }
             if(args.Length>0 && (args[0]=="--validate" || args[0]=="--test" || args[0]=="--snapshot")) {
                 if(args.Length>=4){

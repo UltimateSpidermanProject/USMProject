@@ -11,7 +11,7 @@ namespace OpenUSM {
 // from the helper's location, never passed in by the network or command line.
 internal static class UpdateInstaller {
     const string Helper="USMProject.Update.exe";
-    const string Launcher="USMProject.exe";
+    const string Launcher=UpdatePackage.Launcher,Legacy=UpdatePackage.LegacyLauncher;
     internal sealed class BusyException:IOException {}
     static string Cache(string root){return Path.Combine(root,".launcher","updates");}
     internal static void SafeDirectory(string path){
@@ -21,9 +21,14 @@ internal static class UpdateInstaller {
                 throw new IOException("Linked update folders are not supported.");
         directory.Create();
     }
-    static void CheckFile(string path){
-        if(File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
-            throw new IOException("Linked update files are not supported.");
+    static bool CheckFile(string path){
+        FileAttributes attributes;
+        try{attributes=File.GetAttributes(path);}
+        catch(FileNotFoundException){return false;}
+        catch(DirectoryNotFoundException){return false;}
+        if((attributes&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
+            throw new IOException("Linked update files and directories are not supported.");
+        return true;
     }
     internal static FileStream Lock(string root){
         string dir=Cache(root);
@@ -37,15 +42,18 @@ internal static class UpdateInstaller {
         if(new FileInfo(file).Length>UpdatePackage.MaxManifest)throw new InvalidDataException();
         return new UpdatePackage(File.ReadAllBytes(file));
     }
-    static void CheckInstallation(string root){
+    static string Installed(string root,string file,string launcher){
+        return file==Launcher?launcher:UpdatePackage.InstalledName(root,file);
+    }
+    static void CheckInstallation(string root,string launcher,IEnumerable<string> names){
         var marker=Path.Combine(root,"USMProject.edition");
         if((File.Exists(marker) && !UpdatePackage.IsPortable(root)) ||
            File.Exists(Path.Combine(root,"build","windows","OpenUSM.Game.exe")) ||
-           !File.Exists(Path.Combine(root,Launcher)))
+           (launcher!=Launcher && launcher!=Legacy) || !File.Exists(Path.Combine(root,launcher)))
             throw new InvalidDataException("Incompatible installation.");
         int current;
         using(var process=Process.GetCurrentProcess())current=process.Id;
-        foreach(var name in UpdatePackage.Files.Where(f=>f.EndsWith(".exe"))){
+        foreach(var name in names.Where(f=>f.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))){
             var path=Path.GetFullPath(Path.Combine(root,name));
             foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name))){
                 using(p)try{
@@ -64,9 +72,10 @@ internal static class UpdateInstaller {
         string root=Game.Home,dir=Cache(root);
         using(Lock(root)){
             string exe=Assembly.GetExecutingAssembly().Location;
-            if(!string.Equals(exe,Path.Combine(root,Launcher),StringComparison.OrdinalIgnoreCase))
+            string launcher=string.Equals(exe,Path.Combine(root,Legacy),StringComparison.OrdinalIgnoreCase)?Legacy:Launcher;
+            if(!string.Equals(exe,Path.Combine(root,launcher),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Unexpected launcher path.");
-            CheckInstallation(root);
+            CheckInstallation(root,launcher,UpdatePackage.Files.Select(f=>Installed(root,f,launcher)));
             var package=ReadManifest(Path.Combine(dir,"release.update"));
             // Check the actual bytes again before creating or starting the helper.
             package.RequireSelection(selected.Target,selected.Hash);
@@ -79,7 +88,8 @@ internal static class UpdateInstaller {
                 if(!File.ReadAllBytes(exe).SequenceEqual(File.ReadAllBytes(helper)))
                     throw new InvalidDataException("Updater copy mismatch.");
                 using(var parent=Process.GetCurrentProcess())
-                using(var child=Start(helper,"--apply-update "+parent.Id+" "+selected.Target+" "+selected.Hash))
+                using(var child=Start(helper,"--apply-update "+parent.Id+" "+selected.Target+" "+selected.Hash+
+                    (launcher==Legacy?" legacy":"")))
                     if(child==null)throw new IOException("Cannot start the updater.");
             }
         }
@@ -90,9 +100,9 @@ internal static class UpdateInstaller {
         if(args.Length!=3 || args[1]!="--updated" || !Guid.TryParseExact(args[2],"N",out id))return;
         Game.Save(Path.Combine(Cache(Game.Home),id.ToString("N")+".ready"),UpdatePackage.Version);
     }
-    static void TestLaunch(string root,UpdatePackage release){
-        string exe=Path.Combine(root,Launcher);
-        using(var probe=Start(exe,"--update-probe "+release.Target+" "+UpdatePackage.Edition)){
+    static void TestLaunch(string root,string launcher,UpdatePackage release,string catalogHash){
+        string exe=Path.Combine(root,launcher);
+        using(var probe=Start(exe,"--update-probe "+release.Target+" "+UpdatePackage.Edition+" "+catalogHash)){
             if(!probe.WaitForExit(30000)){
                 probe.Kill();probe.WaitForExit();
                 throw new IOException("Update self-test timed out.");
@@ -112,47 +122,67 @@ internal static class UpdateInstaller {
             throw new IOException("The new launcher did not start.");
         }
     }
-    static void Install(string root,UpdatePackage release){
+    sealed class Change {
+        internal string Source,Destination,Backup;
+        internal bool Existed;
+        internal void Apply(){
+            if(Existed){
+                Directory.CreateDirectory(Path.GetDirectoryName(Backup));
+                if(Source==null)File.Move(Destination,Backup);
+                else File.Replace(Source,Destination,Backup);
+            }else File.Move(Source,Destination);
+        }
+        internal void Undo(){
+            if(!Existed)File.Delete(Destination);
+            else if(Source==null || !CheckFile(Destination))File.Move(Backup,Destination);
+            else File.Replace(Backup,Destination,null);
+        }
+    }
+    // The caller owns the installation lock. The probe validates the signed
+    // ZIP catalog against the new launcher's embedded list before committing.
+    internal static void Install(string root,UpdatePackage release,string launcher,Action<string> probe){
         string cache=Cache(root),workspace=Path.Combine(cache,Guid.NewGuid().ToString("N"));
         string stage=Path.Combine(workspace,"new"),backup=Path.Combine(workspace,"previous");
-        var changed=new List<string>();
+        var changed=new List<Change>();
         bool retain=false;
         try{
             SafeDirectory(stage);
             SafeDirectory(backup);
-            using(var zip=File.OpenRead(Path.Combine(cache,"release.zip")))release.Extract(zip,stage);
-            CheckInstallation(root);
-            var files=UpdatePackage.Files;
-            // Probe every destination before changing any file. Keep the old launcher until last.
-            foreach(var file in files){
-                var path=Path.Combine(root,file);
-                if(file=="Mods.cmd" && File.Exists(path))continue;
+            string[] incoming;
+            using(var zip=File.OpenRead(Path.Combine(cache,"release.zip")))incoming=release.Extract(zip,stage);
+            var owned=new HashSet<string>(UpdatePackage.Files,StringComparer.Ordinal);
+            var target=new HashSet<string>(incoming,StringComparer.Ordinal);
+            var retired=owned.Where(p=>p!="Mods.cmd" && !target.Contains(p));
+            var plan=new List<Change>();
+            var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Preflight all destinations before modifying anything. A newly
+            // managed path must not replace a player's existing file. Retire
+            // only paths from this launcher, never by scanning directories.
+            foreach(var file in retired.Concat(incoming)){
+                var local=Installed(root,file,launcher);
+                if(!destinations.Add(local))throw new InvalidDataException("Conflicting update paths.");
+                var path=Path.Combine(root,local);
                 SafeDirectory(Path.GetDirectoryName(path));
-                CheckFile(path);
-                if(File.Exists(path)){
+                bool exists=CheckFile(path),remove=!target.Contains(file);
+                if((file=="Mods.cmd" && exists) || (remove && !exists))continue;
+                if(exists){
+                    if(!owned.Contains(file))throw new IOException("An unmanaged file already exists: "+local);
                     if((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0)throw new UnauthorizedAccessException(file);
                     using(File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
                 }
+                plan.Add(new Change{Source=remove?null:Path.Combine(stage,file),Destination=path,
+                    Backup=Path.Combine(backup,local),Existed=exists});
             }
-            foreach(var file in files){
-                string from=Path.Combine(stage,file),to=Path.Combine(root,file),old=Path.Combine(backup,file);
-                if(file=="Mods.cmd" && File.Exists(to))continue; // Preserve a locally edited shortcut.
-                if(File.Exists(to)){
-                    Directory.CreateDirectory(Path.GetDirectoryName(old));
-                    File.Replace(from,to,old);
-                }else File.Move(from,to);
-                changed.Add(file);
+            CheckInstallation(root,launcher,destinations);
+            foreach(var change in plan){
+                change.Apply();
+                changed.Add(change);
             }
-            TestLaunch(root,release);
+            probe(UpdatePackage.CatalogHash(incoming));
         }catch{
             changed.Reverse();
-            foreach(var file in changed){
-                string old=Path.Combine(backup,file),to=Path.Combine(root,file);
-                try{
-                    if(File.Exists(old))File.Replace(old,to,null);
-                    else File.Delete(to);
-                }catch(Exception){retain=true;}
-            }
+            foreach(var change in changed)
+                try{change.Undo();}catch(Exception){retain=true;}
             if(retain)throw new IOException("Rollback needs attention. Backups retained in "+backup);
             throw;
         }finally{
@@ -165,22 +195,23 @@ internal static class UpdateInstaller {
         int pid;
         if(dir.Name!="updates" || dir.Parent==null || dir.Parent.Name!=".launcher" || dir.Parent.Parent==null ||
            Path.GetFileName(Assembly.GetExecutingAssembly().Location)!=Helper ||
-           args.Length!=4 ||
+           (args.Length!=4 && !(args.Length==5 && args[4]=="legacy")) ||
            !int.TryParse(args[1],out pid) || pid<=0)return 2;
         string root=dir.Parent.Parent.FullName;
+        string launcher=args.Length==5?Legacy:Launcher;
         string hash="";
         try{
             try{using(var parent=Process.GetProcessById(pid))if(!parent.WaitForExit(30000))return 3;}
             catch(ArgumentException){} // Already closed.
             using(Lock(root)){
                 if(!File.ReadAllBytes(Assembly.GetExecutingAssembly().Location).SequenceEqual(
-                    File.ReadAllBytes(Path.Combine(root,Launcher))))return 5;
+                    File.ReadAllBytes(Path.Combine(root,launcher))))return 5;
                 var manifest=Path.Combine(dir.FullName,"release.update");
                 var release=ReadManifest(manifest);
                 hash=release.Hash;
                 // The download may have changed while this process waited for its parent.
                 release.RequireSelection(args[2],args[3]);
-                Install(root,release);
+                Install(root,release,launcher,catalog=>TestLaunch(root,launcher,release,catalog));
                 try{
                     File.Delete(manifest);
                     File.Delete(Path.Combine(dir.FullName,"release.zip"));
@@ -194,7 +225,7 @@ internal static class UpdateInstaller {
                 SafeDirectory(dir.FullName);
                 if(!(ex is BusyException))Game.Save(Path.Combine(dir.FullName,"failed.txt"),hash+"\n"+ex.Message);
             }catch(Exception){}
-            try{using(Start(Path.Combine(root,Launcher),"--rollback")){} }catch(Exception){}
+            try{using(Start(Path.Combine(root,launcher),"--rollback")){} }catch(Exception){}
             return 1;
         }
     }
