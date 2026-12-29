@@ -12,7 +12,7 @@
 // The slot a voice belongs to for the caller. Every slot but Effect holds one
 // voice; keyed voices (hold) sit outside that rule. The mix itself follows the
 // volume group of the wave, not the slot.
-enum class AudioLayer { Effect, Interface, Music, Ambience, Voice, Scene, Wind, Collector }; // MODS: extras have a separate stop control
+enum class AudioLayer { Effect, Interface, Music, Ambience, Voice, Scene, Wind, Collector, Playlist }; // MODS: extras have a separate stop control
 
 // The mixer of the game. The rules are engine/world/sound_mix's; this file owns
 // the banks, the voices and the output device. `volume` is the factor of the
@@ -50,6 +50,7 @@ public:
     float say(std::uint32_t speaker, std::uint32_t hash, const Point* at = nullptr);
     void hush(std::uint32_t speaker);
     void stop(AudioLayer layer);
+    bool play_playlist(std::shared_ptr<const openusm::format::WavePcm> pcm);
     bool play_bonus_pcm(std::shared_ptr<const openusm::format::WavePcm> pcm); // disc audio
     void refresh_music(); // MODS: keep the playing slot and fades
     bool has_track(std::uint32_t hash) const; // MODS: validate requests

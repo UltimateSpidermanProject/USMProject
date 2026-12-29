@@ -5,6 +5,8 @@ struct ModsOutfit {
     std::shared_ptr<const HudImage> preview;    // supplied artwork
     std::shared_ptr<const HudImage> thumbnail{}; // generated, never replaces the rotating view
     bool thumb_attempted=false;
+    bool emblem=false;
+    std::string preview_key() const { return emblem ? "stock:venom_spider" : "mod:"+id; }
     const HudImage* icon() const { return preview ? preview.get() : thumbnail.get(); }
 };
 struct CollectorBonus { const char* key; const char* label; };

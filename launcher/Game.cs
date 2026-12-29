@@ -29,6 +29,36 @@ internal static class Game {
     internal static readonly string Viewer=Path.Combine(Bin,"asset_viewer_win32.exe");
     internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
     internal static readonly string Cache=Path.Combine(Home,".launcher");
+    internal static readonly string Diagnostics=Path.Combine(Home,"Diagnostics");
+    internal static Process Running;
+    // Windows can terminate a process before its exception filter runs (e.g. heap corruption).
+    // Keep only the child handle after the window closes. Never upload reports.
+    static string WindowsBuild(){
+        try {
+            return Convert.ToString(Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion","CurrentBuildNumber","unknown"));
+        } catch(Exception) {return "unknown";}
+    }
+    internal static void RecordExit(){
+        using(var child=Running){
+            if(child==null)return;
+            child.WaitForExit();
+            int code=child.ExitCode;
+            if(code==0)return;
+            try{
+                Directory.CreateDirectory(Diagnostics);
+                string reason=code==unchecked((int)0xC0000005)?"Invalid memory access":
+                    code==unchecked((int)0xC0000374)?"Heap corruption":
+                    code==unchecked((int)0xC000001D)?"Illegal instruction":
+                    code==unchecked((int)0xC0000135)?"A required library is missing":"Unexpected exit";
+                string path=Path.Combine(Diagnostics,"USMProject-"+child.Id+".txt");
+                string details=String.Format("Launcher {0} | Windows build {1} | exit 0x{2:X8} | {3}",
+                    UpdatePackage.Version,WindowsBuild(),code,reason);
+                File.AppendAllText(path,details+Environment.NewLine);
+                File.Copy(path,Path.Combine(Diagnostics,"LastFailure.txt"),true);
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
     internal static readonly string Report=Path.Combine(Cache,"validacion.txt");
     internal static readonly string Mods=ProjectPaths.Mods(Home);
 #if ORIGINAL
@@ -215,6 +245,7 @@ internal static class Game {
             }
             bool restarted=args.Length>0 && (args[0]=="--updated" || args[0]=="--rollback");
             Application.Run(new MenuWindow(args.Length==0 || play.HasValue || restarted?Find():args[0],play));
+            RecordExit();
             return 0;
         } catch(Exception ex){
             if(args.Length>0 && args[0].StartsWith("--")){

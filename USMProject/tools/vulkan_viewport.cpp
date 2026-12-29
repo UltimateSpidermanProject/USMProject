@@ -1,3 +1,6 @@
+#if defined(__MINGW32__) && !defined(_WIN32_WINNT)
+#define _WIN32_WINNT 0x0601
+#endif
 #define NOMINMAX
 #define VK_USE_PLATFORM_WIN32_KHR
 #include <chrono>
@@ -5,6 +8,7 @@
 
 #include "vulkan_viewport.h"
 #include "vulkan_devices.h"
+#include "session_report.h"
 #include "render_stages.h" // gated experiments
 #include "cost_span.h"
 
@@ -417,6 +421,7 @@ void VulkanViewport::State::init(HWND hwnd) {
     instance_info.enabledExtensionCount = static_cast<std::uint32_t>(instance_extensions.size());
     instance_info.ppEnabledExtensionNames = instance_extensions.data();
     const auto create_instance = [this,&instance_info] {
+        usm_report::line("Vulkan: creating instance");
         VkInstance next{};
         check(vkCreateInstance(&instance_info,nullptr,&next),"Create Vulkan instance");
         instance = next;
@@ -426,6 +431,7 @@ void VulkanViewport::State::init(HWND hwnd) {
     const auto devices = enumerate_vulkan_devices([this](std::uint32_t* count, VkPhysicalDevice* out) {
         const auto capacity = *count;
         const auto result = vkEnumeratePhysicalDevices(instance,count,out);
+        usm_report::line("Vulkan: device enumeration result=%d count=%u",static_cast<int>(result),*count);
         std::fprintf(stderr,"USMProject Vulkan GPU list capacity=%u returned=%u VkResult=%d\n",
                      capacity,*count,static_cast<int>(result));
         return result;
@@ -474,6 +480,9 @@ void VulkanViewport::State::init(HWND hwnd) {
     vkGetPhysicalDeviceMemoryProperties(physical,&memory);
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical,&properties);
+    usm_report::line("GPU=%s vendor=%04X device=%04X Vulkan=%u.%u.%u driver_raw=%u",
+        properties.deviceName,properties.vendorID,properties.deviceID,VK_VERSION_MAJOR(properties.apiVersion),
+        VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),properties.driverVersion);
     // The building shadows need a stencil; without one they are not drawn.
     for (const auto format : {VK_FORMAT_D32_SFLOAT_S8_UINT,VK_FORMAT_D24_UNORM_S8_UINT,
                               VK_FORMAT_D32_SFLOAT,VK_FORMAT_X8_D24_UNORM_PACK32,VK_FORMAT_D16_UNORM}) {
@@ -561,6 +570,7 @@ void VulkanViewport::State::init(HWND hwnd) {
     device_info.pEnabledFeatures = can_enhance ? nullptr : &plain;
     device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());
     device_info.ppEnabledExtensionNames = device_extensions.data();
+    usm_report::line("Vulkan: creating logical device");
     check(vkCreateDevice(physical,&device_info,nullptr,&device),"Create Vulkan device");
     volkLoadDevice(device);
     dedicated_requirements = app.apiVersion >= VK_API_VERSION_1_1 &&
@@ -620,6 +630,7 @@ void VulkanViewport::State::init(HWND hwnd) {
             enhanced.reset();
         }
     }
+    usm_report::line("Vulkan: enhanced=%d rays=%d",enhanced!=nullptr,enhanced && enhanced->rays);
     std::printf("VULKAN_ENHANCED available=%d rays=%d\n",enhanced != nullptr,enhanced && enhanced->rays);
 }
 

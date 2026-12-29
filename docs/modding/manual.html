@@ -120,6 +120,10 @@
 <p>For custom artwork, place a valid <code>preview.png</code> beside <code>mod.json</code>. It takes priority in the tile and appears in the large Remaster preview before equipping. Keep important details near the center. The Remaster tile is 164 × 116 design units. The generated portrait is 328 × 232 and stays in memory. USMProject never writes it to the mod folder.</p>
 <p>After editing the texture, press <strong>F5</strong>. After changing a GLB, press <strong>F6</strong> and reopen Costumes. For a quick test, enable two added suits that change the same body texture. The two tiles should show different colors, and switching the highlighted tile should leave the equipped model unchanged.</p>
 <h2 id="custom-music">Custom music</h2>
+<h3>Personal MP3 playlists</h3>
+<p>Start the game once. Put your MP3s directly in <code>CustomMusic/FreeRoam</code> for exploration or <code>CustomMusic/Combat</code> for fights, beside the launcher. Restart to scan the folders. Tracks shuffle and use the music volume setting. Leave a folder empty for the game score. Cutscenes retain their audio.</p>
+<p>Use mono or stereo MP3s at 8–96 kHz. Each folder accepts up to 2,048 files. Each file and its decoded audio must fit within 128 MiB. Windows N editions may need the Media Feature Pack.</p>
+<h3>Replacing a specific track with a mod</h3>
 <p>Place a 16-bit PCM WAV in your mod folder. The file can be mono or stereo, with a sample rate from 8 to 96 kHz and a maximum size of 64 MiB. A music change uses the music channel, respects its volume setting and matches the track name or alias the game requests. Omit <code>pack</code>. This example replaces the main menu track when you put <code>menu.wav</code> beside <code>mod.json</code>.</p>
 <pre><code class="language-json">{
   &quot;format&quot;: 1,

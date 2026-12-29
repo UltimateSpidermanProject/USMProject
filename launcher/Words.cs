@@ -13,7 +13,7 @@ internal enum TextId {
     LastCheck, ManualMode,
     Appearance, Background, ChooseImage, SelectionColor, AccentColor, ResetAppearance,
     Automatic, Rooftop, CustomImage, BackgroundHint, ImageHint, ColorHint, ResetHint, BadImage,
-    BuildRepaired, BuildPreserved, BuildRetry, PortableHint
+    BuildRepaired, BuildPreserved, BuildRetry, PortableHint, Diagnostics
 }
 internal static class Words {
     internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano"};
@@ -127,7 +127,8 @@ internal static class Words {
     };
     internal static int Current=3;
     static string FileName { get { return Path.Combine(Game.Cache,"language.txt"); } }
-    internal static string Get(TextId id){return Copy[Current][(int)id];}
+    static readonly string[] DiagnosticLabels={"Diagnostics","Diagnostics","Diagnose","Diagn\u00f3stico","Diagnostica"};
+    internal static string Get(TextId id){return id==TextId.Diagnostics?DiagnosticLabels[Current]:Copy[Current][(int)id];}
     internal static string Count(TextId id,int n){return String.Format(CultureInfo.CurrentCulture,Get(id),n);}
     internal static string Code {get{return Codes[Current];}}
     internal static void Load(){

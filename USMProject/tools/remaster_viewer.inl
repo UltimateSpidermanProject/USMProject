@@ -1313,7 +1313,7 @@
             if (extra) {
                 page_view.name = rm::latin(extra->name);
                 page_view.badge = tile.equipped ? L"EQUIPADO" : extra->hero == "venom" ? L"VENOM" : L"SPIDER-MAN";
-                page_view.info = extra->id.empty() ? L"Restablece el modelo de Venom." : L"Traje adicional. Conserva los trajes de la partida.";
+                page_view.info = extra->emblem ? L"Venom (Spider Emblem)" : extra->id.empty() ? L"Restablece el modelo de Venom." : L"Traje adicional. Conserva los trajes de la partida.";
                 if (extra->preview && !tile.equipped) {
                     page_view.form = rm::Gallery::Form::Wide;
                     page_view.big = extra->preview.get();

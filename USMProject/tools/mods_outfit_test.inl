@@ -21,7 +21,7 @@
         pause_drain();
         if (!frontend->unlock || frontend->pause_menu.active()!=Menu::Unlockables) fail("Collection did not open");
         auto& ui=*frontend->unlock;
-        if (ui.outfits.size()!=2) fail("Both active mods must append to Costumes");
+        if (ui.outfits.size()!=4) fail("Both active mods must append to Costumes");
         if (remaster()) {
             front_key('Q');
             if (ui.screen!=unlock_ui::UnlockScreen::LimitedEdition) fail("Bonus tab missing");

@@ -16,19 +16,26 @@
         const auto data=openusm::mods::snapshot();
         ui.outfits.clear();
         ui.spider_pose.reset();
-        bool venom_stock=false;
+        bool venom_mod=false;
         for (const auto& e : data->library.entries) {
             if (!e.active() || e.mod.mode!="add") continue;
             // NATIVE: provide a route back to the base pack even in a new game.
             // This is only the gallery copy of the flags, never written to a save.
             if (e.mod.character=="spiderman") ui.state.costumes[3]=1.0f;
-            if (e.mod.character=="venom" && !venom_stock) {
-                ui.outfits.push_back({"","Venom","venom",false,{}});
-                venom_stock=true;
-            }
+            venom_mod |= e.mod.character=="venom" && e.equipped;
             const auto pic=data->previews.find(e.mod.id);
             ui.outfits.push_back({e.mod.id,openusm::mods::to_latin(e.mod.name),e.mod.character,e.equipped,
                 pic==data->previews.end()?nullptr:pic->second});
+        }
+        // These are the two playable Venom packs, outside the six story unlocks.
+        bool emblem=options.venom_costume==2;
+        if (city && city->venom && !city->hero.model.parts.empty())
+            emblem=openusm::mods::pack_key(std::filesystem::path(city->hero.model.parts.front().pack).filename().u8string())=="venom_spider";
+        ui.outfits.push_back({"","Venom","venom",!venom_mod && !emblem,{}});
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(mods.game/"VENOM_SPIDER.PCPACK",ec)) {
+            ui.outfits.push_back({"","Venom (Spider Emblem)","venom",!venom_mod && emblem,{}});
+            ui.outfits.back().emblem=true;
         }
         auto& cur=ui.costume_wheel.at;
         cur.count=unlock_ui::kCostumeCount+ui.outfits.size();
@@ -75,12 +82,12 @@
         namespace mod=openusm::mods;
         mod::CostumeScope scoped(mods.game,info.hero,info.id);
         auto model=std::make_shared<UnlockModel>();
-        model->file="mod:"+info.id;
+        model->file=info.preview_key();
         const bool share=info.hero=="spiderman" && !scoped.own_mesh;
         if (share) model->costume_pose=ui.spider_pose;
         if (!model->costume_pose) {
             const auto game=read_pack_image((mods.game/"GAME.PCPACK").wstring());
-            const auto pose=fighter_pose_options(mods.game,game,options.texture_mode,info.hero=="venom",false,false,{});
+            const auto pose=fighter_pose_options(mods.game,game,options.texture_mode,info.hero=="venom",false,false,info.emblem?L"VENOM_SPIDER.PCPACK":L"");
             model->costume_pose=std::make_shared<const Scene>(load_scene(pose));
             if (share) ui.spider_pose=model->costume_pose;
         }
@@ -91,7 +98,7 @@
         return model;
     }
     void mods_make_thumbnail(UnlockablesUi& ui,ModsOutfit& info,const UnlockModel* shown=nullptr) {
-        if (info.hero!="spiderman" || info.preview || info.thumb_attempted) return;
+        if (info.preview || info.thumb_attempted) return;
         info.thumb_attempted=true;
         try {
             const auto own=shown ? nullptr : mods_costume_model(ui,info);
@@ -102,7 +109,7 @@
     }
     void mods_preview(UnlockablesUi& ui) {
         auto& info=ui.outfits.at(ui.costume_wheel.at.selected-unlock_ui::kCostumeCount);
-        if (ui.model && ui.model->file=="mod:"+info.id) return;
+        if (ui.model && ui.model->file==info.preview_key()) return;
         ui.model.reset();
         if (info.preview && ui_new(Part::Gallery) && !info.equipped) return;
         try {
@@ -124,6 +131,7 @@
             ui.notice=mod::to_latin(ui.notice);
             mods_sound("error"); return;
         }
+        const bool emblem=venom && variant->emblem;
         const bool added=variant!=nullptr;
         const auto id=variant?variant->id:std::string{};
         const auto name=variant?variant->name:std::string{};
@@ -145,12 +153,15 @@
                     throw std::runtime_error("Traje no disponible");
             }
             if (later) costume_due=frontend->in_game;
-            else if (venom) mods_model_refresh(*before);
+            else if (venom) mods_model_refresh(*before,emblem ? 2u : 1u);
             else {
                 unlock_wear(variant?3u:index);
                 apply_scene(stream_city(*city,options.texture_mode));
             }
-            if (!venom && options.remaster_edition) {
+            if (venom) {
+                options.venom_costume=emblem ? 2u : 1u;
+                save_graphics_settings();
+            } else if (options.remaster_edition) {
                 options.hero_costume=variant?3u:static_cast<unsigned>(index);
                 save_graphics_settings();
             }
