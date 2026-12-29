@@ -1408,7 +1408,7 @@
         }
         default: break;
         }
-        key.add(static_cast<int>(ui.screen)).add(page_view.selected).add(page_view.name).add(page_view.notice).add(page_view.hints).add(width).add(height)
+        key.add(static_cast<int>(ui.screen)).add(page_view.previous_key).add(page_view.selected).add(page_view.name).add(page_view.notice).add(page_view.hints).add(width).add(height)
            .add(model ? 1 : 0);
         key.add(page_view.badge).add(page_view.worn_name).add(page_view.worn_index);
         for (const auto& item : page_view.tiles) {
@@ -1485,6 +1485,8 @@
         if (!unlock_shown())
             return std::nullopt;
         auto& ui = *front.unlock;
+        // The sketches still display the gallery tabs, with Concept Art active.
+        if ((previous || next) && ui.screen == UnlockScreen::ConceptImages) ui.screen = UnlockScreen::ConceptArt;
         if (ui.screen == UnlockScreen::ConceptImages) {
             const auto count = ui.concept_textures.size();
             const std::size_t step = key == VK_UP || key == VK_DOWN ? 3 : 1;
@@ -1566,6 +1568,10 @@
         }
         if (hit == remaster_zones.rend()) return true;
         int id = hit->id;
+        if (id == openusm::remaster::kPreviousTabZone || id == openusm::remaster::kNextTabZone) {
+            if (click) front_key(id == openusm::remaster::kPreviousTabZone ? 'Q' : 'E');
+            return true;
+        }
         if (front.page == FrontPage::Unlockables || (front.in_game && front.page == FrontPage::Pause)) {
             if (!click) return true;
             const auto active = front.page == FrontPage::Unlockables ? Menu::Unlockables : front.pause_menu.active();
@@ -1979,12 +1985,20 @@
                             const auto row = std::find_if(shown.begin(),shown.end(),[](const auto& one) { return one.action == FrontAction::PictureTime; });
                             return row == shown.end() ? std::wstring{} : remaster_row(*row,0).value;
                         };
-                        const auto hour = shown_time();
-                        press(FrontAction::PictureTime,0.95f);
-                        const auto next_hour = shown_time();
-                        expect(!hour.empty() && next_hour != hour,"the right side of a value did not go to the next");
-                        press(FrontAction::PictureTime,0.57f);
-                        expect(shown_time() == hour,"the left side of a value did not go to the one before");
+                        if (picture_level()) {
+                            const auto hour = shown_time();
+                            press(FrontAction::PictureTime,0.95f);
+                            const auto next_hour = shown_time();
+                            expect(!hour.empty() && next_hour != hour,"the right side of a value did not go to the next");
+                            press(FrontAction::PictureTime,0.57f);
+                            expect(shown_time() == hour,"the left side of a value did not go to the one before");
+                        } else {
+                            // The remastered UI can be paired with the original lighting.
+                            const auto rows_now = front_rows();
+                            expect(std::any_of(rows_now.begin(),rows_now.end(),[](const auto& row) {
+                                return row.action == FrontAction::PictureTime && !row.enabled;
+                            }),"time of day must be disabled with original lighting");
+                        }
                         const auto far_level = std::exchange(options.draw_far,1u);
                         press(FrontAction::Reach,0.95f);
                         expect(options.draw_far == 2u,"the draw distance did not follow the mouse");
@@ -2030,6 +2044,10 @@
             const auto got = frontend->unlock->state.unlocked(0)+frontend->unlock->state.unlocked(3);
             expect(!all || got == unlock_ui::kCharacterCount+unlock_ui::kCoverCount,"something stayed locked");
             frame(all ? L"main-gallery-all" : L"main-gallery");
+            front_gamepad(XINPUT_GAMEPAD_LEFT_SHOULDER);
+            expect(frontend->unlock->screen == kRemasterTabs.back(),"LB did not wrap to Extras");
+            front_gamepad(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+            expect(frontend->unlock->screen == kRemasterTabs.front(),"RB did not wrap to Characters");
             for (int i = 0; i < 4; ++i) { front_key('E'); if (all) frame(L"main-gallery-"+std::to_wstring(i+1)); }
             front_key(VK_ESCAPE);
             expect(frontend->page == FrontPage::Main,"the unlockables did not return to the menu");
@@ -2106,6 +2124,30 @@
         for (int i = 0; i < 3; ++i) front_key(VK_RIGHT);
         expect(ui.char_wheel.at.selected == 38 && ui.model,"the grid did not reach the chosen character");
         frame(L"gallery-characters");
+        {
+            CityGamepad pad;
+            pad.sample({});
+            XINPUT_GAMEPAD state{};
+            state.wButtons = XINPUT_GAMEPAD_RIGHT_SHOULDER;
+            front_gamepad(pad.sample(state).physical_pressed | XINPUT_GAMEPAD_DPAD_DOWN);
+            expect(ui.screen == unlock_ui::UnlockScreen::Costumes,"a direction swallowed RB");
+            front_gamepad(pad.sample(state).physical_pressed);
+            expect(ui.screen == unlock_ui::UnlockScreen::Costumes,"held RB repeated");
+            state.wButtons = XINPUT_GAMEPAD_LEFT_SHOULDER;
+            front_gamepad(pad.sample(state).physical_pressed | XINPUT_GAMEPAD_DPAD_LEFT);
+            expect(ui.screen == unlock_ui::UnlockScreen::Characters && ui.char_wheel.at.selected == 38,
+                   "LB lost the selected character");
+            const auto click_tab = [&](int id) {
+                const auto& zones = remaster_zones;
+                const auto hit = std::find_if(zones.begin(),zones.end(),[&](const auto& zone) { return zone.id == id; });
+                expect(hit != zones.end(),"tab button has no hit box");
+                front_mouse(static_cast<int>((hit->left+hit->right)/2),static_cast<int>((hit->top+hit->bottom)/2),true);
+            };
+            click_tab(openusm::remaster::kNextTabZone);
+            expect(ui.screen == unlock_ui::UnlockScreen::Costumes,"next tab button did not open suits");
+            click_tab(openusm::remaster::kPreviousTabZone);
+            expect(ui.screen == unlock_ui::UnlockScreen::Characters,"previous tab button did not open characters");
+        }
         const wchar_t* names[]{L"gallery-costumes",L"gallery-covers",L"gallery-landmarks",L"gallery-concept"};
         for (const auto* name : names) {
             front_key('E');
@@ -2147,6 +2189,13 @@
         expect(ui.screen == unlock_ui::UnlockScreen::ConceptImages,"the sketches did not open");
         front_key(VK_RIGHT);
         frame(L"gallery-sketches");
+        front_gamepad(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+        expect(ui.screen == unlock_ui::UnlockScreen::LimitedEdition,"RB did not leave sketches for Extras");
+        front_gamepad(XINPUT_GAMEPAD_LEFT_SHOULDER);
+        expect(ui.screen == unlock_ui::UnlockScreen::ConceptArt,"LB did not return to Concept Art");
+        front_key(VK_RETURN);
+        expect(ui.screen == unlock_ui::UnlockScreen::ConceptImages,"the sketches did not reopen");
+        std::puts("REMASTER_GALLERY_TEST shoulders=1 held=1 wrap=1 sketches=1 mouse=1");
         front_key(VK_ESCAPE);
         expect(ui.screen == unlock_ui::UnlockScreen::ConceptArt,"the sketches did not close");
         front_key(VK_ESCAPE);

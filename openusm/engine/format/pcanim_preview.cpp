@@ -27,7 +27,11 @@ constexpr std::uint32_t kArmsIk = 0xf0ad5c8eu;
 constexpr std::uint32_t kLegsIk = 0xa556994fu;
 constexpr auto kFingerCurl = retail_hash("Five Finger Top 2 Knuckle Curl Entropy Compressed");
 constexpr std::uint32_t kFakeroot = 0xb916e121u;
-constexpr auto kVenom = retail_hash("venom");
+// VENOM_SPIDER keeps the playable Venom's clip bank, but its own PCSKEL
+// also emits 31 controls beyond the 60 mesh bones, including the tongue.
+constexpr bool venom_rig(std::uint32_t identity) noexcept {
+    return identity == retail_hash("venom") || identity == retail_hash("venom_spider");
+}
 constexpr auto kBeetle = retail_hash("beetle");
 constexpr std::uint32_t kVenomTentacleScalars = 0x464a04d8u;
 constexpr std::array kVenomTentacleRoots{retail_hash("UpLeftTent_1"),retail_hash("UpRightTent_1"),
@@ -1832,7 +1836,7 @@ PcanimPreview build(PcmeshBytes bank_data, const PcanimBank& bank, std::size_t c
             require(finger.slot == kNone);
             finger = {i, skel_count, pose_count};
         }
-        if (torso && (target_identity == kVenom || target_identity == kCarnage) && candidate == kVenomTentacleScalars && flags == 0)
+        if (torso && (venom_rig(target_identity) || target_identity == kCarnage) && candidate == kVenomTentacleScalars && flags == 0)
             tentacle_scalar_slot = i;
         if (flags & 4) ++skel_count;
         if (!(flags & 1)) ++pose_count;
@@ -1924,7 +1928,7 @@ PcanimPreview build(PcmeshBytes bank_data, const PcanimBank& bank, std::size_t c
         bind.assign(outputs, local_matrix({0,0,0,1}, {}));
         for (std::size_t i = 0; i < mesh_bones; ++i) bind[palette_order[i]] = original[i];
     } else if (torso && arm_ik.slot != kNone && auxiliary.slot != kNone && !ambiguous_auxiliary &&
-               u32(skeleton,0x60) == mesh_bones && target_identity != kVenom && target_identity != kCarnage) {
+               u32(skeleton,0x60) == mesh_bones && !venom_rig(target_identity) && target_identity != kCarnage) {
         const auto part = [&](const ComponentOrdinal& of) {
             return of.slot == kNone ? PcmeshBytes{} : directory_item(shapes,of.shape,skel_count);
         };
@@ -2888,7 +2892,7 @@ Result<std::vector<PcrigJoint>> export_classic_pc_rig(
         const auto records = character_records(skeleton);
         const auto outputs = u32(skeleton, 0x60);
         // The Venom PCSKEL also emits non-render tentacle controls.
-        const bool venom = identity == kVenom && count == 60 && outputs == 91;
+        const bool venom = venom_rig(identity) && count == 60 && outputs == 91;
         // PCPACK_DIRECTORY: Beetle's 55 render outputs use the same IK arm
         // component as Venom. Other IK rigs can reorder their render palette.
         const bool beetle = identity == kBeetle && count == 55 && outputs == count;

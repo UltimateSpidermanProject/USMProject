@@ -33,6 +33,7 @@
 // handle_tour_unlocking (the open city runs it from its own bytecode), unlock_chars,
 // unlock_concept, handle_costume_unlocking.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -53,6 +54,7 @@ inline constexpr std::uint32_t kGvCurrentVenomCityTod = 6064;
 inline constexpr std::uint32_t kGvTorchRace000Done = 0x1054;  // 4180
 inline constexpr std::uint32_t kGvTorchRace00Done = 0x1058;   // 4184
 inline constexpr std::uint32_t kGvTorchRace01Done = 0x105C;   // 4188
+inline constexpr std::array<std::uint32_t,4> kGvTorchRaceRequirements{6028,6032,6036,6040};
 
 inline constexpr float kNewGameStory = 1.0f;  // INIT_GV @01E7: PSH 1.0 / POP gv 40
 inline constexpr std::int32_t kMeatInitSwingSpeed = 2;  // 0x5794EA (overwritten by the script)
@@ -98,6 +100,10 @@ struct SwingDragRows {
 // UNKNOWN: INIT_GV's other ~100 writes (indexed stores included) are not
 // executed here; those variables keep their block values.
 [[nodiscard]] GameVars new_game_vars(std::vector<std::uint8_t> master_block);
+
+// Older frontend saves omitted all four INIT_GV thresholds. Preserve any
+// configured requirements, including a zero in a custom progression.
+void restore_torch_race_requirements(GameVars& gv) noexcept;
 
 // Spider-Man's life. A new game gives him 100 (INIT_GV @00F1) and
 // handle_tour_unlocking raises it: 133 after the first combat tour, 166 after

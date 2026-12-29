@@ -277,10 +277,28 @@ OPENUSM_TEST(Progression, swing_drag_rows_and_new_game_vars) {
     CHECK_EQ(gv.get(progression::kGvNumCurrentStory), 1.0f);
     CHECK_EQ(gv.get(progression::kGvCombatLevel), 1.0f);
     CHECK_EQ(gv.get(progression::kGvTorchRace01Done), 0.0f);
+    for (const auto offset : progression::kGvTorchRaceRequirements)
+        CHECK_EQ(gv.get(offset), 5.0f);
     CHECK_EQ(openusm::world::combat::combat_level_from_gv(gv.get(progression::kGvCombatLevel)), 1);
     progression::GameVars tiny(std::vector<std::uint8_t>(8, 0));
     CHECK_FALSE(tiny.set(progression::kGvCombatLevel, 2));
     CHECK_EQ(tiny.get(progression::kGvCombatLevel), 0.0f);
+}
+
+OPENUSM_TEST(Progression, restore_missing_torch_requirements_preserves_progress_and_custom_thresholds) {
+    progression::GameVars old(std::vector<std::uint8_t>(6080, 0));
+    old.set(progression::kGvTorchRace00Done, 1);
+    old.set(6044, 1);  // gv_torch_race_unlocked_2
+    progression::restore_torch_race_requirements(old);
+    for (const auto offset : progression::kGvTorchRaceRequirements)
+        CHECK_EQ(old.get(offset), 5.0f);
+    CHECK_EQ(old.get(progression::kGvTorchRace00Done), 1.0f);
+    CHECK_EQ(old.get(6044), 1.0f);
+    old.set(progression::kGvTorchRaceRequirements[0], 0);
+    old.set(progression::kGvTorchRaceRequirements[1], 2);
+    const auto custom = old.bytes();
+    progression::restore_torch_race_requirements(old);
+    CHECK_TRUE(old.bytes() == custom);
 }
 
 // ---------------------------------------------------------------------------
@@ -328,6 +346,10 @@ OPENUSM_TEST(SaveGameCorpus, master_block_size_and_progression_offsets) {
         {"gv_torch_race_000_done", progression::kGvTorchRace000Done},
         {"gv_torch_race_00_done", progression::kGvTorchRace00Done},
         {"gv_torch_race_01_done", progression::kGvTorchRace01Done},
+        {"gv_torch_race_unlock_req_easy", progression::kGvTorchRaceRequirements[0]},
+        {"gv_torch_race_unlock_req_med", progression::kGvTorchRaceRequirements[1]},
+        {"gv_torch_race_unlock_req_hard", progression::kGvTorchRaceRequirements[2]},
+        {"gv_torch_race_unlock_req_insane", progression::kGvTorchRaceRequirements[3]},
         {"real_world_timer", 0u},
     };
     std::size_t found = 0;
@@ -337,7 +359,7 @@ OPENUSM_TEST(SaveGameCorpus, master_block_size_and_progression_offsets) {
                 CHECK_MSG(off == offset, std::string(name));
                 ++found;
             }
-    CHECK_EQ(found, std::size_t{6});
+    CHECK_EQ(found, std::size(expected));
 }
 
 OPENUSM_TEST(SaveGameCorpus, city_arena_swing_speed_writers) {

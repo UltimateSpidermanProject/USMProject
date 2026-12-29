@@ -33,6 +33,7 @@ enum class Theme { Spider, Venom, Rival, Carnage };
 struct Hint { std::wstring key, label; };
 // Clickable area in window pixels; `id` is the row the caller gave it.
 struct Zone { float left, top, right, bottom; int id; };
+inline constexpr int kPreviousTabZone = 1900, kNextTabZone = 1901;
 inline constexpr int kSliderZone = 3000;  // + the row: the track of its slider
 
 struct Health {

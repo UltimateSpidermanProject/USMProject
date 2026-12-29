@@ -570,6 +570,35 @@ OPENUSM_TEST(PcanimChannelsCorpus, electro_decodes_high_dispatch_and_single_fram
     }
 }
 
+OPENUSM_TEST(PcanimChannelsCorpus, free_roam_venom_spider_keeps_the_tentacle_strike) {
+    const char* root = std::getenv("OPENUSM_CORPUS");
+    if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the Venom costume");
+    using namespace openusm::format;
+    const auto pack = openusm::fs::read_file(std::string(root) + "/VENOM_SPIDER.PCPACK");
+    CHECK_OK(pack, "Venom spider emblem pack");
+    const auto directory = parse_pcpack_directory(pack->data(),pack->size());
+    CHECK_OK(directory, "Venom spider emblem directory");
+    const auto mesh = corpus_row(*pack,*directory,2,3), bank = corpus_row(*pack,*directory,8);
+    const auto suit = corpus_row(*pack,*directory,11,1), source = corpus_row(*pack,*directory,11);
+    CHECK_EQ(mesh.second,openusm::retail_hash("venom_spider"));
+    CHECK_EQ(mesh.second,suit.second);
+    CHECK_EQ(source.second,openusm::retail_hash("venom"));
+    const auto parsed = parse_pcmesh(mesh.first.data,mesh.first.size);
+    CHECK_OK(parsed, "Venom spider emblem mesh");
+    const auto geometry = decode_pcmesh_mesh(mesh.first.data,mesh.first.size,*parsed,0);
+    CHECK_OK(geometry, "Venom spider emblem vertices");
+    const auto clip = build_pcanim_preview(bank.first,13,suit.first,mesh.first,parsed->meshes[0],*geometry,source.first,true);
+    CHECK_OK(clip, "Venom's first standing tentacle attack");
+    CHECK_EQ(clip->clip_name,"vententa_1");
+    CHECK_EQ(clip->tentacles.size(),clip->frames);
+    CHECK_EQ(clip->animated_auxiliary_bones,std::size_t{31});
+    // Check a rendered tentacle, not just the independent tongue track.
+    CHECK_TRUE(clip->frames > 7);
+    const auto& arm = clip->tentacles[7][0];
+    CHECK_TRUE(arm.diameter > 0.3f);
+    CHECK_TRUE(arm.points[4][2] - arm.points[0][2] > 10.0f);
+}
+
 OPENUSM_TEST(PcanimChannelsCorpus, venom_torso_and_legs_change_relative_vertex_positions) {
     const char* root = std::getenv("OPENUSM_CORPUS");
     if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the Venom torso playback control");

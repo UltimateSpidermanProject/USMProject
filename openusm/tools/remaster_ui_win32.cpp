@@ -958,6 +958,7 @@ struct Painter::State {
         dots(0,0,W,kTop,12,3.2f,shade,0.55f);
         float w = 0, x = 26;
         slab(x,48,previous,w);
+        zone(x,0,w,kTop,kPreviousTabZone);
         x += w+20;
         for (std::size_t i = 0; i < names.size(); ++i) {
             std::wstring t = ui::tr(names[i]);
@@ -971,6 +972,7 @@ struct Painter::State {
             x += tw;
         }
         slab(x+18,48,next,w);
+        zone(x+18,0,w,kTop,kNextTabZone);
         ramp_y(-2,kFoot,W+4,H-kFoot,{{0,bar,1},{1,bar,1}});
         dots(700,kFoot,W-700,H-kFoot,12,3,shade,0.5f,1);
         if (!counter.empty()) {

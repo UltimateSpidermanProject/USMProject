@@ -7181,6 +7181,7 @@ struct Frontend {
         if (!profile.game_vars.empty()) {
             namespace progression = openusm::world::progression;
             progression::GameVars gv(profile.game_vars);
+            progression::restore_torch_race_requirements(gv);
             gv.set(progression::kGvCurrentMaxHitPoints,progression::spiderman_max_hit_points(gv));
             return gv.bytes();
         }
@@ -28585,12 +28586,14 @@ struct App {
         else if (pressed & XINPUT_GAMEPAD_START)
             front_key(front.in_game && front.page == FrontPage::Pause ? VK_PAUSE : VK_RETURN);
         else if (pressed & XINPUT_GAMEPAD_A) front_key(VK_RETURN);
+        // A fresh tab press takes priority over a repeating stick/D-pad step.
+        // Only the directions repeat, so a held shoulder changes tabs once.
+        else if ((pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) && remaster()) front_key('Q');
+        else if ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) && remaster()) front_key('E');
         else if (pressed & XINPUT_GAMEPAD_DPAD_UP) front_key(VK_UP);
         else if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) front_key(VK_DOWN);
         else if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) front_key(VK_LEFT);
         else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) front_key(VK_RIGHT);
-        else if (remaster() && (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)) front_key('Q');
-        else if (remaster() && (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)) front_key('E');
     }
 
     // g_story_checkpoint (shared +400) of S01: 4 is written after IGC2
