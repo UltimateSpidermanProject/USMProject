@@ -43,9 +43,11 @@ struct PcScriptExecutable;
 namespace openusm::world {
 
 // 0x96B430 values (jump table 0x62F08C over the registry value 0..4).
-enum class GameLanguage : std::int32_t { English = 0, French = 1, German = 2, Spanish = 3, Italian = 4 };
+enum class GameLanguage : std::int32_t { English = 0, French = 1, German = 2, Spanish = 3, Italian = 4, PortugueseBrazil = 5 };
 // globaltext_<NAME> (string table 0x937768 indexed by the language).
 [[nodiscard]] const char* game_language_name(GameLanguage language) noexcept;
+// PT-BR uses the unmodified English resources plus a built-in translation.
+[[nodiscard]] const char* game_pack_name(GameLanguage language) noexcept;
 [[nodiscard]] std::optional<GameLanguage> parse_game_language(std::string_view name) noexcept;
 
 // One subtitle() call: text id, show/hide times, then an optional chained cue
@@ -115,7 +117,8 @@ inline constexpr std::uint32_t kSubtitleTextBase = 0x778 / 4;
 // Entry `index` of a globaltext payload; nullopt for a bad header, an index
 // out of range, a null slot or an unterminated string.
 [[nodiscard]] std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_t size,
-                                                          std::uint32_t index);
+                                                          std::uint32_t index,
+                                                          GameLanguage language = GameLanguage::English);
 // The text 0x60BDD0 returns for a subtitle id (entry kSubtitleTextBase + id).
 [[nodiscard]] std::optional<std::string> subtitle_text(const std::uint8_t* data, std::size_t size,
                                                        std::int32_t text_id);

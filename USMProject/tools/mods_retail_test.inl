@@ -38,7 +38,7 @@
         };
         using L=openusm::world::GameLanguage;
         static constexpr std::pair<L,const char*> tongues[]={{L::Spanish,"es"},{L::English,"en"},{L::French,"fr"},
-                                                            {L::German,"de"},{L::Italian,"it"}};
+                                                            {L::German,"de"},{L::Italian,"it"},{L::PortugueseBrazil,"pt-br"}};
         const auto spoken=options.language;
         const auto across=[&](const std::string& tag) {
             shape(1024,768); frame(tag+"-4x3");
@@ -241,5 +241,5 @@
         if (mods_open || frontend->pause_menu.active()!=pause_ui::Menu::Root) fail("The pause menu did not come back");
         mods_slides=false;
         speak(spoken);
-        std::printf("MODS_MENU_TEST frames=%zu shapes=3 languages=5 mouse=1 pause=1 suit=1\n",frames);
+        std::printf("MODS_MENU_TEST frames=%zu shapes=3 languages=%zu mouse=1 pause=1 suit=1\n",frames,std::size(tongues));
     }

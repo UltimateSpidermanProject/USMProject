@@ -16,8 +16,8 @@ internal enum TextId {
     BuildRepaired, BuildPreserved, BuildRetry, PortableHint, Diagnostics
 }
 internal static class Words {
-    internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano"};
-    internal static readonly string[] Codes={"english","french","german","spanish","italian"};
+    internal static readonly string[] Names={"English","Français","Deutsch","Español","Italiano","Português (Brasil)"};
+    internal static readonly string[] Codes={"english","french","german","spanish","italian","pt-br"};
     static readonly string[][] Copy={
         new[]{
             "Play Original","Play Remaster","Choose folder","Language","Verify files","View report","Exit","Select","Back",
@@ -123,11 +123,32 @@ internal static class Words {
             "Ripristina lo sfondo e i due colori originali.","Usa un PNG, JPG o BMP valido di massimo 32 MB e 36 megapixel.",
             "Script di compilazione riparati","Script di compilazione personalizzato conservato","Nuovo tentativo di riparazione al prossimo avvio",
             "Controlla lo ZIP ufficiale e gli avvisi dell’antivirus."
+        },
+        new[]{
+            "Jogar Original","Jogar Remaster","Escolher pasta","Idioma","Verificar arquivos","Ver relatório","Sair","Selecionar","Voltar",
+            "Selecione a pasta do Ultimate Spider-Man para PC que contém a pasta Data.","Escolha a pasta do jogo para PC",
+            "Verificando sua cópia","Selecione uma pasta ou arraste-a até aqui para jogar.","Pasta do jogo não encontrada",
+            "Verifique um arquivo","Verifique estes arquivos ({0})","Cópia verificada   /   {0} arquivos","É preciso compilar o USMProject",
+            "Execute BUILD.bat e abra o inicializador de novo.","Não foi possível continuar","Ausente","Tamanho incorreto","Conteúdo diferente",
+            "Não foi possível iniciar o jogo.","Esta edição só inclui o Original.","Idioma","Escolha o idioma do inicializador e do jogo.","Não foi possível salvar sua escolha.",
+            "Atualizações","Verificar agora","Download automático","Reiniciar e atualizar","Sim","Não","Não verificado","Verificando…","Baixando…","Atualização pronta","Atualizado",
+            "Sem conexão","Falha ao atualizar","Em uso","A versão local é mais recente",
+            "Escolha “Reiniciar e atualizar” para instalar.","Verifique sua conexão e tente de novo.",
+            "Feche o jogo, o gerenciador de mods e as outras janelas. Selecione Verificar agora.","Tente de novo ou confira as permissões da pasta.",
+            "Você pode jogar enquanto isso.","Ao abrir, o inicializador baixa as atualizações.","Use Verificar agora para buscar e baixar atualizações.",
+            "Instalada","Última versão","Disponível","Você já tem a versão mais recente","Pronta para instalar",
+            "Última verificação","Downloads automáticos desativados.",
+            "Personalizar","Fundo","Escolher imagem…","Cor da seleção","Cor de destaque","Restaurar padrão",
+            "Automático","Terraço","Minha imagem","No modo automático, os quadrinhos aparecem após a verificação.",
+            "Escolha uma imagem PNG, JPG ou BMP ou arraste-a até aqui.","Use ← → para ver as opções ou Enter para escolher uma cor.",
+            "Restaure o fundo e as duas cores padrão.","Use um PNG, JPG ou BMP válido de até 32 MB e 36 megapixels.",
+            "Scripts de compilação reparados","Script personalizado mantido","Nova tentativa de reparo ao reabrir",
+            "Confira o ZIP oficial e os alertas do antivírus."
         }
     };
     internal static int Current=3;
     static string FileName { get { return Path.Combine(Game.Cache,"language.txt"); } }
-    static readonly string[] DiagnosticLabels={"Diagnostics","Diagnostics","Diagnose","Diagn\u00f3stico","Diagnostica"};
+    static readonly string[] DiagnosticLabels={"Diagnostics","Diagnostics","Diagnose","Diagn\u00f3stico","Diagnostica","Diagnóstico"};
     internal static string Get(TextId id){return id==TextId.Diagnostics?DiagnosticLabels[Current]:Copy[Current][(int)id];}
     internal static string Count(TextId id,int n){return String.Format(CultureInfo.CurrentCulture,Get(id),n);}
     internal static string Code {get{return Codes[Current];}}

@@ -768,6 +768,7 @@
         case openusm::world::GameLanguage::French: return "fr";
         case openusm::world::GameLanguage::German: return "de";
         case openusm::world::GameLanguage::Italian: return "it";
+        case openusm::world::GameLanguage::PortugueseBrazil: return "pt-br";
         default: return "es";
         }
     }

@@ -8,8 +8,8 @@
 namespace openusm::ui {
 namespace {
 
-struct Wide { const wchar_t* text[5]; };
-struct Narrow { const char* text[5]; };
+struct Wide { const wchar_t* text[6]; };
+struct Narrow { const char* text[6]; };
 #include "ui_language_table.inl"
 
 std::atomic<world::GameLanguage> chosen{world::GameLanguage::Spanish};
@@ -20,6 +20,7 @@ std::size_t column() noexcept {
         case world::GameLanguage::French: return 2;
         case world::GameLanguage::German: return 3;
         case world::GameLanguage::Italian: return 4;
+        case world::GameLanguage::PortugueseBrazil: return 5;
         default: return 0;
     }
 }
@@ -97,8 +98,8 @@ std::wstring tr(const std::wstring& spanish) {
     // those prompts, leaving mod-authored messages and other trademarks alone.
     if (spanish.find(L"PlayStation~registered2")!=std::wstring::npos) {
         if (spanish.find(L"ULTIMATE")!=std::wstring::npos) {
-            static const Wide empty{{L"No hay partidas guardadas.",L"No saved games found.",L"Aucune partie sauvegard\u00e9e.",L"Keine Spielst\u00e4nde gefunden.",L"Nessun salvataggio trovato."}};
-            static const Wide full{{L"No hay espacio suficiente para guardar.",L"Not enough disk space to save.",L"Espace disque insuffisant pour sauvegarder.",L"Nicht genug Speicherplatz zum Speichern.",L"Spazio su disco insufficiente per salvare."}};
+            static const Wide empty{{L"No hay partidas guardadas.",L"No saved games found.",L"Aucune partie sauvegard\u00e9e.",L"Keine Spielst\u00e4nde gefunden.",L"Nessun salvataggio trovato.",L"Nenhum jogo salvo encontrado."}};
+            static const Wide full{{L"No hay espacio suficiente para guardar.",L"Not enough disk space to save.",L"Espace disque insuffisant pour sauvegarder.",L"Nicht genug Speicherplatz zum Speichern.",L"Spazio su disco insufficiente per salvare.",L"Não há espaço em disco para salvar."}};
             for (auto prefix : {L"NO HAY DATOS",L"NO ULTIMATE",L"PAS DE DONNEES",L"KEINE GESPEICHERTEN",L"NESSUN DATO"})
                 if (spanish.find(prefix)!=std::wstring::npos) return empty.text[to];
             for (auto prefix : {L"NO HAY ESPACIO",L"INSUFFICIENT",L"ESPACE INSUFFISANT",L"UNGEN\u00dcGEND",L"SPAZIO INSUFFICIENTE"})
