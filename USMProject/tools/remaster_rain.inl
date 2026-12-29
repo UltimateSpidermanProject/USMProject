@@ -6,7 +6,7 @@
     double rain_clock = 0;
     bool remaster_rains() const {
         return drawn_level() && options.shaders && city && city->raining && !city->interior_return && textured && !wire &&
-               !opening_active();
+               !opening_active() && !rain_hidden_by_cutscene();
     }
     void rain_frame(openusm::render::Enhanced& out) {
         const auto now = std::chrono::steady_clock::now();

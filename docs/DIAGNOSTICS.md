@@ -1,10 +1,18 @@
 # Game diagnostics
 
-Start the game from the launcher. When the game closes, reopen the launcher and select **Diagnostics**. It opens the local `Diagnostics` folder beside the launcher. The folder needs write access. Nothing is uploaded automatically.
+Start the game from the launcher. **Diagnostics > Open logs** opens the local `Diagnostics` folder beside the launcher. The folder needs write access. Nothing is uploaded automatically.
 
 - **Crash or launch failure** — Send `LastFailure.txt` after checking the timestamp. The launcher updates it when the game process exits with a nonzero code. A normal exit leaves the last failure intact. An early failure may only contain an exit code.
 - **Stutter or unexpected behavior** — Sort by date and open the latest `USMProject-<process ID>.txt`. Each run starts a new report or replaces the one with a reused process ID. You can remove old reports after closing the game.
 - **What to include** — Add the mission or location, what you did just before the problem, how often it happens and whether it still happens without mods. Review the text before posting it. Keep saves and original game files private.
+
+## Share a performance capture
+
+Open **Diagnostics**, enable **Record performance on launch**, and start Original or Remaster. Reproduce the slowdown and reopen Diagnostics. **Copy report and open GitHub** copies the preview and opens the project's performance form. Paste the capture into the form, describe the slowdown, then submit it. The issue is public.
+
+The optional capture keeps a rolling set of up to 32 short activity windows. It records the build, edition, renderer, GPU vendor and device IDs, raw driver version, CPU count, memory, mission, activity, resolution, graphics settings and frame timing. It includes the time spent on known stages such as streaming, actor loading, movie decoding and presentation. The capture excludes usernames, paths, saves, input, screenshots, unique device identifiers and mod names. Recording is off until enabled. Turning it off applies to future launches. The game writes the report locally in the background and sends no data.
+
+The frame timing fields describe intervals between presented frames. `p95_ms_upper` is the upper bound of the timing bucket that contains the 95th percentile. `max_render_ms` measures time spent inside a render attempt. `stage_peak_ms` reports peak main-thread time per scope. A scale value of zero means automatic. To compare a stutter with and without window focus, leave the game visible in both cases. The report puts focused and unfocused frames in separate windows using the foreground field and omits time spent minimized. Compare matching activities and settings. A prerecorded movie can intentionally present fewer frames per second than gameplay.
 
 ## Reading a report
 

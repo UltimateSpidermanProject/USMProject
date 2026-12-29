@@ -1,0 +1,19 @@
+name: Performance report
+description: Report stutter or a frame-rate drop with a capture from the launcher.
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Where does it happen?
+      description: Include what you were doing, when the drop started and whether you could reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: capture
+    attributes:
+      label: Performance capture
+      description: Paste the capture from Launcher > Diagnostics. This report will be public.
+      render: jsonl
+    validations:
+      required: true

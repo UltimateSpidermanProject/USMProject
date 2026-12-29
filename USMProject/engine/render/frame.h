@@ -113,6 +113,12 @@ struct Draw {
     return share << 24 | (rest ? 0x80000000u : 0u);
 }
 
+// A camera with a world or cast layer and no sky leaves the paper visible
+// where its geometry has no coverage.
+[[nodiscard]] constexpr bool panel_needs_coverage(std::uint32_t shows) noexcept {
+    return !(shows & 0x40u) && (shows & 0x3fu);
+}
+
 struct CameraRegion {
     std::uint32_t x, y, width, height;
     Matrix camera, sky;
@@ -189,6 +195,7 @@ struct PointLight {
 struct Enhanced {
     unsigned level = 0;    // 0 original, 1 high, 2 ultra, 3 ray tracing
     float scale = 1;       // of the window, before the temporal upscaler
+    bool automatic_scale = false;
     std::array<float,3> eye{}, sun{0,1,0};  // sun: towards the light
     std::array<float,3> sun_color{}, sky_color{}, ground_color{}, haze{};
     float haze_density = 0, exposure = 1, wetness = 0, night = 0, seconds = 0, sun_radius = 0.006f;

@@ -14,11 +14,17 @@
         char trial=0;
         RhinoPadAudit rhino;  // optional late trial
         bool final_room=false;
+        bool clear_lab_guards=false;
+        bool clear_bar_thugs=false;
+        bool evade_lab_zip=false, zip_approaching=false;
         // NATIVE: the lettered policies share the same opening. Only the
         // choice of pad input changes, never a script condition or timer.
         void configure(const char* value) {
             if (!value || !*value || value[1]) return;
             if (*value>='1' && *value<='9') style=*value-'0';
+            if (*value=='I') { style=7; clear_lab_guards=true; }
+            if (*value=='J') { style=7; clear_bar_thugs=true; }
+            if (*value=='K') { style=7; evade_lab_zip=true; rhino.requested='A'; }
             if (*value>='A' && *value<='H') {
                 trial=*value;
                 rhino.requested=trial;  // retain the letter while it is deferred
@@ -92,6 +98,14 @@
             if (electro.steering) { // V07 test driver only
                 electro_drive(input,feet,heading,tick);
                 corner=true; // preserve pad input in press()
+                return;
+            }
+            if (zip_approaching && !holding_feed && mode==Mode::Fight) {
+                const float dx=dest[0]-feet[0], dz=dest[2]-feet[2];
+                input.wButtons=XINPUT_GAMEPAD_A;
+                input.bLeftTrigger=input.bRightTrigger=0;
+                turn_stick(input,feet,Vec{feet[0]+dz,feet[1],feet[2]-dx},heading,0.1f);
+                corner=true;
                 return;
             }
             tick=escape_pad.clock_for(tick);
@@ -261,6 +275,7 @@
         }
         const bool feeding=chapter=="v01_feeding_time",escape=chapter=="v09_great_escape";
         const bool lab=chapter=="v12_venvscar";
+        const bool bar=chapter=="v02_wolverine" && pilot.clear_bar_thugs;
         // never change a mission clock. Only phase the controller.
         if (escape && pilot.escape_pad.choice!=EscapePadAudit::Policy::Off &&
             pilot.escape_pad.advance(story_checkpoint().value_or(-1),walk,tick)) {
@@ -268,11 +283,16 @@
             pilot.approach_since=pilot.escape_pad.beat;
         }
         const auto pad_tick=pilot.escape_pad.clock_for(tick);
-        if (!feeding && !escape && !lab && chapter!="v03_throw_down" && chapter!="v08_electro_finale" &&
+        if (!feeding && !escape && !lab && !bar && chapter!="v03_throw_down" && chapter!="v08_electro_finale" &&
             !(pilot.style>=2 && chapter=="v10_beetle_battle")) return;
         pilot.lab_floor=lab && pilot.style>=3;
         pilot.holding_feed=pilot.style>=3 && walk.rival_interaction==CityRivalInteraction::Feeding;
         const auto& feet=walk.hero.body.position;
+        const auto& brain=walk.rival.brain;
+        // First V12 zip kick observed in both reference and current traces.
+        // React during its windup with an ordinary jump and lateral stick.
+        pilot.zip_approaching=pilot.evade_lab_zip && lab && brain && brain->attack_anim()==0xDBFC63BCu &&
+            brain->attack_time()<0.32f && traffic_distance(feet,walk.rival.body.position)<9.5f;
         // This optional trace identifies the guard group beyond the
         // last prompt. It reads the same mission state as the HUD.
         pilot.final_room=lab && pilot.door_id==0x64271137u;
@@ -409,6 +429,7 @@
             float best=std::numeric_limits<float>::max();
             // opt-in V03 controller test. No actor, timer or counter writes.
             const bool last_wave=merc_probe && !escape && pilot.mercs.stage==7 && pilot.mercs.grenade_trial();
+            const bool clear_guards=(lab && pilot.clear_lab_guards && pilot.door_id) || bar;
             const auto consider=[&](const CityFighter& f) {
                 if (f.health<=0 || f.in_limbo) return;
                 const auto* ent=script_entity_of(f);
@@ -424,10 +445,18 @@
                     f.max_health<=(guard ? 100 : 80) && boss!=&f && walk.hero.health<refuel_at &&
                     (!f.victim.source || !f.victim.source->feed_reject) &&
                     std::abs(f.body.position[1]-feet[1])<2.5f && traffic_distance(feet,f.body.position)<(guard ? 24.0f : 16.0f) &&
+                    (!clear_guards || !f.actor_hostile) &&
                     (tick%1200u<850u || (pilot.trial && (guard || pilot.trial=='F')));
                 if (!fed && !refuel && !f.actor_hostile) return;
-                float cost=traffic_distance(feet,f.body.position)+0.45f*std::abs(feet[1]-f.body.position[1]);
+                const float gap=traffic_distance(feet,f.body.position);
+                float cost=gap+0.45f*std::abs(feet[1]-f.body.position[1]);
+                // Controller-only tactic. Clear nearby guards while Carnage
+                // is still present so the gunfire cannot interrupt feeding.
+                const bool nearby_guard=clear_guards && f.actor_hostile && boss!=&f && ent &&
+                    !ent->invulnerable && f.max_health>=75 && f.max_health<=100 && gap<22.0f &&
+                    city_line_clear(city_chest(feet),city_chest(f.body.position));
                 if (fed) cost=-5;
+                else if (nearby_guard) cost=gap-38.0f;
                 else if (refuel) cost=cost*0.1f-6.0f;
                 else if (boss==&f) cost=-3;
                 else if (pilot.enemy_id==f.enemy_id) cost-=1.5f;

@@ -300,18 +300,12 @@
                     break;
                 }
             remaster_sink.last_objective.clear();
-            // Exercise the world-space guide for the same mixed interfaces as the HUD.
+            // The guide must be in the HUD for every mix of interfaces.
             auto objective = walk.hero.body.position;
             objective[0] += 25.0f;
             const auto saved_target = std::exchange(walk.roam->target,objective);
-            bool guide_matches = false;
-            us_arrow_geometry([&](const Vertex*, std::size_t count, std::optional<std::size_t> slot, bool, bool) {
-                guide_matches = mix.bits & bit(Part::Markers)
-                    ? count > 0 && !slot
-                    : count == walk.us_arrow.size() && slot && slot == walk.us_arrow_texture_slot;
-            });
-            expect(guide_matches,"the navigation arrow does not follow the markers switch");
             still(mix.name+L"-4juego");
+            expect(s01_arrow_drawn,"the navigation arrow is missing from the HUD");
             walk.roam->target = saved_target;
             const auto& told = remaster_sink.view;
             const auto up = [&](std::size_t card) { return cards[card].want && remaster_hud_up; };

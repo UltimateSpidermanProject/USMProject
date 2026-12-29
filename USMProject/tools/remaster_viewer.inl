@@ -296,6 +296,19 @@
         return found->second.rgba.empty() ? nullptr : &found->second;
     }
 
+    const RmImage* remaster_chase_portrait(std::size_t panel_index) {
+        // Keep the unrevealed quarry in CHASE_METER_QUESTION anonymous.
+        static constexpr std::array<const char*,openusm::world::ChaseMeter::kPanels.size()> gauges{
+            "hg_boss_rhino", "hg_boss_beetle", "hg_boss_goblin", "hg_boss_electro_nosuit",
+            "hg_boss_sable", "hg_boss_venom", nullptr};
+        if (panel_index >= gauges.size() || !gauges[panel_index]) return nullptr;
+        const auto& current = city->boss_gauge;
+        if (current.art_id == gauges[panel_index]) return remaster_portrait(current,true);
+        HudPanel quarry;
+        quarry.art_id = gauges[panel_index];
+        return remaster_portrait(quarry,true);
+    }
+
     // ----- HUD --------------------------------------------------------------
     static openusm::remaster::Theme remaster_boss_theme(std::string_view entity) {
         std::string key;
@@ -412,6 +425,9 @@
         if (page_view.objective) key.add(page_view.objective->title).add(page_view.objective->body);
         key.add(L"|");
         if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival);
+        if (const auto& chase = page_view.chase)
+            key.add(L"chase").add(chase->progress).add(chase->reveal)
+                .add(static_cast<int>(chase->hero)).add(chase->hero_portrait).add(chase->target_portrait);
         key.add(page_view.subtitle).add(page_view.timer).add(page_view.score).add(page_view.alert).add(width).add(height);
         key.add(static_cast<int>(prompt_layout));
         if (key.s != remaster_hud_key || !remaster_hud_up) {
@@ -888,10 +904,15 @@
         page_view.hints = remaster_hints({{L"A",L"Aceptar"},{L"B",L"Volver"}});
         const bool leaving = front.page == FrontPage::Exit;
         const auto rows = leaving ? retail_front_rows(FrontPage::Main) : front_rows();
-        std::size_t first = 0;
-        if (rows.size() > 9) first = std::min(front.selected > 4 ? front.selected-4 : 0,rows.size()-9);
-        for (std::size_t i = first; i < std::min(rows.size(),first+9); ++i) page_view.rows.push_back(remaster_row(rows[i],static_cast<int>(i)));
-        page_view.selected = leaving ? rows.size()-1 : front.selected-first;
+        const auto visible = kRemasterRows;
+        const auto last = rows.size() > visible ? rows.size()-visible : 0;
+        // A pointer highlight must never move the rows under a stationary
+        // cursor. Only explicit navigation advances the list window.
+        const auto first = leaving ? last : std::min(front.first,last);
+        for (std::size_t i = first; i < std::min(rows.size(),first+visible); ++i)
+            page_view.rows.push_back(remaster_row(rows[i],static_cast<int>(i)));
+        page_view.selected = leaving ? rows.size()-1-first :
+            front.selected >= first ? front.selected-first : page_view.rows.size();
         if (front.page == FrontPage::Missions || front.page == FrontPage::FreeRoam || front.page == FrontPage::Language || front.page == FrontPage::Resolution) {
             page_view.wordmark = false;
             page_view.title = front.page == FrontPage::Missions ? L"MISIONES" : front.page == FrontPage::Language ? L"IDIOMA" :
@@ -1059,11 +1080,20 @@
             for (std::size_t i = 0; i < texts.size(); ++i) {
                 if (!texts[i].visible) continue;
                 rm::Row row;
-                row.label = i==8 && context.story_ready ? remaster_sink.text(front.story_label) :
+                row.label = i==8 && (context.story_ready || context.story_distance_remaining)
+                    ? remaster_sink.text(pause_story_text(front,context)) :
                     remaster_text(texts[i].label);
                 row.enabled = texts[i].color != pause_ui::kDisabled;
                 row.id = static_cast<int>(i);
                 if (static_cast<int>(i) == menu.selected()) page_view.selected = page_view.rows.size();
+                page_view.rows.push_back(std::move(row));
+            }
+            if (context.photo_available) {
+                rm::Row row;
+                row.label = openusm::ui::tr(L"MODO FOTO");
+                row.enabled = true;
+                row.id = pause_ui::kPhotoSlot;
+                if (menu.selected() == row.id) page_view.selected = page_view.rows.size();
                 page_view.rows.push_back(std::move(row));
             }
             if (context.can_recover()) {
@@ -1394,11 +1424,11 @@
             };
             for (std::size_t i = 0; i < unlock_ui::kConceptCount; ++i) {
                 const bool open = ui.state.concept_on(i);
-                page_view.tiles.push_back({open ? remaster_picture(ui.concept,quad(i),1) : nullptr,!open});
+                page_view.tiles.push_back({open ? remaster_picture(ui.concept_art,quad(i),1) : nullptr,!open});
             }
             const bool open = !page_view.tiles[page_view.selected].locked;
             page_view.big_locked = !open;
-            if (open) page_view.big = remaster_picture(ui.concept,quad(page_view.selected),2.25f);
+            if (open) page_view.big = remaster_picture(ui.concept_art,quad(page_view.selected),2.25f);
             page_view.name = open ? remaster_text(unlock_ui::kTextFirstMission+static_cast<unsigned>(page_view.selected)) : locked_name;
             page_view.counter = count(page_view.selected,unlock_ui::kConceptCount);
             if (open) page_view.hints = remaster_hints({{L"A",L"Ver bocetos"},{L"B",L"Volver"}});
@@ -1614,7 +1644,7 @@
                     if ((id == 1) != front.pause_menu.dialog_okay()) front_key(VK_RIGHT);
                     front_key(VK_RETURN);
                 } else {
-                    for (int i = 0; i < 10 && front.pause_menu.selected() != id; ++i) front_key(VK_DOWN);
+                    for (int i = 0; i <= pause_ui::kRootSlots && front.pause_menu.selected() != id; ++i) front_key(VK_DOWN);
                     if (front.pause_menu.selected() == id) front_key(VK_RETURN);
                 }
             }
@@ -1647,6 +1677,7 @@
             if (!click) return true;
             remaster_open_group(std::min(front.selected,kRemasterGroups.size()-1));
         }
+        if (!click && static_cast<std::size_t>(id) == front.selected) return true;
         const auto rows = front_rows();
         if (static_cast<std::size_t>(id) >= rows.size() || front.target_slot) return true;
         if (front.selected != static_cast<std::size_t>(id)) {
@@ -1689,6 +1720,7 @@
     }
 
     // ----- the city behind the menus ----------------------------------------------------
+    ULONGLONG remaster_world_next = 0;
     bool remaster_world_page() const {
         const auto page = frontend->page;
         return (page != FrontPage::Loading || wipe_covering()) && page != FrontPage::Legal && page != FrontPage::Intro;
@@ -1700,7 +1732,7 @@
         auto& front = *frontend;
         if (front.in_game || !options.remaster_world || remaster_world_failed || !ui_new(Part::Menus)) return;
         if (!city && !pending_city) {
-            if (front.page == FrontPage::Loading) return;
+            if (front.page == FrontPage::Loading || !remaster_world_page()) return;
             const auto launch = std::exchange(front.launch,FrontLaunch::FreeSpiderMan);
             const auto profile = std::exchange(front.active_profile,std::nullopt);
             begin_front_city_load(true,true);
@@ -1710,12 +1742,12 @@
             return;
         }
         if (!remaster_world_loading || !pending_city || !pending_city->ready.load(std::memory_order_acquire) || !remaster_world_page()) return;
-        // Applying a completed background load lands the hero, rebuilds
-        // the scene and uploads it. Keep the current backdrop during model
-        // browsing and mod selection. Resume the swap on return to the menu.
-        if (mods_open || (front.page == FrontPage::Unlockables && ui_new(Part::Gallery))) return;
+        // Finish bringing in the live backdrop on the title or main page.
+        // Swapping the whole scene while browsing a submenu stalls its input.
+        if (front.page != FrontPage::Title && front.page != FrontPage::Main) return;
         // Putting it up takes a moment: only under the black, never mid-sweep.
         if (wipes_on() && (wipe.step == WipeStep::Cover || wipe.step == WipeStep::Reveal)) return;
+        if (!front_city_textures_ready(*pending_city)) return;
         auto load = std::move(pending_city);
         remaster_world_loading = false;
         try {
@@ -1731,6 +1763,7 @@
             keep_menu_music = false;
             audio.play(front.page == FrontPage::Credits ? "FE_MUSIC_CREDITS" : "FE_MUSIC_MAINMENU",1,0,1,AudioLayer::Music,true);
             remaster_world = true;
+            remaster_world_next = 0;
             menu_skyline = {};  // no longer used once the city is visible
             const auto reset_at = GetTickCount64();
             // The spawn is above the street: let him land before showing it.
@@ -2058,6 +2091,30 @@
         walk_options(L"");
         front_key(VK_ESCAPE);
         expect(frontend->page == FrontPage::Main,"options did not return to the menu");
+        options.unlock_all = true;
+        front_show(FrontPage::Missions);
+        refresh_front_overlay(GetTickCount64());
+        const auto last_row = static_cast<int>(kRemasterRows-1);
+        const auto hit = std::find_if(remaster_zones.begin(),remaster_zones.end(),
+                                     [&](const auto& zone) { return zone.id == last_row; });
+        expect(hit != remaster_zones.end(),"the mission list has no last visible row");
+        const int hover_x = static_cast<int>((hit->left+hit->right)*0.5f);
+        const int hover_y = static_cast<int>((hit->top+hit->bottom)*0.5f);
+        for (int i = 0; i < 8; ++i) {
+            front_mouse(hover_x,hover_y,false);
+            refresh_front_overlay(GetTickCount64());
+            expect(frontend->selected == kRemasterRows-1 && frontend->first == 0,
+                   "hover moved the mission list under a stationary mouse");
+        }
+        front_key(VK_DOWN);
+        expect(frontend->selected == kRemasterRows && frontend->first == 1,
+               "keyboard navigation did not scroll the mission list");
+        for (int i = 0; i < 3; ++i) front_wheel(-WHEEL_DELTA/4);
+        expect(frontend->selected == kRemasterRows,"a fractional wheel event moved the mission list");
+        front_wheel(-WHEEL_DELTA/4);
+        expect(frontend->selected == kRemasterRows+1,"one wheel notch did not move one row");
+        std::puts("MISSION_HOVER_TEST stable=1 keyboard_scroll=1 precision_wheel=1");
+        front_show(FrontPage::Main);
         // The unlockables of the main menu, as saved and with everything open.
         for (const bool all : {false,true}) {
             options.unlock_all = all;
@@ -2141,7 +2198,7 @@
         for (auto& flag : ui.state.chars) flag = 1;
         for (auto& flag : ui.state.costumes) flag = 1;
         for (auto& flag : ui.state.landmark) flag = 1;
-        for (auto& flag : ui.state.concept) flag = 1;
+        for (auto& flag : ui.state.concept_art) flag = 1;
         for (std::size_t i = 0; i < ui.state.covers.size(); ++i) ui.state.covers[i] = i%4 == 3 ? 0.0f : 1.0f;
         for (int i = 0; i < 7; ++i) front_key(VK_DOWN);
         for (int i = 0; i < 3; ++i) front_key(VK_RIGHT);
@@ -2162,9 +2219,9 @@
                    "LB lost the selected character");
             const auto click_tab = [&](int id) {
                 const auto& zones = remaster_zones;
-                const auto hit = std::find_if(zones.begin(),zones.end(),[&](const auto& zone) { return zone.id == id; });
-                expect(hit != zones.end(),"tab button has no hit box");
-                front_mouse(static_cast<int>((hit->left+hit->right)/2),static_cast<int>((hit->top+hit->bottom)/2),true);
+                const auto tab = std::find_if(zones.begin(),zones.end(),[&](const auto& zone) { return zone.id == id; });
+                expect(tab != zones.end(),"tab button has no hit box");
+                front_mouse(static_cast<int>((tab->left+tab->right)/2),static_cast<int>((tab->top+tab->bottom)/2),true);
             };
             click_tab(openusm::remaster::kNextTabZone);
             expect(ui.screen == unlock_ui::UnlockScreen::Costumes,"next tab button did not open suits");
@@ -2247,6 +2304,7 @@
         front_pause();
         settle_pause();
         expect(pause_context().can_recover(),"no recovery in free roam");
+        verify_photo_mode(capture_file);
         front_key(VK_UP);
         expect(frontend->pause_menu.selected() == pause_ui::kRootSlots-1,"Daily Bugle row skipped");
         frame(L"recovery-spider");

@@ -114,16 +114,16 @@ struct RemasterSink {
         out.sign = failure ? openusm::remaster::Sign::Warning : openusm::remaster::Sign::Info;
         view.dialog = std::move(out);
     }
-    // ChaseMeter: the hero closes in on the target; `panel` picks its face.
-    void chase(float hero, bool hero_venom, std::size_t panel) {
-        view.track = openusm::remaster::Track{hero,1,theme(hero_venom)};
-        static_cast<void>(panel);
-    }
     void race(float hero, float other, std::string_view hero_icon, std::string_view rival_icon) {
         const bool dark = hero_icon.find("venom") != std::string_view::npos;
         view.track = openusm::remaster::Track{hero,other,theme(dark)};
         static_cast<void>(rival_icon);
     }
+    void chase(float progress, float slide, bool dark, const openusm::format::DdsImage* hero,
+               const openusm::format::DdsImage* quarry) {
+        view.chase = openusm::remaster::ChaseTrack{progress,slide,theme(dark),hero,quarry};
+    }
+
     static std::wstring sentence_of(std::string_view retail) { return openusm::remaster::sentence(openusm::remaster::latin(retail)); }
 
     void remember(const std::wstring& body) {

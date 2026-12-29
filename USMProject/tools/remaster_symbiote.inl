@@ -291,7 +291,7 @@
             [](const auto& drop) { return drop.age >= drop.life; }),symbiote_drops.end());
     }
     // Everything above for one frame. False: the original picture draws its own.
-    bool symbiote_geometry(openusm::render::Frame& frame) {
+    bool symbiote_geometry(openusm::render::Frame& frame, const std::vector<std::uint8_t>& cast) {
         using namespace openusm::render;
         if (!picture_level() || !city || !options.shaders || !textured || wire) return false;
         const auto now = std::chrono::steady_clock::now();
@@ -300,7 +300,8 @@
         symbiote_seconds = std::fmod(symbiote_seconds+dt,3600.0f);
         std::map<const CityFighter*,SymbioteActor> seen;
         const auto eye = camera_eye();
-        const auto put = [&](const std::vector<Vertex>& skin, float outline, std::vector<Vec>* was = nullptr) {
+        const auto put = [&](const std::vector<Vertex>& skin, float outline, std::vector<Vec>* was = nullptr,
+                             std::uint8_t cast_list = 0) {
             if (was) {
                 std::vector<Vec> places;
                 places.reserve(skin.size());
@@ -312,6 +313,7 @@
             Draw draw{static_cast<std::uint32_t>(frame.vertex_count+frame.effects.size()),static_cast<std::uint32_t>(skin.size())};
             draw.indexed = false;
             draw.surface = Surface::Person;  // the comic light of the characters
+            draw.cast_list = cast_list;
             if (page_shown) draw.flags = Character | ComicLight;
             draw.texgen = body_rim(kRimRemaster);
             frame.effects.insert(frame.effects.end(),skin.begin(),skin.end());
@@ -360,7 +362,7 @@
             for (const auto& tube : fighter.tentacles)
                 if (tube.diameter >= 0.005f) for (std::size_t j = 0; j < (carnage ? 6u : 5u); ++j) nearest = std::min(nearest,away(tube.points[j]));
             for (std::size_t j = 0; j < fighter.script_tubes.size(); j += 2) nearest = std::min(nearest,away(fighter.script_tubes[j]));
-            put(skin,ink(nearest < 1e8f ? nearest : away(fighter.body.position)),&actor.skin);
+            put(skin,ink(nearest < 1e8f ? nearest : away(fighter.body.position)),&actor.skin,tube_cast_list(fighter,cast));
         });
         symbiote_actors = std::move(seen);
         flesh_drops(thin,loose,dt);

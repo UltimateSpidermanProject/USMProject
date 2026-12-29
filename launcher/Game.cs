@@ -30,6 +30,8 @@ internal static class Game {
     internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
     internal static readonly string Cache=Path.Combine(Home,".launcher");
     internal static readonly string Diagnostics=Path.Combine(Home,"Diagnostics");
+    internal static readonly string PerformanceReport=Path.Combine(Diagnostics,"USMProject-Performance.jsonl");
+    internal static readonly string PerformanceOptIn=Path.Combine(Cache,"capture-performance");
     internal static Process Running;
     // Windows can terminate a process before its exception filter runs (e.g. heap corruption).
     // Keep only the child handle after the window closes. Never upload reports.
@@ -192,9 +194,10 @@ internal static class Game {
         if(missing!=null)throw new FileNotFoundException(Packaged?
             Words.Get(TextId.Missing)+" "+missing+". "+Words.Get(TextId.PortableHint):Words.Get(TextId.Build));
         string args="--game "+Q(Path.Combine(result.Root,"Data","packs","pc"))+" --renderer vulkan "+
-                    (remaster?"--remaster-ui --picture 3":"--retail-ui --picture 0");
+                    (remaster?"--remaster-ui --balanced-picture":"--retail-ui --picture 0");
         Directory.CreateDirectory(Mods);
         args+=" --language "+Words.Code+" --dev-menu --mods-dir "+Q(Mods);
+        if(File.Exists(PerformanceOptIn))args+=" --record-performance";
         var start=new ProcessStartInfo(Viewer,args){WorkingDirectory=Bin,UseShellExecute=false,CreateNoWindow=true};
         foreach(string k in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
             if(k.StartsWith("OPENUSM_",StringComparison.OrdinalIgnoreCase))start.EnvironmentVariables.Remove(k);
@@ -230,7 +233,7 @@ internal static class Game {
                     foreach(bool rem in HasRemaster?new[]{false,true}:new[]{false}){
                         var info=StartInfo(check,rem);
                         if(!info.Arguments.Contains("--language "+Words.Code+" "))return 6;
-                        if(!info.Arguments.Contains(rem?"--remaster-ui --picture 3":"--retail-ui --picture 0"))return 5;
+                        if(!info.Arguments.Contains(rem?"--remaster-ui --balanced-picture":"--retail-ui --picture 0"))return 5;
                     }
                     using(var art=Background(check.Root))if(art==null)return 7;
                 }

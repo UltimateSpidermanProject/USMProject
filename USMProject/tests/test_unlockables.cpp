@@ -416,9 +416,9 @@ OPENUSM_TEST(UnlockablesCorpus, retail_unlock_scripts_match_the_port) {
         ArenaVm arena;
         CHECK_MSG(arena.open(root, pack, script), pack);
         const auto chars = arena.function("unlock_chars(num,num)");
-        const auto concept = arena.function("unlock_concept(num,num)");
+        const auto concept_unlock = arena.function("unlock_concept(num,num)");
         const auto costume = arena.function("handle_costume_unlocking(num,num)");
-        CHECK_TRUE(chars && concept && costume);
+        CHECK_TRUE(chars && concept_unlock && costume);
         // Characters and concept art: every story value and difficulty mix.
         for (int story = -1; story <= 43; ++story) {
             for (const float shen : {0.0f, 1.0f, 2.0f}) {
@@ -430,7 +430,7 @@ OPENUSM_TEST(UnlockablesCorpus, retail_unlock_scripts_match_the_port) {
                     UnlockState port;
                     arena.load_state(port, in);
                     CHECK_EQ(arena.call(*chars, in.story, 0), std::string());
-                    CHECK_EQ(arena.call(*concept, in.story, 0), std::string());
+                    CHECK_EQ(arena.call(*concept_unlock, in.story, 0), std::string());
                     unlock_chars(port, in);
                     unlock_concept(port, in);
                     CHECK_MSG(same(arena.read_state(), port), std::string(pack) + " story " + std::to_string(story));

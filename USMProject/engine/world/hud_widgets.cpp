@@ -114,6 +114,11 @@ Vec3 thug_health_anchor(const Vec3& origin, const std::optional<Vec3>& head,
     return {origin[0], origin[1] + 1.2f, origin[2]};
 }
 
+bool thug_health_visible(const Vec3& eye, const Vec3& anchor, const std::optional<Vec3>& head,
+                         const std::function<bool(const Vec3&, const Vec3&)>& line_clear) {
+    return line_clear(eye, anchor) && (!head || line_clear(eye, *head));
+}
+
 Rgb poi_icon_color(int type) noexcept {
     switch (type) {
         case 0: return {0x52, 0x7A, 0xB7};

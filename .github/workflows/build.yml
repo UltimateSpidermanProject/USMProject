@@ -2,7 +2,7 @@
 name: build
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, original, 'ci/**']
   pull_request:
 permissions:
   contents: read

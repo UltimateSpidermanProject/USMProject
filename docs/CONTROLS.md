@@ -19,6 +19,36 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 | Pause | Esc | Start |
 | Dismiss a tutorial prompt | Enter | A |
 
+## Photo Mode
+
+Select **Photo Mode** in the pause menu in either Windows Vulkan edition. Orbit, pan and zoom around Spider-Man or Venom, then keep the current pose or choose a pose and adjust its animation frame. Capture saves a PNG without interface elements to the **Photos** folder in the local game profile, usually `%LOCALAPPDATA%\USMProject\Photos`.
+
+| Action | Keyboard and mouse | Controller (Xbox labels) |
+|---|---|---|
+| Orbit / pan | Arrows / WASD | Right stick / left stick |
+| Zoom | Mouse wheel or + / - | D-pad up / down |
+| Turn the character | Z / C | LT / RT |
+| Change pose | Page Up / Page Down | LB / RB |
+| Adjust pose frame | Q / E | D-pad left / right |
+| Capture | Enter | A |
+| Hide or show controls | H | X |
+| Reset camera and pose | Home | Y |
+| Return to pause | Esc | B |
+
+## Subtitles
+
+Original and Remaster show the game's timed script captions in the chosen language when **Subtitles** is on. Look under **Options → Graphics** in Original or **Options → Interfaces** in Remaster.
+
+The PC files contain script captions and audio. Dialogue without text in the original packs can use a local UTF-8 subtitle pack in the game's profile folder. Under `Subtitles`, create a folder named `ENGLISH`, `SPANISH`, `FRENCH`, `GERMAN`, `ITALIAN` or `PT-BR`. The corresponding subfolder is selected when you choose the game language.
+
+| File inside the language folder | Content |
+|---|---|
+| `Movies/<movie name>.srt` | SubRip cues at time offsets from the start of a story video. Use the video filename without `.dat`. |
+| `Cuts/<cut name>.srt` | SubRip cues timed from the start of a real-time cut. Use the part of the cut name after the pack name and colon. |
+| `voices.tsv` | One recorded voice per line. Put its wave name or eight-digit hash with a `0x` prefix first, followed by a tab and the subtitle. The text stays up while that voice plays. |
+
+The game selects dialogue tracks for the chosen language. Restart it after editing a pack.
+
 ## Tracking activities on the Remaster map
 
 Open the city map with **M** or **Back**. Click the **start icon on the map** for a race, a combat tour or a Johnny Storm race. With a keyboard or controller, pan until the icon is in the center and press **Enter** or click the **right stick**. Selecting the same icon again removes the destination. The legend controls which icons are visible.
@@ -69,4 +99,4 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 
 ## Between story missions
 
-After S02, V02 and the S05 opening scene, you can explore the city. When you are free to move and outside a city event, open **Pause** and choose **Continue Story** to play the next chapter. It temporarily occupies the **Switch Hero** slot. Direct continuations within a fight still load automatically.
+With a saved campaign profile, you return to the city between playable chapters. Travel 200 m or collect one city token to unlock **Continue Story** in **Pause**. The pause menu shows the remaining distance. Saving and loading preserves the objective, and **Continue Story** is available when you are free to move outside a city event. The existing city breaks keep their place in the story. Other opening and closing scenes stay with their chapters. The mission selector still opens chapters directly for replay.

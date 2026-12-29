@@ -97,6 +97,45 @@ OPENUSM_TEST(ScriptEffects, particle_entities_are_the_ones_under_effects) {
     CHECK_EQ(ParticleEntities::effect_name("polytube"), std::string());
 }
 
+OPENUSM_TEST(ScriptEffects, short_script_burst_survives_a_slow_first_frame) {
+    using namespace openusm::format::aeps;
+    System system;
+    auto& emitter = system.emitters.emplace_back();
+    emitter.end = 0.05f;
+    auto& source = emitter.ops.emplace_back();
+    source.cls = kSrcA;
+    source.keys = {0.0f, 0.04f};
+
+    MissionWorld world;
+    const auto handle = world.create_entity({}, "effects\\aeps\\fx_burst", std::nullopt);
+    world.entity(handle)->visible = false;
+    ParticleEntities particles;
+    const std::vector<std::size_t> effects{0};
+    const auto step = [&](float elapsed) {
+        particles.step(world, elapsed, [&](const std::string&) { return &effects; },
+                       [&](std::size_t) { return &system; });
+    };
+    step(0.01f);
+    CHECK_TRUE(particles.entities().at(handle).playing.empty());
+
+    // Visibility starts the burst even if the previous frame took 100 ms.
+    auto& entity = *world.entity(handle);
+    entity.visible = true;
+    ++entity.shown;
+    step(0.1f);
+    const auto& playing = particles.entities().at(handle).playing;
+    CHECK_EQ(playing.size(), std::size_t{1});
+    CHECK_TRUE(playing.empty() || near(playing.front().live.time, 1.0f / 60.0f));
+
+    step(0.1f);
+    CHECK_TRUE(playing.empty());
+
+    // Scripts also restart a currently visible emitter through set_visible.
+    ++entity.shown;
+    step(0.1f);
+    CHECK_EQ(playing.size(), std::size_t{1});
+}
+
 OPENUSM_TEST(ScriptEffectsCorpus, s01_runs_its_storm_its_sparks_and_its_cables) {
     const char* root = std::getenv("OPENUSM_CORPUS");
     if (!root) { std::printf("    SKIP_AT: OPENUSM_CORPUS not set\n"); return; }

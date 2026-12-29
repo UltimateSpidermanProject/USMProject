@@ -1,31 +1,30 @@
 // NATIVE: inside the page compositor. The enhanced framebuffer is shared.
-// An opaque panel may use its scissored view. Never replace an alpha cutout or
-// a panel with custom cast colours by an opaque rectangle.
-    const auto draw_comic_panel=[&](std::size_t i, bool actors=false) {
+// An opaque panel uses its scissored view. A transparent panel overpaints
+// only the fully covered pixels of the authored layer.
+    const auto draw_comic_panel=[&](std::size_t i, bool covered_only=false) {
         if (!remastered || !frame.paged() || !render_stages::on(render_stages::Panels)) return false;
         const auto& r=frame.camera_regions[i];
-        if (actors) {
-            // No sky or district: the drawing underneath must stay visible.
-            if ((r.shows&0x60u) || !(r.shows&0x1fu)) return false;
-            for (std::size_t k=0; k<r.looks.size(); ++k) {
-                if (!(r.shows&(1u<<k))) continue;
-                const auto flags=r.looks[k].flags;
-                if (flags && flags!=(CastLook::On|CastLook::Ink)) return false;
-            }
-            // The G-buffer has no coverage for a fading body.
-            for (const auto& item : frame.draws)
-                if (item.cast_list && item.cast_list<=5u && (r.shows&(1u<<(item.cast_list-1u))) &&
-                    (item.flags&Character) && (item.flags>>24)) return false;
-        } else {
-            if ((r.shows&0x60u)!=0x60u) return false;
-            for (const auto& look : r.looks) if (look.flags) return false;
+        if (covered_only ? !panel_needs_coverage(r.shows) : (r.shows & 0x60u) != 0x60u) return false;
+
+        for (std::size_t k=0; k<r.looks.size(); ++k) {
+            // Unlisted characters use the first look if the world is visible.
+            const auto layer = (1u << k) | (k == 0 ? 0x20u : 0u);
+            const auto flags = r.looks[k].flags;
+            if ((r.shows & layer) && flags && flags != (CastLook::On | CastLook::Ink)) return false;
         }
+        // Keep the authored blend when a character is fading over another layer.
+        if (covered_only)
+            for (const auto& item : frame.draws) {
+                if (item.camera_region && item.camera_region != i+1) continue;
+                const auto layer = item.cast_list && item.cast_list <= r.looks.size() ? 1u << (item.cast_list-1u) : 0x20u;
+                if ((r.shows & layer) && (item.flags & Character) && (item.flags >> 24)) return false;
+            }
         const auto& cameras=enhanced->views;
         const auto it=std::find_if(cameras.begin(),cameras.end(),[&](const auto& v){return v.region==i+1;});
         if (it==cameras.end()) return false;
         if (it->spoiled) return false;  // no picture of its own (Enhanced::own)
-        enhanced->present(i+1,actors);
-        if (actors && std::getenv("OPENUSM_GPU_TIMES")) {
+        enhanced->present(i+1,covered_only);
+        if (covered_only && !(r.shows & 0x20u) && std::getenv("OPENUSM_GPU_TIMES")) {
             static unsigned cut_reports=0;
             // a requested capture must report its actual frame even after the 12 previews.
             if (const auto* fixed = render_stages::FixedIgcFrame::current; capture && fixed)
@@ -42,8 +41,9 @@
         bound_scenery=0;
         if (std::getenv("OPENUSM_GPU_TIMES")) {
             static unsigned reports=0;
-            if (reports++<12) std::printf("TEST_PANEL camera=%zu views=%zu extent=%ux%u lights=%zu\n",
-                                         i+1,cameras.size(),r.width,r.height,frame.enhanced.lights.size());
+            if (reports++<12) std::printf("TEST_PANEL camera=%zu views=%zu extent=%ux%u lights=%zu coverage=%s\n",
+                                         i+1,cameras.size(),r.width,r.height,frame.enhanced.lights.size(),
+                                         covered_only ? "depth3x3" : "opaque");
         }
         return true;
     };

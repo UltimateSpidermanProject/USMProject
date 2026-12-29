@@ -15,9 +15,9 @@
     // family and measure the very same path. Empty paths use retail fallback.
     bool mods_path(G::GraphicsPath& path,const std::wstring& t,float size,G::RectF& bounds) {
         if (!mods_face || t.empty() || t.size()>32768 || !(size>0)) return false;
-        G::StringFormat layout(G::StringFormatFlagsNoWrap | G::StringFormatFlagsNoClip);
+        G::StringFormat path_format(G::StringFormatFlagsNoWrap | G::StringFormatFlagsNoClip);
         return path.AddString(t.c_str(),static_cast<INT>(t.size()),&mods_face->family,
-                              G::FontStyleRegular,size,G::PointF(0,0),&layout)==G::Ok &&
+                              G::FontStyleRegular,size,G::PointF(0,0),&path_format)==G::Ok &&
                path.GetPointCount()>0 && path.GetBounds(&bounds)==G::Ok && bounds.Width>0;
     }
     bool mods_measure(const std::wstring& t,float size,G::RectF& bounds) {

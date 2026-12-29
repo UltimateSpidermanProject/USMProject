@@ -89,7 +89,7 @@ float* UnlockState::array(std::size_t gv) noexcept {
 const float* UnlockState::array(std::size_t gv) const noexcept {
     switch (gv) {
     case 0: return chars.data();
-    case 1: return concept.data();
+    case 1: return concept_art.data();
     case 2: return landmark.data();
     case 3: return covers.data();
     case 4: return costumes.data();
@@ -188,7 +188,7 @@ void unlock_concept(UnlockState& state, const ProgressInputs& in) noexcept {
     const float step = step_of(in.story);
     for (const auto& r : kRules) {
         const float k = step_of(r.k);
-        if (r.ge ? step >= k : step > k) state.concept[r.index] = 1.0f;
+        if (r.ge ? step >= k : step > k) state.concept_art[r.index] = 1.0f;
     }
 }
 
@@ -239,7 +239,7 @@ bool handle_unlockables(UnlockState& state, const ProgressInputs& in, float noti
 
 void unlock_everything(UnlockState& state) noexcept {
     state.chars.fill(1);
-    state.concept.fill(1);
+    state.concept_art.fill(1);
     state.landmark.fill(1);
     state.covers.fill(1);
     state.costumes.fill(1);

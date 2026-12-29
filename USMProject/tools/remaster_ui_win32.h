@@ -32,6 +32,13 @@ enum class Sign { None, Warning, Info, Token, Medal, Save, Goal, Exit, Suit, Cal
 enum class Theme { Spider, Venom, Rival, Carnage };
 
 struct Hint { std::wstring key, label; };
+struct PhotoHud {
+    Theme theme = Theme::Spider;
+    std::wstring title, pose, status, framing, pose_controls;
+    std::optional<float> position;
+    bool failed = false;
+    std::vector<Hint> actions;
+};
 // Clickable area in window pixels; `id` is the row the caller gave it.
 struct Zone { float left, top, right, bottom; int id; };
 inline constexpr int kPreviousTabZone = 1900, kNextTabZone = 1901;
@@ -52,6 +59,13 @@ struct Dialog {
     Sign sign = Sign::Warning;
 };
 struct Track { float hero = 0, rival = -1; Theme theme = Theme::Spider; };
+struct ChaseTrack {
+    float progress = 0;
+    float reveal = 0;
+    Theme hero = Theme::Spider;
+    const Image* hero_portrait = nullptr;
+    const Image* target_portrait = nullptr;
+};
 
 struct Hud {
     std::optional<Health> hero, boss, third;  // third: an ally's, painted under the hero's
@@ -62,6 +76,7 @@ struct Hud {
     std::optional<Tip> tip;        // these two are painted apart, as cards
     std::optional<Dialog> dialog;
     std::optional<Track> track;
+    std::optional<ChaseTrack> chase;
     std::wstring subtitle, timer, score;
     int alert = -1;  // 0..5: how many of the pursuit's five marks are lit
 };
@@ -238,6 +253,7 @@ public:
     const Image& pin_ring(unsigned pixels);
 
     void hud(const Hud& view);
+    void photo_hud(const PhotoHud& view);
     // One health bar alone, inside kBarWidth x kBarHeight at its top corner.
     static constexpr float kBarWidth = 672, kBarHeight = 204;
     void health(const Health& view, bool boss);
@@ -259,7 +275,7 @@ public:
     void tip(const Tip& view);
     std::array<float,4> area(const Dialog& view);
     std::array<float,4> area(const Tip& view);
-    void fps(const std::wstring& text);
+    void fps(const std::vector<std::wstring>& lines);
 
     // The font families in use, for the log.
     [[nodiscard]] std::string font_report() const;

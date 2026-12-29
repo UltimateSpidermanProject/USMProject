@@ -114,6 +114,11 @@ struct ThugHealthScaleOptions {
 [[nodiscard]] Vec3 thug_health_anchor(const Vec3& origin, const std::optional<Vec3>& head,
                                       const std::optional<float>& radius) noexcept;
 
+// The widget is an overlay. Check the camera's sightline to the icon and its
+// owner so neither a wall nor a low cover that hides the owner leaks the icon.
+[[nodiscard]] bool thug_health_visible(const Vec3& eye, const Vec3& anchor, const std::optional<Vec3>& head,
+                                       const std::function<bool(const Vec3&, const Vec3&)>& line_clear);
+
 // ---------------------------------------------------------------------------
 // entity_tracker POI icons (0x63AB90 / 0x641120 set_type, jump table 0x63AE64)
 // ---------------------------------------------------------------------------

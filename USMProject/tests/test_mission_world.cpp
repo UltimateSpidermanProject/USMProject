@@ -170,6 +170,16 @@ OPENUSM_TEST(MissionWorld, once_callback_fires_once_with_its_parameters) {
     CHECK_EQ(env.callback_threads().size(), std::size_t{1});
 }
 
+OPENUSM_TEST(MissionWorld, animation_signal_hash_reaches_the_script_callback) {
+    EventEnv env(46, MissionWorld::kHero, 5.0f);
+    const auto signal = openusm::retail_hash("ENTER");
+    env.world.raise_signal(signal, 0x999);
+    CHECK_TRUE(env.callback_threads().empty());
+    env.world.raise_signal(signal, MissionWorld::kHero);
+    CHECK_EQ(env.callback_threads().size(), std::size_t{1});
+    CHECK_TRUE(env.world.callbacks().empty());
+}
+
 OPENUSM_TEST(MissionWorld, persistent_callback_is_skipped_while_its_thread_runs) {
     EventEnv env(44, MissionWorld::kHero, 2.0f);
     CHECK_FALSE(env.world.callbacks().front().once);

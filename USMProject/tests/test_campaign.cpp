@@ -9,6 +9,40 @@
 #include "world/actor_clips.h"
 #include "world/campaign.h"
 
+OPENUSM_TEST(Campaign, objectives_go_between_playable_chapters) {
+    using namespace openusm::world;
+    using Kind = CampaignChapter::Kind;
+    const CampaignChapter play{"play","Play",false,""};
+    const CampaignChapter opening{"opening","Opening",false,"",Kind::Opening};
+    const CampaignChapter closing{"closing","Closing",false,"",Kind::Closing};
+    CHECK_TRUE(campaign_needs_objective(play,play));
+    CHECK_TRUE(campaign_needs_objective(play,opening));
+    CHECK_TRUE(campaign_needs_objective(closing,opening));
+    CHECK_FALSE(campaign_needs_objective(opening,play));
+    CHECK_FALSE(campaign_needs_objective(play,closing));
+}
+
+OPENUSM_TEST(Campaign, a_city_objective_restores_progress_and_ignores_teleports) {
+    using openusm::world::CampaignObjective;
+    CampaignObjective task;
+    CHECK_EQ(task.remaining_metres(),200u);
+    task.walk(0,0,0.1f);
+    task.walk(10,0,0.1f);
+    task.walk(300,0,0.1f);
+    task.interrupt();
+    task.walk(800,0,0.1f);
+    CHECK_EQ(task.saved_centimetres(),1000u);
+    CampaignObjective resumed(task.saved_centimetres());
+    CHECK_EQ(resumed.remaining_metres(),190u);
+    resumed.walk(1000,0,0.1f);
+    for (int metre = 1010; metre <= 1190; metre += 10) resumed.walk(static_cast<float>(metre),0,0.1f);
+    CHECK_TRUE(resumed.ready());
+    CHECK_EQ(resumed.saved_centimetres(),CampaignObjective::kPatrolCentimetres);
+    task.collect();
+    CHECK_TRUE(task.ready());
+    CHECK_TRUE(CampaignObjective(task.saved_centimetres()).ready());
+}
+
 OPENUSM_TEST(Campaign, each_chapter_ends_only_by_its_script) {
     using namespace openusm::world;
     const auto& chapters = campaign_chapters();

@@ -87,6 +87,8 @@ public:
     void advance(float seconds) noexcept;
     // 0x5BC870's gate.
     [[nodiscard]] bool drawn(GameLanguage language) const noexcept;
+    // Accessibility playback uses the selected text pack, including English.
+    [[nodiscard]] bool visible() const noexcept;
 
     [[nodiscard]] bool initialized() const noexcept { return initialized_; }
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
@@ -121,7 +123,17 @@ inline constexpr std::uint32_t kSubtitleTextBase = 0x778 / 4;
                                                           GameLanguage language = GameLanguage::English);
 // The text 0x60BDD0 returns for a subtitle id (entry kSubtitleTextBase + id).
 [[nodiscard]] std::optional<std::string> subtitle_text(const std::uint8_t* data, std::size_t size,
-                                                       std::int32_t text_id);
+                                                       std::int32_t text_id,
+                                                       GameLanguage language = GameLanguage::English);
+
+struct TimedCaption {
+    std::uint32_t start_ms = 0, end_ms = 0;
+    std::string text;
+};
+
+// SubRip caption files use a media-relative clock and may contain multiple lines.
+[[nodiscard]] std::vector<TimedCaption> parse_srt(std::string_view file);
+[[nodiscard]] std::string_view caption_at(const std::vector<TimedCaption>& track, double seconds) noexcept;
 
 // ---- drawing (0x5BC680, 640x480 layout units) -------------------------------
 // Box 0x637E80 / vtbl+0x54 (0x62E340 -> 0x615FB0): four corners and four

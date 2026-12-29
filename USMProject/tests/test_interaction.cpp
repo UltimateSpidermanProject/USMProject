@@ -63,6 +63,25 @@ std::vector<std::string> names(const Events& e) {
 
 }  // namespace
 
+OPENUSM_TEST(Interaction, npc_can_finish_pulltank_unless_the_player_interrupts) {
+    for (int hz : {30,60,120}) for (bool interrupt : {false,true}) {
+        Interface ifc;
+        auto data = wolverine(false);
+        // PullTank has ordinary strength, no advanced test rows.
+        put_f(*data,0x34,0.5f);
+        auto& tank = ifc.create(retail_hash("PullTank"),0,data);
+        Session run(tank,291);
+        float clock = 0;
+        Events events;
+        for (int i=0; i<10*hz && !events.finished; ++i) {
+            const auto cancel = interrupt && clock>0.3f ? std::optional<bool>(false) : std::nullopt;
+            events = run.step(1.0f/static_cast<float>(hz),true,cancel,0,&clock);
+        }
+        CHECK_TRUE(events.finished && events.success == !interrupt);
+        CHECK_TRUE(interrupt ? clock<0.4f : clock>4 && clock<6);
+    }
+}
+
 OPENUSM_TEST(Interaction, wolverine_brain_creates_the_grapple_interaction) {
     Interface ifc;
     add_wolverine_grapple(ifc, wolverine(true));

@@ -150,14 +150,24 @@
     template<class Use>
     void each_tube_fighter(const Use& use) const {
         if (!city) return;
-        const auto one = [&](const CityFighter& fighter) {
+        const auto one = [&](const CityFighter& fighter, bool parked = false) {
             const auto kind = tube_kind(fighter);
-            if (kind != TubeKind::None && fighter.part < scene.parts.size() && scene.parts[fighter.part].visible) use(fighter,kind);
+            if (kind != TubeKind::None && fighter.part < scene.parts.size() &&
+                (scene.parts[fighter.part].visible || parked)) use(fighter,kind);
         };
         one(city->hero);
         one(city->rival);
         for (const auto& fighter : city->extra_fighters) if (fighter.shown) one(fighter);
-        if (city->igc) for (const auto& member : city->igc->cast) if (member.posed) one(member.fighter);
+        if (city->igc) {
+            const auto& cut = *city->igc;
+            for (std::size_t i=0; i<cut.cast.size() && i<cut.poses.size(); ++i)
+                if (cut.poses[i]) one(cut.cast[i].fighter,cut.parked[i]);
+        }
+    }
+    std::uint8_t tube_cast_list(const CityFighter& fighter, const std::vector<std::uint8_t>& cast) const {
+        // Detached cutscene tentacles appear in the environment panel.
+        // For visible actors, honor the same panel mask as their body.
+        return fighter.part < cast.size() && scene.parts[fighter.part].visible ? cast[fighter.part] : 0;
     }
 #ifdef OPENUSM_HAS_VULKAN
     // The model viewer's small tubes, as retail draws them: num_sides 2 (a flat strip), radius

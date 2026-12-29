@@ -72,6 +72,7 @@ public:
         return clear();
     }
 
+    bool owns(EntityHandle entity) const noexcept { return owner_ && owner_ == entity; }
     bool active() const noexcept { return !faces_.empty(); }
     const std::vector<Triangle>& faces() const noexcept { return faces_; }
     void append(std::vector<Triangle>& surface) const {

@@ -1,7 +1,7 @@
         // V07 pursuit test. Read-only observations of Electro's PC path
         // and Venom's movement. Only simulated controller input is changed.
         struct ElectroPadAudit {
-            enum class Plan { Off, Trace, Tower, Lane, Boost, Crawl, Late };
+            enum class Plan { Off, Trace, Tower, Lane, Boost, Crawl, Late, Street, StreetSpacing };
             static Plan policy() {
                 const auto* value=std::getenv("OPENUSM_TEST_ELECTRO");
                 if (!value) return Plan::Off;
@@ -12,11 +12,16 @@
                 if (key=="boost") return Plan::Boost;
                 if (key=="crawl") return Plan::Crawl;
                 if (key=="late") return Plan::Late;
+                if (key=="street") return Plan::Street;
+                if (key=="street-spacing") return Plan::StreetSpacing;
                 return Plan::Off;
             }
             Plan plan=policy();
+            [[nodiscard]] bool street_route() const { return plan==Plan::Street || plan==Plan::StreetSpacing; }
             std::size_t node=0, pulse=0, aligned=0;
             bool steering=false, wall=false, edge=false, winding=false;
+            bool street=false, space=false;
+            Vec target{};
             bool flight=false, landed=false, held=false;
             Vec normal{};
             float lead=0;
@@ -31,6 +36,7 @@
                 const auto& body=walk.hero.body;
                 const auto& at=body.position;
                 const auto& goal=walk.rival.body.position;
+                target=goal;
                 lead=at[1]-goal[1];
                 normal=body.wall_normal.value_or(Vec{});
                 wall=body.wall_normal.has_value() && std::abs(normal[1])<0.25f;
@@ -45,10 +51,17 @@
                 else aligned=0;
                 // PC nodes 52..62 approach and ascend MH. Hand back control
                 // at the crest, before the dive through the next blocks.
-                const bool early=plan==Plan::Lane || plan==Plan::Boost;
+                const bool early=plan==Plan::Lane || plan==Plan::Boost || street_route();
                 const bool in_zone=early ? at[2]<736.0f : at[2]<691.0f;
-                steering=plan!=Plan::Trace && node>=52 && node<=62 &&
-                         (plan!=Plan::Late || node>=58) && in_zone;
+                // Stay on the street past the first wall. Electro is
+                // still heading west at street level here.
+                street=street_route() && node>=46 && node<=50 && at[0]>-168.0f;
+                // Hold off along the straight street only after crossing
+                // the intersection and aligning with Electro's lane.
+                space=plan==Plan::StreetSpacing && node>=82 && node<=85 && std::abs(lead)<8.0f &&
+                      std::abs(goal[0]-at[0])<6.0f && std::hypot(goal[0]-at[0],goal[2]-at[2])<13.0f;
+                steering=street || space || (plan!=Plan::Trace && node>=52 && node<=62 &&
+                         (plan!=Plan::Late || node>=58) && in_zone);
                 if (flying_before!=flight || before!=node || (node>=52 && node<=65 && tick%120u==0)) {
                     std::printf("CONTROLS_ELECTRO tick=%zu plan=%u node=%zu drive=%d "
                                 "at=%.2f,%.2f,%.2f target=%.2f,%.2f,%.2f dist3=%.2f "
@@ -68,11 +81,25 @@
             auto& e=electro;
             // The SCN has a setback at y=40.2 and another at y=115.2.
             // Both upper sections have the same front face near x=-125.55.
-            const bool central=e.plan==Plan::Boost || e.plan==Plan::Lane;
+            const bool central=e.plan==Plan::Boost || e.plan==Plan::Lane || e.street_route();
             const float lane=central ? -125.55f : -134.5f;
             input.wButtons=0;
             input.sThumbLX=input.sThumbLY=0;
             input.bRightTrigger=input.bLeftTrigger=0;
+            if (e.street) {
+                const float x=feet[2]>791.5f && feet[0]>-58.0f ? feet[0] : -170.0f;
+                turn_stick(input,feet,Vec{x,feet[1],790.0f},heading,0.15f);
+                return;
+            }
+            if (e.space) {
+                const float dx=e.target[0]-feet[0], dz=e.target[2]-feet[2];
+                const float gap=std::hypot(dx,dz);
+                if (gap>0.1f) {
+                    const float retreat=(gap-10.0f)/gap;
+                    turn_stick(input,feet,Vec{feet[0]+dx*retreat,feet[1],feet[2]+dz*retreat},heading,1.5f);
+                }
+                return;
+            }
             const bool ready=!e.held && (!e.pulse || tick-e.pulse>=96u);
             if (e.edge || e.wall || e.winding || e.flight) {
                 input.bLeftTrigger=e.flight ? 0 : 255;
@@ -88,7 +115,7 @@
                 turn_stick(input,feet,Vec{lane,feet[1],664.0f},heading,0.1f);
                 if (feet[2]<691.0f) input.bLeftTrigger=255;
                 if (e.landed && feet[2]>697.0f && e.plan==Plan::Boost && ready) e.pulse=tick;
-                if (e.landed && e.plan==Plan::Lane && feet[2]>697.0f && tick%80u<20u)
+                if (e.landed && (e.plan==Plan::Lane || e.street_route()) && feet[2]>697.0f && tick%80u<20u)
                     input.wButtons=XINPUT_GAMEPAD_A;
             }
             if (e.pulse && tick-e.pulse<42u) input.bRightTrigger=255;

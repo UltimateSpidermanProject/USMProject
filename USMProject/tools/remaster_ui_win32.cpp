@@ -554,7 +554,7 @@ struct Painter::State {
         if (t==L"START" || t==L"BACK") {
             circle(x,y,r,0x10182C);
             ring(x,y,r,kIce,2);
-            if (t==L"START") for (int i=-1;i<=1;i++) rect(x-a,y+i*0.36f*r-1,2*a,2,kIce);
+            if (t==L"START") for (int i=-1;i<=1;i++) rect(x-a,y+static_cast<float>(i)*0.36f*r-1,2*a,2,kIce);
             else {frame(x-b,y-b,r*0.85f,r*0.85f,kIce,2);frame(x-0.25f*r,y-0.25f*r,r*0.85f,r*0.85f,kIce,2);}
             return true;
         }
@@ -1308,7 +1308,47 @@ void Painter::hud(const Hud& v) {
     if (v.hero) s.health(*v.hero,false);
     if (v.boss) s.health(*v.boss,true);
     const float right_y = std::max(v.boss || v.room_for_boss ? 236.0f : 100.0f,v.retail_above);
-    if (v.track) {
+    if (v.chase) {
+        const State::Anchor layout(s,W/2,0,kUi);
+        constexpr float start = W/2-268, finish = W/2+206;
+        constexpr float target_x = finish+82, radius = 34;
+        const float reveal = std::clamp(v.chase->reveal,0.0f,1.0f);
+        const float y = 76.0f-(1.0f-reveal)*122.0f;
+        const float progress = std::clamp(v.chase->progress,0.0f,1.0f);
+        const float runner_x = start+(finish-start)*progress;
+        const auto runner_color = v.chase->hero == Theme::Venom ? kViolet : kCyan;
+        constexpr auto target_color = kOrange;
+
+        s.ramp_x(start-62,y-44,target_x-start+124,88,
+                 {{0,kDeep,0},{0.12f,kDeep,0.91f},{0.88f,kDeep,0.91f},{1,kDeep,0}});
+        s.rect(start,y-5,target_x-start,10,0x080E20);
+        s.rect(start,y-5,target_x-start,2,0x3B536D);
+        s.rect(start,y-3,runner_x-start,6,runner_color);
+        for (int step=1; step<=7; ++step) {
+            const float tick = start+(finish-start)*static_cast<float>(step)/8.0f;
+            s.rect(tick,y+8,2,step == 4 ? 8.0f : 5.0f,kIce,0.42f);
+        }
+
+        const auto medallion = [&](float cx, const Image* portrait, std::uint32_t color, Sign fallback) {
+            s.circle(cx,y+3,radius+6,kBlack,0.8f);
+            s.circle(cx,y,radius+3,0x0B1527);
+            s.circle(cx,y,radius-2,0x253A50);
+            if (portrait && portrait->width && portrait->height && !portrait->rgba.empty()) {
+                const float width = static_cast<float>(portrait->width);
+                const float height = static_cast<float>(portrait->height);
+                const float scale = (radius*2-4)/std::min(width,height);
+                G::GraphicsPath aperture;
+                aperture.AddEllipse(cx-radius+2,y-radius+2,2*radius-4,2*radius-4);
+                s.image_in(*portrait,aperture,{cx-width*scale/2,y-height*scale/2,width*scale,height*scale});
+            } else {
+                s.sign(fallback,cx,y,0.64f);
+            }
+            s.ring(cx,y,radius,color,3.5f);
+            s.ring(cx,y,radius-4,kIce,1.0f,0.35f);
+        };
+        medallion(target_x,v.chase->target_portrait,target_color,Sign::Goal);
+        medallion(runner_x,v.chase->hero_portrait,runner_color,Sign::Info);
+    } else if (v.track) {
         const State::Anchor small(s,W/2,0,kUi);
         constexpr float x = 690, w = 540, y = 74;
         s.ramp_x(x-40,y-44,w+80,92,{{0,kDeep,0},{0.1f,kDeep,0.82f},{0.9f,kDeep,0.82f},{1,kDeep,0}});
@@ -1327,14 +1367,14 @@ void Painter::hud(const Hud& v) {
     }
     if (!v.timer.empty()) {
         const State::Anchor small(s,W/2,0,kUi);
-        const float w = s.text_width(v.timer,54,600,true)+90, y = v.track ? 138.0f : 26.0f;
+        const float w = s.text_width(v.timer,54,600,true)+90, y = v.track || v.chase ? 138.0f : 26.0f;
         s.ramp_x(W/2-w/2,y,w,78,{{0,kDeep,0.3f},{0.2f,kDeep,0.88f},{0.8f,kDeep,0.88f},{1,kDeep,0.3f}});
         s.rect(W/2-w/2+20,y+76,w-40,3,kOrange);
         s.text(W/2,y+57,v.timer,54,{kIce,600,At::Middle,true});
     }
     if (!v.score.empty() || v.alert >= 0) {
         const State::Anchor small(s,W/2,0,kUi);
-        const float y = (v.track ? 138.0f : 26.0f)+(v.timer.empty() ? 0.0f : 100.0f);
+        const float y = (v.track || v.chase ? 138.0f : 26.0f)+(v.timer.empty() ? 0.0f : 100.0f);
         const float w = std::max(v.score.empty() ? 0.0f : s.text_width(v.score,54,600,true)+90,v.alert >= 0 ? 340.0f : 0.0f);
         s.ramp_x(W/2-w/2,y,w,78,{{0,kDeep,0.3f},{0.2f,kDeep,0.88f},{0.8f,kDeep,0.88f},{1,kDeep,0.3f}});
         if (!v.score.empty()) s.text(W/2,y+57,v.score,54,{kIce,600,At::Middle,true});
@@ -1372,8 +1412,44 @@ void Painter::hud(const Hud& v) {
     }
 }
 
-void Painter::fps(const std::wstring& t) {
-    s_->text(W-24,34,t,24,{0x9CF0A0,600,At::Right,false,1,true,kBlack,5});
+void Painter::fps(const std::vector<std::wstring>& lines) {
+    float y=26;
+    for (const auto& text : lines) {
+        s_->text(W-24,y,text,20,{0x9CF0A0,600,At::Right,false,1,true,kBlack,5});
+        y+=25;
+    }
+}
+
+void Painter::photo_hud(const PhotoHud& v) {
+    auto& s = *s_;
+    const auto accent = v.theme == Theme::Venom ? kViolet : kCyan;
+    const auto banner = v.theme == Theme::Venom ? 0x4B2A8Fu : kBarRed;
+    {
+        const State::Anchor layout(s,56,46,kUi);
+        s.chosen(56,46,470,68,banner);
+        s.dots(64,47,449,64,11,2.1f,kDeep,0.45f);
+        s.rect(56,46,5,68,accent);
+        s.sign(Sign::Picture,92,80,0.65f);
+        s.text(130,96,v.title,s.fit(v.title,42,372,700,false),{kPaper,700,At::Left,false});
+    }
+    const State::Anchor layout(s,56,H-38,kUi);
+    constexpr float x = 56, y = 802, w = 1200, h = 154;
+    s.ramp_x(x,y,w,h,{{0,kDeep,0.94f},{0.64f,kBlue,0.88f},{1,kDeep,0.62f}});
+    s.dots(x+10,y+70,w-20,h-72,12,1.8f,accent,0.18f);
+    s.rect(x,y,w,2,accent,0.85f);
+    s.rect(x,y,4,66,accent);
+    s.text(x+26,y+50,v.pose,s.fit(v.pose,39,430,700,false),{kPaper,700,At::Left,false});
+    if (v.position) {
+        s.rect(x+480,y+34,180,6,kLine);
+        s.rect(x+480,y+34,180 * *v.position,6,accent);
+        const auto value = std::to_wstring(static_cast<int>(std::lround(*v.position*100)))+L"%";
+        s.text(x+678,y+46,value,28,{kIce,600,At::Left,false});
+    }
+    s.text(x+w-25,y+48,v.status,s.fit(v.status,31,395,600,false),
+           {v.failed ? kOrange : accent,600,At::Right,false});
+    s.text(x+26,y+96,v.framing,s.fit(v.framing,30,w-52,500,false),{kIce,500,At::Left,false});
+    s.text(x+26,y+133,v.pose_controls,s.fit(v.pose_controls,30,w-52,500,false),{kIce,500,At::Left,false});
+    s.hints_left(v.actions,1002,x+14);
 }
 
 void Painter::title(const Menu& v) {

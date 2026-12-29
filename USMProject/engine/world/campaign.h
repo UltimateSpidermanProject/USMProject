@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -18,14 +20,40 @@ constexpr int city_break_after(std::string_view script) noexcept {
 }
 
 struct CampaignChapter {
+    enum class Kind { Gameplay, Opening, Closing };
     const char* script;
     const char* title;
     bool venom;
     const char* interior;
+    Kind kind = Kind::Gameplay;
 };
 
 const std::vector<CampaignChapter>& campaign_chapters();
 const CampaignChapter* find_campaign_chapter(std::string_view script);
+
+// Keep cinematics attached to the playable chapter they introduce or close.
+[[nodiscard]] bool campaign_needs_objective(const CampaignChapter& current, const CampaignChapter& next) noexcept;
+
+// A new intermission objective. A pickup completes it immediately. Otherwise,
+// the player can always finish it by travelling through the open city.
+class CampaignObjective {
+public:
+    static constexpr unsigned kPatrolMetres = 200;
+    static constexpr unsigned kPatrolCentimetres = kPatrolMetres * 100;
+
+    explicit CampaignObjective(unsigned saved_centimetres = 0) noexcept;
+    void walk(float east, float north, float seconds) noexcept;
+    void interrupt() noexcept { last_position_.reset(); }
+    void collect() noexcept { metres_ = kPatrolMetres; }
+    [[nodiscard]] bool ready() const noexcept { return metres_ >= kPatrolMetres; }
+    [[nodiscard]] unsigned remaining_metres() const noexcept;
+    [[nodiscard]] unsigned saved_centimetres() const noexcept;
+
+private:
+    double metres_ = 0;
+    std::optional<std::array<float,2>> last_position_;
+};
+
 // The hour (g_TOD: 0 day, 1 night, 2 rain, 3 sunset) the city has when a chapter
 // starts, before its script or its cut sets another.
 [[nodiscard]] int chapter_start_hour(std::string_view script);

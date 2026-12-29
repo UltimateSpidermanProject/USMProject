@@ -65,19 +65,22 @@ Ray tracing requires a 64-bit executable because the NVIDIA driver only exposes 
 On December 25 the user decided that **the Original edition should render exactly as specified by the 2005 game code**, including its outlines,
 lighting and shadows. Everything in this batch is NATIVE and applies only to **Remaster**.
 
-The Remaster city already has HDR lighting, shadows and reflections. The characters use comic-book shading (`comic.glsl`), while the scenery uses a different style.
-They look like they belong to two different games. The scenery inside comic panels still uses the original rendering path.
+The Remaster city has HDR lighting, shadows and reflections. The characters use comic-book shading (`comic.glsl`).
 
 | Stage | Scope | Acceptance criteria | Status |
 |---|---|---|---|
-| C1 | **Comic panels and cutscenes.** Draw the scenery through `world.frag` / `light.frag` in each panel, using that panel's camera and lighting | The visual style stays consistent across panels in the same cut (`V01_IGC1_1_PACK`, `V02_CUTSCENE1_PACK`, `V02_CUTSCENE3_PACK`) | Pending |
+| C1 | **Comic panels and cutscenes.** Draw the scenery through `world.frag` / `light.frag` in each panel, using that panel's camera and lighting | The visual style stays consistent across panels in the same cut (`V01_IGC1_1_PACK`, `V02_CUTSCENE1_PACK`, `V02_CUTSCENE3_PACK`) | Opaque panels and covered regions of transparent panels use Remaster lighting. Authored cast styles use their own passes. |
 | C2 | **Shared lighting.** Have `body_light` and the city read the same lamp list and time of day. Use the room lights indoors | The hero and the adjacent wall brighten and darken together as the hero passes a lamp | Pending |
 | C3 | **Ink outlines for scenery.** Outline silhouettes of buildings, cornices, cars and trees. Measure lines with the rendering camera and thin them with distance. Exclude glass, water, sky and the distant city | Consistent screen-space thickness in `--city-shots` across all 12 test districts and no flicker while swinging | Pending |
 | C4 | **Two-tone scenery.** Apply hard-edged shadows tinted by time of day over the original textures | Compare all four conditions (day, night, rain and sunset) with the original image of the same location | Pending |
 | C5 | **Distance.** Blend the nearby and distant city gradually to avoid sudden model or lighting changes | No abrupt changes between frames on the automated `--city-route` run | Pending |
 | C6 | **Performance.** Reach 60 FPS at 1080p on High and Ultra with automatic scaling | Run `OPENUSM_GPU_TIMES=1` before and after each stage on a rainy street | Every stage |
 
-Start with C1 and C2 because changes in visual style within a single cutscene are the most noticeable issue.
+The Remaster compositor uses each world panel's camera for particle billboards and depth sorting within the effect list. The lit pass also handles subtractive particles. Overlapping world panels keep separate rain buffers, and cast-only and indoor panels suppress the rain overlay.
+
+World panels without sky keep the artwork beneath their uncovered pixels. The compositor uses each camera’s depth to apply Remaster materials to solid pixels, including when the page saves a held panel.
+
+The three C1 example packs completed their Vulkan cutscene runs. A synthetic scene verified the uncovered pixels of live and held panels and byte-identical Original captures with the Remaster panel option toggled. A visual review of the remaining cutscenes is still pending.
 
 - Compare Original screenshots before and after each stage. Every pixel must stay the same.
 - None of this work may read or modify game state.

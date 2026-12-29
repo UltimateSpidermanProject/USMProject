@@ -2,6 +2,7 @@
 // NATIVE: retail follows the camera with one emitter; this one rains on the city.
 
     Target rain, rain_cover;  // the drops, over the window; the city from straight above
+    std::array<Target,kOverlappingViews> own_rain;
     VkPipeline rain_pipe{};
     bool rain_shown = false;
     std::array<float,2> rain_center{};
@@ -23,6 +24,7 @@
     }
     void rain_release() {
         vkDestroyPipeline(s.device,rain_pipe,nullptr);
+        for (auto& layer : own_rain) s.destroy(layer.image);
         s.destroy(rain.image);
         s.destroy(rain_cover.image);
     }
@@ -57,12 +59,21 @@
         if (f.enhanced.solid) for (const auto& d : *f.enhanced.solid) draw_item(d,number++);
         vkCmdEndRenderingKHR(s.command);
     }
+    bool rain_in_view(const View& view) const {
+        return rain_shown && (view.shows & 0xa0u) == 0x20u;
+    }
+    Target& rain_target(const View& view) {
+        return view.slot >= 0 ? own_rain[static_cast<std::size_t>(view.slot)] : rain;
+    }
     void draw_rain(const Frame& f, const View& view, std::size_t index) {
-        if (!rain_shown) return;
+        if (!rain_in_view(view)) return;
+        auto& drops = rain_target(view);
+        if (!drops.image.handle || drops.size.width != rain.size.width || drops.size.height != rain.size.height)
+            target(drops,rain.size,kLight);
         for (auto* input : {&depth,&normal,&rain_cover}) turn(*input,Use::Sample);
-        turn(rain,Use::Color);
-        begin({{rain.image.view,false}},VK_NULL_HANDLE,false,false,shrink(view.area,size,rain.size));
-        window(rain.size);
+        turn(drops,Use::Color);
+        begin({{drops.image.view,false}},VK_NULL_HANDLE,false,false,shrink(view.area,size,drops.size));
+        window(drops.size);
         vkCmdBindPipeline(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,rain_pipe);
         use_world(index);
         pictures({{depth.image.view,true},{normal.image.view,false},{rain_cover.image.view,true}});
@@ -77,4 +88,5 @@
         vkCmdPushConstants(s.command,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(data),&data);
         vkCmdDraw(s.command,3,1,0,0);
         vkCmdEndRenderingKHR(s.command);
+        if (view.slot >= 0) turn(drops,Use::Sample);
     }

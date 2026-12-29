@@ -210,14 +210,20 @@ void StrengthTest::setup(const format::AiInteractionData& data) {
 
 void StrengthTest::start() { state = 1; }
 
-bool StrengthTest::step(const format::AiInteractionData& data, float dt, int buttons) {
+bool StrengthTest::step(const format::AiInteractionData& data, float dt, int buttons, float* npc_clock) {
     if (!active) return false;
     time += dt;
     const float ramp = data.f32(0x3C);
     // 0x47F6D0: decay, then the press (0x46E590 returns 0 and edits +0x20).
     const auto hero_meter = [&] {
         hero += dt * data.f32(0x34) * kDecayScale;
-        if (buttons == 3) hero += kMeterStep;
+        if (npc_clock) {
+            // 0x47F6FB calls vtable+0x30. The NPC implementation at
+            // 0x451810 integrates 0x9591C4 only while the meter is running.
+            // PC constants 0x91F6A4, 0x91F6A8 and 0x91F6AC.
+            *npc_clock += dt;
+            hero += (0.2f + 0.2f * std::sin(3.0f * *npc_clock)) * dt;
+        } else if (buttons == 3) hero += kMeterStep;
         else if (buttons == 1 || buttons == 2) {
             hero += buttons == last_button ? -kMeterStep : kMeterStep;
             last_button = buttons;
@@ -371,7 +377,7 @@ void Session::enter(Phase phase, Events& out) {  // set_phase 0x462EA0
     if (phase == Phase::PostInteract || phase == Phase::PostFailInteract) meter_.hide();  // +0x3C
 }
 
-Events Session::step(float dt, bool target_anim_done, std::optional<bool> forced, int buttons) {
+Events Session::step(float dt, bool target_anim_done, std::optional<bool> forced, int buttons, float* npc_clock) {
     Events out;
     if (finished_) return out;
     const auto& data = *interaction_->data;
@@ -384,7 +390,7 @@ Events Session::step(float dt, bool target_anim_done, std::optional<bool> forced
     // The strength inode advances with the brain (0x483140).
     if (phase_ == Phase::Interact && has_strength_test()) {
         const auto index = strength_.index;
-        strength_.step(data, dt, buttons);
+        strength_.step(data, dt, buttons, npc_clock);
         if (strength_.index != index) meter_.next_test(strength_, data);  // 0x464190
         meter_.set_value(strength_.hero);  // 0x483151 -> 0x4517D0
     }

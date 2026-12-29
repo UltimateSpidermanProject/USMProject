@@ -64,7 +64,9 @@
     // Comic pages are drawn by the original path (light_frame): while one is up
     // nothing may be left out for the remaster to draw.
     bool page_shown = false;
-    unsigned drawn_level() const { return page_shown ? 0u : picture_level(); }
+    unsigned drawn_level() const {
+        return page_shown && !render_stages::on(render_stages::Panels) ? 0u : picture_level();
+    }
     unsigned picture_level() const {
         if (!options.remaster_edition || !vulkan_view || !vulkan_view->enhanced_available()) return 0;
         const unsigned best = vulkan_view->rays_available() ? 3 : 1;
@@ -406,14 +408,19 @@
         const auto level = picture_level();
         if (!level || !city || !options.shaders || !textured || wire || frame.draws.empty()) return;
         // Comic pages are laid out by the original path, which draws the bodies in this same light.
-        const bool page = frame.paged() && (!render_stages::on(render_stages::Panels) || frame.camera_regions.empty()); // light each camera before composition
+        const bool page = frame.paged() && !render_stages::on(render_stages::Panels);
         auto& out = frame.enhanced;
         if (!page) {
             light_index_scene();
-            out.level = level;
+            // The menu uses the Remaster's raster lighting. Reserve costly
+            // ray structures for gameplay and cinematics.
+            out.level = remaster_world ? 1u : level;
         }
         out.rim = body_rim(kRimRemaster);
         out.scale = picture_scale();
+        out.automatic_scale = !options.picture_scale && render_stages::on(render_stages::Budget) &&
+            !render_stages::FixedIgcFrame::current &&
+            (!options.hidden || options.frontend_benchmark || options.play_probe_benchmark);
         const auto eye = camera_eye();
         out.eye = {eye[0],eye[1],eye[2]};
         out.seconds = static_cast<float>(GetTickCount64()%3600000)*0.001f;

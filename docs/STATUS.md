@@ -1,6 +1,6 @@
 # Project status
 
-What works, what is missing and how we know. Last reviewed: December 2026.
+What works, what is missing and how we know. Last reviewed on December 29, 2026.
 
 ## Game fidelity
 
@@ -8,11 +8,13 @@ What works, what is missing and how we know. Last reviewed: December 2026.
 
 | Task group | Complete | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Player reports and regressions (U01–U58) | 47 | 10 | 1 | 58 |
+| Player reports and regressions (U01–U58) | 47 | 11 | 0 | 58 |
 | Engine and gameplay differences (N01–N38) | 23 | 13 | 2 | 38 |
-| **Total** | **70** | **23** | **3** | **96** |
+| **Total** | **70** | **24** | **2** | **96** |
 
 70 ÷ 96 rounds to 73%. Tasks vary in size, so this figure measures checklist completion only. Campaign test results are reported separately below.
+
+U52 is partly complete. The Remaster draws world panels over the comic page using their camera and depth coverage. The remaining lighting, scenery and performance work is tracked in the [Remaster plan](remaster/REMASTER_PLAN.md).
 
 ## How it is checked
 

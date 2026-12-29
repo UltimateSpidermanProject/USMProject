@@ -8,8 +8,7 @@ $root = $OpenUsmRoot
 if (-not $Stage) { $Stage = "$root\build\windows" }
 if (-not (Test-Path -LiteralPath "$Stage\USMProject_tests.exe")) { Write-Host "Nothing built in $Stage. Run 'BUILD.bat all' first."; exit 3 }
 if (-not $Game) { $Game = Find-Game }
-$logs = "$Stage\test"; New-Item -ItemType Directory -Force "$logs\profile" | Out-Null
-$env:LOCALAPPDATA = "$logs\profile"
+$logs = "$Stage\test"; New-Item -ItemType Directory -Force $logs | Out-Null
 $packs = ''
 if ($Game) {
   $packs = "$Game\Data\packs\pc"
@@ -20,7 +19,7 @@ if ($Game) {
 $viewer = 'asset_viewer_win32.exe'
 $tests = [ordered]@{
   suite    = @('USMProject_tests.exe', '')
-  movies   = @('test_movie_win32.exe', '')
+  movies   = @('test_movie_win32.exe', ('"' + $Game + '"'))
   city     = @($viewer, "--city `"$packs`" --city-test --hidden --frames 1500")
   venom    = @($viewer, "--city `"$packs`" --city-test --city-venom --hidden --frames 1500")
   mission  = @($viewer, "--city `"$packs`" --mission-s01 --mission-test --hidden --frames 2")
@@ -33,20 +32,21 @@ if (Test-Path -LiteralPath "$root\USMProject\tools\remaster_viewer.inl") {
 if ($Campaign) { $tests.campaign = @($viewer, "--game `"$packs`" --campaign-test --hidden --frames 2") }  # about 40 minutes
 $unknown = @($Only | Where-Object { -not $tests.Contains($_) })
 if ($unknown.Count) { Write-Host "Unknown test: $($unknown -join ', '). Known: $($tests.Keys -join ', ')"; exit 2 }
-$failed = 0; $skipped = 0; $running = @()
+$failed = 0; $skipped = 0
+$end = (Get-Date).AddMinutes($(if ($Campaign) { 90 } else { $TimeoutMinutes }))
+# Shared graphics and audio devices can change the timing of a scripted probe.
+# Run the probes one at a time with independent profile directories.
 foreach ($name in $tests.Keys) {
   if ($Only.Count -and $Only -notcontains $name) { continue }
   $exe, $arguments = $tests[$name]
   if ($name -ne 'suite' -and -not $packs) { "{0,-9} SKIPPED (no game data)" -f $name; $skipped++; continue }
+  $env:LOCALAPPDATA = "$logs\profiles\$name\local"
+  $env:APPDATA = "$logs\profiles\$name\roaming"
+  New-Item -ItemType Directory -Force $env:LOCALAPPDATA,$env:APPDATA | Out-Null
   $start = @{ FilePath = "$Stage\$exe"; WorkingDirectory = $Stage; PassThru = $true; WindowStyle = 'Hidden'
     RedirectStandardOutput = "$logs\$name.out"; RedirectStandardError = "$logs\$name.err" }
   if ($arguments) { $start.ArgumentList = $arguments }
-  $process = Start-Process @start; $null = $process.Handle
-  $running += , @($name, $process)
-}
-$end = (Get-Date).AddMinutes($(if ($Campaign) { 90 } else { $TimeoutMinutes }))
-foreach ($entry in $running) {
-  $name, $process = $entry
+  $process = Start-Process @start -ErrorAction Stop; $null = $process.Handle
   $left = [int][Math]::Max(1, ($end - (Get-Date)).TotalMilliseconds)
   if (-not $process.WaitForExit($left)) { $process.Kill(); "{0,-9} STOPPED: too long" -f $name; $failed++; continue }
   $process.WaitForExit()

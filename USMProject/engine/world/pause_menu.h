@@ -94,6 +94,7 @@ enum class Command {
     Unlockables,  // root OnCross, slot 5: MakeActive(8) / 0x61C520
     ContinueStory,
     ReturnToBugle,  // optional viewer recovery action in free roam only
+    PhotoMode,
 };
 
 // Game state the root menu reads. Retail sources:
@@ -116,6 +117,8 @@ struct Context {
     int log_messages = 0;  // MessageLog::count()
     bool offer_recovery = false;
     bool story_ready = false;  // viewer extension, never set for a running script
+    bool photo_available = false;
+    unsigned story_distance_remaining = 0;
     bool can_recover() const { return offer_recovery && !in_mission; }
 
     // The mission manager's running script (+0x40, its name +8) and the shared
@@ -143,6 +146,7 @@ constexpr unsigned kMessageLogHeader = 274;          // 0x63D7DF push 0x112
 constexpr unsigned kControllerVenom = 117, kControllerSpidey = 118;  // 0x61EB8D / 0x61EBD7
 
 constexpr int kRootSlots = 10;  // b0 wraps 0..9; 9 is the blank "resume" slot
+constexpr int kPhotoSlot = kRootSlots;
 
 // One root text, as the root Draw 0x61BF80 sets it.
 struct RootText {

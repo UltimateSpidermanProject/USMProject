@@ -33,7 +33,7 @@ struct VulkanViewport::State::Enhanced {
         float extrusion, spares[3];
     };
     static_assert(sizeof(DrawInfo) == 112);
-    static constexpr std::size_t kLights = 128, kViews = 8, kBloom = 6;
+    static constexpr std::size_t kLights = 128, kViews = 8, kBloom = 6, kOverlappingViews = 3;
     static constexpr std::uint32_t kSceneTextures = 4096, kTextures = kSceneTextures+kSceneryTextures, kCube = 256, kSunMap = 2048;
     struct SceneData {
         Matrix camera, inverse_camera, previous;
@@ -64,7 +64,7 @@ struct VulkanViewport::State::Enhanced {
     VkSampler smooth{}, exact{}, detail{};
     // World pipelines: cull none / back / front.
     std::array<VkPipeline,3> solid{};
-    std::array<VkPipeline,3> film{};       // blended, additive, character blend
+    std::array<VkPipeline,4> film{};       // blended, additive, character blend, subtractive
     std::array<VkPipeline,2> flat{}, sky{}, cube_sky{};  // decals: opaque both-sided, front; sky: solid, blended
     VkPipeline stain{};                    // translucent decal over the paint
     VkPipeline sun_pipe{}, detail_pipe{};
@@ -93,6 +93,7 @@ struct VulkanViewport::State::Enhanced {
     Accel solid_accel, moving_accel, top_accel;
     std::uint64_t accel_revision = ~std::uint64_t{0};
     std::uint32_t solid_count = 0, scratch_align = 256;
+    static constexpr std::uint32_t kGpuStampCount = 8*kViews+8;
     VkQueryPool stamps{};
     double tick_ms = 0;
     std::vector<const char*> stamp_names;
@@ -102,7 +103,7 @@ struct VulkanViewport::State::Enhanced {
     std::vector<Past> old_cameras;
     // A camera that a later one is laid over (a body leaving its panel) keeps
     // its finished picture apart: the shared one ends up with the later camera's.
-    std::array<std::array<Target,2>,3> own;
+    std::array<std::array<Target,2>,kOverlappingViews> own;
     std::vector<char> hold_state;  // per region: 0 live, 1 kept from this frame on, 2 already kept
     std::vector<CameraRegion> old_regions;
     unsigned frame_number = 0;
@@ -319,7 +320,7 @@ struct VulkanViewport::State::Enhanced {
         check(vkCreateSampler(s.device,&sampler,nullptr,&exact),"Create enhanced point sampler");
         auto query = info<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
         query.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        query.queryCount = 32;
+        query.queryCount = kGpuStampCount;
         check(vkCreateQueryPool(s.device,&query,nullptr,&stamps),"Create enhanced timers");
         cube_mips = 1;
         for (auto side = kCube; side > 4; side /= 2) ++cube_mips;
@@ -342,6 +343,7 @@ struct VulkanViewport::State::Enhanced {
         bool first_only = false;    // leave the other targets alone
         VkRenderPass pass{};
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+        VkBlendOp color_blend_op = VK_BLEND_OP_ADD;
     };
     VkPipeline build(const Recipe& r) {
         VkPipelineShaderStageCreateInfo stages[]{info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO),
@@ -386,6 +388,7 @@ struct VulkanViewport::State::Enhanced {
             blends[i].blendEnable = VK_TRUE;
             blends[i].srcColorBlendFactor = r.blend == 3 ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
             blends[i].dstColorBlendFactor = r.blend == 1 ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+            blends[i].colorBlendOp = r.color_blend_op;
             blends[i].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
             blends[i].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
         }
@@ -446,12 +449,13 @@ struct VulkanViewport::State::Enhanced {
         mark.mesh = mark.depth_test = mark.depth_target = mark.bias = mark.first_only = true;
         mark.blend = 1;
         stain = build(mark);
-        for (int i = 0; i < 3; ++i) {
+        for (std::size_t i = 0; i < film.size(); ++i) {
             Recipe r{ENH(world_vert),ENH(effect_frag),{kLight}};
             r.mesh = r.depth_test = r.depth_target = r.bias = true;
-            r.blend = i == 1 ? 2 : 1;
+            r.blend = i == 1 || i == 3 ? 2 : 1;
             if (i == 2) r.cull = VK_CULL_MODE_BACK_BIT;
-            film[static_cast<std::size_t>(i)] = build(r);
+            if (i == 3) r.color_blend_op = VK_BLEND_OP_REVERSE_SUBTRACT;
+            film[i] = build(r);
         }
         Recipe sun{ENH(world_vert)};
         sun.mesh = sun.depth_test = sun.depth_write = sun.depth_target = sun.bias = true;
@@ -505,6 +509,7 @@ struct VulkanViewport::State::Enhanced {
         const VkExtent2D wanted{std::max(1u,static_cast<std::uint32_t>(static_cast<float>(s.extent.width)*scale+0.5f)),
                                 std::max(1u,static_cast<std::uint32_t>(static_cast<float>(s.extent.height)*scale+0.5f))};
         if (full.width == s.extent.width && full.height == s.extent.height && size.width == wanted.width && size.height == wanted.height) return;
+        const bool display_changed = full.width != s.extent.width || full.height != s.extent.height;
         full = s.extent;
         size = wanted;
         target(paint,size,kLight);
@@ -515,12 +520,14 @@ struct VulkanViewport::State::Enhanced {
         target(seen_blur,size,kSeen);
         target(lit,size,kLight);
         target(fog,{std::max(1u,size.width/2),std::max(1u,size.height/2)},kLight);
-        for (auto& picture : history) target(picture,full,kLight);
         rain_resize();
-        VkExtent2D step = full;
-        for (bloom_levels = 0; bloom_levels < kBloom && std::min(step.width,step.height) > 16; ++bloom_levels) {
-            step = {std::max(1u,step.width/2),std::max(1u,step.height/2)};
-            target(bloom[bloom_levels],step,kLight);
+        if (display_changed) {
+            for (auto& picture : history) target(picture,full,kLight);
+            VkExtent2D step = full;
+            for (bloom_levels = 0; bloom_levels < kBloom && std::min(step.width,step.height) > 16; ++bloom_levels) {
+                step = {std::max(1u,step.width/2),std::max(1u,step.height/2)};
+                target(bloom[bloom_levels],step,kLight);
+            }
         }
         history_valid = false;
         std::printf("VULKAN_ENHANCED size=%ux%u full=%ux%u rays=%d\n",size.width,size.height,full.width,full.height,rays);
@@ -532,7 +539,8 @@ struct VulkanViewport::State::Enhanced {
     }
     void release() {
         swapchain_lost();
-        for (auto* pipes : {&solid,&film}) for (auto pipe : *pipes) vkDestroyPipeline(s.device,pipe,nullptr);
+        for (auto pipe : solid) vkDestroyPipeline(s.device,pipe,nullptr);
+        for (auto pipe : film) vkDestroyPipeline(s.device,pipe,nullptr);
         for (auto* pipes : {&flat,&sky,&cube_sky,&ray_pipe,&light_pipe,&fog_pipe})
             for (auto pipe : *pipes) vkDestroyPipeline(s.device,pipe,nullptr);
         for (auto pipe : {stain,sun_pipe,detail_pipe,blur_pipe,add_pipe,temporal_pipe,bloom_pipe,bloom_add_pipe})

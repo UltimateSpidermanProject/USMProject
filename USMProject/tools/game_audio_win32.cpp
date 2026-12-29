@@ -838,6 +838,20 @@ void GameAudio::hush(std::uint32_t speaker) {
     voices.erase(std::remove_if(voices.begin(),voices.end(),[&](const auto& voice) { return voice.speaker == speaker; }),voices.end());
 }
 
+std::vector<std::uint32_t> GameAudio::dialogue_hashes() const {
+    std::vector<std::uint32_t> scripted, ambient;
+    const Lock hold(state_->mutex);
+    if (state_->paused) return {};
+    for (auto it = state_->voices.rbegin(); it != state_->voices.rend(); ++it) {
+        if (it->done || !it->sounding || !it->sample || (!it->speaker && it->layer != AudioLayer::Voice)) continue;
+        auto& list = it->speaker >= 0x10000 || it->layer == AudioLayer::Voice ? scripted : ambient;
+        list.push_back(static_cast<std::uint32_t>(it->key));
+        if (it->wave != list.back()) list.push_back(it->wave);
+    }
+    scripted.insert(scripted.end(),ambient.begin(),ambient.end());
+    return scripted;
+}
+
 void GameAudio::stop(AudioLayer layer) {
     if (layer == AudioLayer::Effect) state_->cancel_city();
     const Lock hold(state_->mutex);

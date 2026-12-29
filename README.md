@@ -11,14 +11,14 @@
   <a href="https://discord.gg/N8xvCjch9Y">Join Discord</a>
 </p>
 
-> **Updating to v1.0.8?** Close the game and mod manager. Select **Updates → Check now**, then **Restart and update**. If you are on v1.0.5 or earlier, install v1.0.6 first and repeat the check. [Update troubleshooting](docs/UPDATES.md#if-windows-reports-that-asset_viewer_win32exe-is-in-use)
+> **Updating USMProject?** Close the game and mod manager. Select **Updates → Check now**, then **Restart and update**. If you are on v1.0.5 or earlier, install v1.0.6 first and repeat the check. [Update troubleshooting](docs/UPDATES.md#if-windows-reports-that-asset_viewer_win32exe-is-in-use)
 
 [![USMProject Remastered — Watch the Ultimate Spider-Man trailer](docs/media/screenshots/usmproject-trailer-v2.jpg)](https://youtu.be/joiFiHivtjc)
 
 **USMProject** is a fan-made engine for the PC edition of *Ultimate Spider-Man* (2005).
 
 > **Game fidelity · 73% of tracked tasks complete**<br>
-> 70 of 96 tasks are done, 23 are partial and 3 remain open. [Progress breakdown and known issues](docs/STATUS.md#game-fidelity)
+> 70 of 96 tasks are done, 24 are partial and 2 remain open. [Progress breakdown and known issues](docs/STATUS.md#game-fidelity)
 
 ## Features
 

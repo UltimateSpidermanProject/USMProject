@@ -152,6 +152,7 @@ OPENUSM_TEST(Subtitles, render_gate_hides_english) {
     s.show(cue(320, 0, 10));
     s.advance(0.1f);
     CHECK_FALSE(s.drawn(GameLanguage::English));  // 0x5BC879: language 0
+    CHECK_TRUE(s.visible()); // USMProject exposes this cue in English as well.
     CHECK_TRUE(s.drawn(GameLanguage::Spanish));
     CHECK_TRUE(s.drawn(GameLanguage::French));
     s.disable();
@@ -168,6 +169,18 @@ OPENUSM_TEST(Subtitles, language_names) {
     CHECK_TRUE(std::string_view(game_pack_name(GameLanguage::PortugueseBrazil)) == "ENGLISH");
     CHECK_TRUE(std::string_view(game_pack_name(GameLanguage::Italian)) == "ITALIAN");
     CHECK_FALSE(parse_game_language("klingon").has_value());
+}
+
+OPENUSM_TEST(Subtitles, subrip_timing_and_multiline_text) {
+    const auto track = parse_srt("\xEF\xBB\xBF"
+        "5\r\n00:00:03,000 --> 00:00:05,000\r\nSecond\r\n\r\n"
+        "1\n00:00:00,500 --> 00:00:04,000\nLine one\nLine two\n\n"
+        "2\n00:61:00,000 --> 00:00:11,000\nInvalid\n");
+    CHECK_EQ(track.size(),std::size_t{2});
+    CHECK_TRUE(caption_at(track,0.499).empty());
+    CHECK_TRUE(caption_at(track,0.500) == "Line one\nLine two");
+    CHECK_TRUE(caption_at(track,3.0) == "Second");
+    CHECK_TRUE(caption_at(track,5.0).empty());
 }
 
 OPENUSM_TEST(Subtitles, globaltext_reader_and_script_base) {
@@ -241,10 +254,11 @@ OPENUSM_TEST(SubtitlesCorpus, globaltext_script_section_starts_at_478_in_every_l
     const std::filesystem::path dir(root);
     std::size_t languages = 0;
     for (const auto language : {GameLanguage::English, GameLanguage::French, GameLanguage::German,
-                                GameLanguage::Spanish, GameLanguage::Italian}) {
+                                GameLanguage::Spanish, GameLanguage::Italian, GameLanguage::PortugueseBrazil}) {
         const std::string name = game_language_name(language);
-        const auto payload = generic_payload(dir / ("GLOBALTEXT_" + name + ".PCPACK"),
-                                             openusm::retail_hash("globaltext_" + name + "_PS2"), 48);
+        const std::string pack = game_pack_name(language);
+        const auto payload = generic_payload(dir / ("GLOBALTEXT_" + pack + ".PCPACK"),
+                                             openusm::retail_hash("globaltext_" + pack + "_PS2"), 48);
         CHECK_MSG(!payload.empty(), "globaltext_" + name + "_PS2");
         if (payload.empty()) continue;
         ++languages;
@@ -252,7 +266,7 @@ OPENUSM_TEST(SubtitlesCorpus, globaltext_script_section_starts_at_478_in_every_l
         CHECK_EQ(u32(payload, 4) - u32(payload, 12), kSubtitleTextBase);
         // Every id a mission script passes to subtitle() resolves to one line.
         for (std::int32_t id = 320; id <= 333; ++id) {
-            const auto text = subtitle_text(payload.data(), payload.size(), id);
+            const auto text = subtitle_text(payload.data(), payload.size(), id, language);
             CHECK_MSG(text && !text->empty() && text->find('\n') == std::string::npos, name + " " + std::to_string(id));
         }
         if (language == GameLanguage::English) {
@@ -264,7 +278,7 @@ OPENUSM_TEST(SubtitlesCorpus, globaltext_script_section_starts_at_478_in_every_l
         if (language == GameLanguage::Spanish)
             CHECK_TRUE(subtitle_text(payload.data(), payload.size(), 320) == std::string("CAP\xCDTULO 1: IMPOTENTE"));
     }
-    CHECK_EQ(languages, std::size_t{5});
+    CHECK_EQ(languages, std::size_t{6});
 }
 
 OPENUSM_TEST(SubtitlesCorpus, every_mission_subtitle_call) {

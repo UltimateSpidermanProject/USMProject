@@ -176,6 +176,28 @@ OPENUSM_TEST(FootCapsule, a_wall_is_taken_from_his_side) {
     CHECK(under.position[1] > 2 && under.position[1] < 3);
 }
 
+OPENUSM_TEST(FootCapsule, a_climber_stays_above_a_sloped_roof) {
+    // y = 5 + z, with the walkable side facing up and back.
+    const std::vector<Triangle> roof{
+        {Point{-8,1,-4},Point{-8,9,4},Point{8,9,4}},
+        {Point{-8,1,-4},Point{8,9,4},Point{8,1,-4}}};
+    TraversalInput input;
+    input.climb = true;
+    input.forward = {0,0,1};
+    for (const bool venom : {false,true}) {
+        input.venom = venom;
+        WalkController body;
+        body.position = {0,4.7f,-0.35f};
+        body.grounded = false;
+        for (int i = 0; i < 5; ++i) {
+            body.step_traversal(roof,input,kStep);
+            CHECK(body.wall_normal && (*body.wall_normal)[1] > 0.6f);
+            const auto actor = body.crawl_origin(venom);
+            CHECK(actor[1]-5.0f-actor[2] > 0.4f);
+        }
+    }
+}
+
 // 0x47C0DB asks for a centimetre a frame; at 120 steps a second a slow crawl
 // makes less than that in each and still has to see the edge.
 OPENUSM_TEST(FootCapsule, a_slow_crawl_sees_the_top) {

@@ -55,7 +55,7 @@
         case FrontPage::FreeRoam: return 9;
         case FrontPage::Credits: return 10;
         case FrontPage::Loading: return 11;
-        case FrontPage::Pause: break;
+        case FrontPage::Photo: case FrontPage::Pause: break;
         }
         using openusm::world::pause::Menu;
         auto active = front.pause_menu.active();

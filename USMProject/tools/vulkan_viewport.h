@@ -32,7 +32,7 @@ public:
     struct SceneImage {
         const format::DdsImage* pixels;
         std::optional<TextureKey> key; // Stable across scene updates for immutable images.
-        bool modded=false; // MODS: mipmaps for replacement pixels only
+        bool mipmapped=false; // Scene materials and replacement pixels, never HUD atlases.
     };
     explicit VulkanViewport(HWND window, bool enhanced=true, bool safe=false);
     ~VulkanViewport();
@@ -45,6 +45,9 @@ public:
     // Uploads keyed images the next scene will use, up to `budget` bytes per
     // call (at least one image). True once every one of them is resident.
     bool upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget);
+    std::optional<std::array<unsigned char,16>> nvidia_uuid() const;
+    struct AdapterInfo { std::uint32_t vendor = 0, device = 0, driver = 0; };
+    AdapterInfo adapter_info() const;
     // `prepared` holds the first vertices and indices of a scene of
     // `vertex_count` vertices; the rest are the frame's dynamic vertices.
     void set_scene(const std::vector<std::uint32_t>& indices,

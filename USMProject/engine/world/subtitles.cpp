@@ -1,5 +1,6 @@
 #include "world/subtitles.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 
@@ -101,7 +102,11 @@ void Subtitles::advance(float seconds) noexcept {
 bool Subtitles::drawn(GameLanguage language) const noexcept {
     // 0x5BC870: enabled, language (0x96B430) != 0, widget, state == 2. The
     // widget exists while the system is initialized (0x5BC711 / 0x5BC850).
-    return enabled_ && language != GameLanguage::English && initialized_ && state_ == State::Showing;
+    return language != GameLanguage::English && visible();
+}
+
+bool Subtitles::visible() const noexcept {
+    return initialized_ && enabled_ && state_ == State::Showing;
 }
 
 std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_t size, std::uint32_t index,
@@ -132,9 +137,72 @@ std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_
     return std::string(text, end);
 }
 
-std::optional<std::string> subtitle_text(const std::uint8_t* data, std::size_t size, std::int32_t text_id) {
+std::optional<std::string> subtitle_text(const std::uint8_t* data, std::size_t size, std::int32_t text_id,
+                                         GameLanguage language) {
     if (text_id < 0) return std::nullopt;
-    return globaltext_entry(data, size, kSubtitleTextBase + static_cast<std::uint32_t>(text_id));
+    return globaltext_entry(data, size, kSubtitleTextBase + static_cast<std::uint32_t>(text_id), language);
+}
+
+namespace {
+std::string_view trim_caption(std::string_view value) {
+    const auto first = value.find_first_not_of(" \t\r");
+    if (first == std::string_view::npos) return {};
+    return value.substr(first,value.find_last_not_of(" \t\r")-first+1);
+}
+
+std::optional<std::uint32_t> srt_time(std::string_view value) {
+    value = trim_caption(value);
+    if (value.size() < 12 || value[2] != ':' || value[5] != ':' ||
+        (value[8] != ',' && value[8] != '.')) return std::nullopt;
+    for (auto i : {0u,1u,3u,4u,6u,7u,9u,10u,11u})
+        if (value[i] < '0' || value[i] > '9') return std::nullopt;
+    const auto digit = [&](std::size_t i) { return static_cast<unsigned>(value[i]-'0'); };
+    const auto two = [&](std::size_t i) { return 10u*digit(i)+digit(i+1); };
+    const auto minutes = two(3), seconds = two(6);
+    if (minutes >= 60 || seconds >= 60) return std::nullopt;
+    return ((two(0)*60+minutes)*60+seconds)*1000+two(9)*10+digit(11);
+}
+} // namespace
+
+std::vector<TimedCaption> parse_srt(std::string_view file) {
+    if (file.substr(0,3) == "\xEF\xBB\xBF") file.remove_prefix(3);
+    std::vector<TimedCaption> track;
+    TimedCaption cue;
+    const auto flush = [&] {
+        if (cue.end_ms > cue.start_ms && !cue.text.empty()) track.push_back(std::move(cue));
+        cue = {};
+    };
+    while (!file.empty()) {
+        const auto next = file.find('\n');
+        const auto line = trim_caption(file.substr(0,next));
+        file.remove_prefix(next == std::string_view::npos ? file.size() : next+1);
+        if (line.empty()) { flush(); continue; }
+        if (!cue.end_ms) {
+            const auto arrow = line.find("-->");
+            if (arrow == std::string_view::npos) continue; // optional sequence number
+            const auto start = srt_time(line.substr(0,arrow)), end = srt_time(line.substr(arrow+3));
+            if (start && end && *end > *start) cue = {*start,*end,{}};
+        } else {
+            if (!cue.text.empty()) cue.text += '\n';
+            cue.text += line;
+        }
+    }
+    flush();
+    std::stable_sort(track.begin(),track.end(),
+        [](const auto& a, const auto& b) { return a.start_ms < b.start_ms; });
+    return track;
+}
+
+std::string_view caption_at(const std::vector<TimedCaption>& track, double seconds) noexcept {
+    const double ms = seconds*1000;
+    if (!(ms >= 0)) return {};
+    auto next = std::upper_bound(track.begin(),track.end(),ms,
+        [](double time, const TimedCaption& cue) { return time < cue.start_ms; });
+    while (next != track.begin()) {
+        --next;
+        if (ms < next->end_ms) return next->text;
+    }
+    return {};
 }
 
 std::string script_path_leaf(std::string_view path) {

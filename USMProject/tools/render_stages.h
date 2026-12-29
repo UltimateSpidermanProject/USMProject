@@ -9,7 +9,7 @@ enum Step : unsigned { Panels=1, Lamps=2, Ink=4, Tones=8, Distance=16, Budget=32
 inline unsigned& mask() {
     static unsigned bits=[] {
         const auto* s=std::getenv("OPENUSM_RENDER_STAGES");
-        if (!s || !*s) return static_cast<unsigned>(Panels);
+        if (!s || !*s) return static_cast<unsigned>(Panels|Budget);
         char* end=nullptr;
         const auto n=std::strtoul(s,&end,10);
         return end && !*end && n<64 ? static_cast<unsigned>(n) : 0u;

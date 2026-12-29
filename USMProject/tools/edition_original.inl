@@ -113,5 +113,5 @@
     void picture_place() {}
     static constexpr bool remaster_rains() { return false; }
     static bool beam_siren(const std::string&) { return false; }
-    static bool symbiote_geometry(openusm::render::Frame&) { return false; }
+    static bool symbiote_geometry(openusm::render::Frame&, const std::vector<std::uint8_t>&) { return false; }
 #endif

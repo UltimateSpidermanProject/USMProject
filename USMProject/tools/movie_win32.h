@@ -26,6 +26,7 @@ public:
     // Silent output still exercises the audio decoder during offline checks.
     void set_audio_output(bool enabled) { audio_output = enabled; }
     std::uint64_t audio_samples() const;
+    double caption_seconds() const noexcept;
 
     format::DdsImage frame;
     unsigned remaining = 0, decoded = 0;

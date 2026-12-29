@@ -437,6 +437,8 @@ public:
     // Raises `signal` (a full name such as "entity::SUBDUED") on `source`
     // (0 = global) from outside the script, as an engine system would.
     void raise(const std::string& signal, EntityHandle source);
+    // Animation tracks already store the signal hash used by script callbacks.
+    void raise_signal(std::uint32_t signal, EntityHandle source);
 
     // An unloaded executable takes its allocated list with it (0x5AF780 walks
     // executable+0x4C): the entities and triggers it created, their trackers,

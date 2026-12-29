@@ -149,11 +149,16 @@
         }
         const bool still = options.hidden && !tips_test;  // pictures for tests: everything in place
         if (options.show_fps) {
-            const auto text = L"FPS "+std::to_wstring(display_fps);
-            const auto key = text+L"|"+std::to_wstring(width)+L"x"+std::to_wstring(height);
+            std::vector<std::wstring> lines;
+            std::wstring key;
+            for (const auto& row : fps_lines()) {
+                lines.emplace_back(row.begin(),row.end());
+                key+=lines.back()+L"\n";
+            }
+            key+=std::to_wstring(width)+L"x"+std::to_wstring(height);
             if (key != cards[kFpsCard].key) {
                 cards[kFpsCard].key = key;
-                static_cast<void>(remaster_draw_card(kFpsCard,{1700,4,216,44},[&](openusm::remaster::Painter& p) { p.fps(text); }));
+                static_cast<void>(remaster_draw_card(kFpsCard,{1500,4,416,108},[&](openusm::remaster::Painter& p) { p.fps(lines); }));
             }
         }
         cards[kFpsCard].want = options.show_fps && remaster();  // retail pages write their own

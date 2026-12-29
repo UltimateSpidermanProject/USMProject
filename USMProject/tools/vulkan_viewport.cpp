@@ -182,10 +182,13 @@ struct VulkanViewport::State {
     VkInstance instance{};
     VkSurfaceKHR surface{};
     VkPhysicalDevice physical{};
+    VulkanViewport::AdapterInfo adapter{};
     VkDevice device{};
     VkQueue queue{};
     std::uint32_t family = 0;
     VkPhysicalDeviceMemoryProperties memory{};
+    bool filtered_mipmaps=false;
+    std::optional<std::array<unsigned char,16>> nv_uuid;
     VkCommandPool commands{};
     VkCommandBuffer command{};
     VkFence frame_fence{};
@@ -484,8 +487,22 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     }
     if (!physical) throw std::runtime_error("Vulkan has no graphics queue that can present to this window");
     vkGetPhysicalDeviceMemoryProperties(physical,&memory);
+    VkFormatProperties scene_format{};
+    vkGetPhysicalDeviceFormatProperties(physical,VK_FORMAT_R8G8B8A8_UNORM,&scene_format);
+    constexpr auto mip_features=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT|
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    filtered_mipmaps=(scene_format.optimalTilingFeatures&mip_features)==mip_features;
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical,&properties);
+    adapter = {properties.vendorID,properties.deviceID,properties.driverVersion};
+    if (properties.vendorID==0x10de && app.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
+        auto device_id=info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+        auto properties2=info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+        properties2.pNext=&device_id;
+        vkGetPhysicalDeviceProperties2(physical,&properties2);
+        nv_uuid.emplace();
+        std::copy_n(device_id.deviceUUID,nv_uuid->size(),nv_uuid->begin());
+    }
     usm_report::line("GPU=%s vendor=%04X device=%04X Vulkan=%u.%u.%u driver_raw=%u",
         properties.deviceName,properties.vendorID,properties.deviceID,VK_VERSION_MAJOR(properties.apiVersion),
         VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),properties.driverVersion);
@@ -1044,7 +1061,7 @@ void VulkanViewport::State::reset_swapchain() {
 }
 
 bool VulkanViewport::State::resize(std::uint32_t width, std::uint32_t height) {
-    const bool popup=(GetWindowLongW(output_window,GWL_STYLE)&WS_POPUP)!=0;
+    const bool popup=(static_cast<DWORD>(GetWindowLongW(output_window,GWL_STYLE))&WS_POPUP)!=0;
     const bool same_picture = swapchain && popup==popup_mode && requested.width == width && requested.height == height;
     if (same_picture && !recheck_surface) return true;
     VkSurfaceCapabilitiesKHR caps{};
@@ -1522,6 +1539,7 @@ bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::Scene
         // Make preloaded images eligible for enhanced filtering in this
         // batch. Otherwise every new mip chain waits for the district swap.
         texture_sizes.push_back(image_extent);
+        if (image->mipmapped) textures.back().mods_levels=scene_mip_levels(filtered_mipmaps,image_extent);
         make_image(textures.back(),image_extent,VK_FORMAT_R8G8B8A8_UNORM,
             VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,
             VK_SAMPLE_COUNT_1_BIT,ImageMemory::SceneTexture);
@@ -1577,7 +1595,10 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
         const auto& image = images[i];
         if (!image.key || !image.pixels || image.pixels->rgba.empty()) continue;
         const auto found = active.find(*image.key);
-        if (found != active.end() && textures[found->second].handle) {
+        const auto mip_levels=image.mipmapped
+            ? scene_mip_levels(filtered_mipmaps,{image.pixels->width,image.pixels->height}) : 1u;
+        if (found != active.end() && textures[found->second].handle &&
+            textures[found->second].mods_levels==mip_levels) {
             next[i+1] = std::exchange(textures[found->second],{});
             ++reused;
         }
@@ -1630,7 +1651,7 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     for (std::size_t i = 0; i < images.size(); ++i)
         if (!textures[i+1].handle && images[i].pixels && !images[i].pixels->rgba.empty()) {
             prepare(i+1,*images[i].pixels);
-            if (images[i].modded) textures[i+1].mods_levels=mods_levels(physical,texture_sizes[i+1]); // MODS: filtered levels
+            if (images[i].mipmapped) textures[i+1].mods_levels=scene_mip_levels(filtered_mipmaps,texture_sizes[i+1]);
             ++sent;
         }
     const auto staged = Clock::now();
@@ -1870,6 +1891,13 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     }
     const bool remastered = enhanced && frame.enhanced.level && (!use_frozen || refresh_frozen) &&
                             enhanced->draw(frame,copy_all_vertices);
+    if (const auto* probe=std::getenv("USMPROJECT_RENDER_TEST"); probe && *probe) {
+        const auto mipmaps=std::count_if(textures.begin(),textures.end(),[](const auto& texture) {
+            return texture.mods_levels>1;
+        });
+        std::printf("RENDER_TEST enhanced=%d rain=%d regions=%zu mip_textures=%zu\n",
+            remastered,frame.enhanced.rain!=0,frame.camera_regions.size(),static_cast<std::size_t>(mipmaps));
+    }
     VkClearValue clear[2]{};
     const auto background = rgba(frame.background);
     std::copy(background.begin(),background.end(),clear[0].color.float32);
@@ -2195,7 +2223,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
                 ink = region.ink;
                 draw_world(region.camera,region.sky,i+1,region.shows,&region.looks,&region.background);
                 ink = frame.ink;
-                if (!(region.shows & 0x60u)) draw_comic_panel(i,true);
+                if (panel_needs_coverage(region.shows)) draw_comic_panel(i,true);
             }
             vkCmdEndRenderPass(command);
             copy_window(one.image.handle,one.uploaded);
@@ -2235,9 +2263,8 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             ink = region.ink;
             draw_world(region.camera,region.sky,i+1,region.shows,&region.looks,&region.background);
             ink = frame.ink;
-            // the authored draw still owns borders, holes and translucency.
-            // Only overpaint fully covered samples of an isolated cast camera.
-            if (!(region.shows&0x60u)) draw_comic_panel(i,true);
+            // Preserve the authored borders, holes and translucency.
+            if (panel_needs_coverage(region.shows)) draw_comic_panel(i,true);
         }
         draw_page(frame.camera_regions.size());
         vkCmdSetScissor(command,0,1,&scissor);
@@ -2456,6 +2483,10 @@ void VulkanViewport::set_scene(const std::vector<std::uint32_t>& indices,
     state_->set_scene(indices,textures,prepared.get(),vertex_count);
 }
 
+VulkanViewport::AdapterInfo VulkanViewport::adapter_info() const { return state_->adapter; }
+std::optional<std::array<unsigned char,16>> VulkanViewport::nvidia_uuid() const {
+    return state_->nv_uuid;
+}
 bool VulkanViewport::upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget) {
     return state_->upload_ahead(textures,budget);
 }

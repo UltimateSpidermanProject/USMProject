@@ -78,6 +78,9 @@
         std::set<std::string> poses;  // one live deformation sample per ALS clip
         int hero = 0, rival = 0, cuts = 0, placements = 0, frame = 0, last_node = -1;
         bool finish_shot = false, in_cut = false, pictured = false, dialog = false, metered = false;
+        bool cut_pose_changed = false, cut_fire = false;
+        float first_cut_frame = -1;
+        const openusm::format::PcanimPreview* first_cut_clip = nullptr;
         bool flew = false, visible = false, hero_won = false, rival_won = false;
         std::size_t clip_frames = 0, sampled = 0;  // verify the actual NPC animation presented
         bool varied = false;
@@ -89,6 +92,17 @@
                 std::printf("JOHNNY_CUT frame=%d cut=%d name=%s\n",frame,cuts,walk.igc->name.c_str());
             }
             in_cut = walk.igc != nullptr;
+            if (in_cut && cuts == 1 && roam.torch && roam.torch->shown && roam.torch->actor_presented) {
+                const auto& torch = *roam.torch;
+                if (!first_cut_clip) {
+                    first_cut_clip = torch.actor_presented;
+                    first_cut_frame = torch.actor_presented_frame;
+                }
+                cut_pose_changed |= torch.actor_presented != first_cut_clip ||
+                    std::abs(torch.actor_presented_frame-first_cut_frame) >= 1;
+                for (const auto& fire : roam.torch_fire)
+                    cut_fire |= ow::aeps::live_particles(fire.live) != 0;
+            }
             if (in_cut && !pictured && walk.igc->time>=0.8f) {
                 shot(label+"-cut-"+std::to_string(cuts));
                 pictured = true;
@@ -196,8 +210,9 @@
         const auto errors = open.vm().faults().size();
         std::printf("JOHNNY_CLIP js_flyfd=%d frames=%zu sample=%zu deforms=%d\n",
                     clip_frames!=0,clip_frames,sampled,varied);
+        std::printf("JOHNNY_CUT_PRESENTATION animated=%d fire=%d\n",cut_pose_changed,cut_fire);
         const bool pass = !open.mission() && credit && outcome && flew && !nodes.empty() && visible && varied &&
-                          metered && cuts==2 && errors==faults;
+                          metered && cuts==2 && errors==faults && cut_pose_changed && cut_fire;
         std::printf("JOHNNY_END course=%s mode=%s ticks=%d moves=%d hero=%d rival=%d won=%d lost=%d "
                     "cuts=%d dialog=%d meter=%d flew=%d visible=%d nodes=%zu total=%.0f done=%.0f credit=%d "
                     "ended=%d faults=%zu unbound=%zu pass=%d\n",arg.c_str(),idle ? "idle" : "assisted",frame,

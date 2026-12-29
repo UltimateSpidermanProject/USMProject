@@ -8,6 +8,7 @@
 
 #include "test_harness.h"
 #include "world/hud_widgets.h"
+#include "world/walk_controller.h"
 
 using namespace openusm::world::hud;
 
@@ -20,6 +21,25 @@ int lit_count(const ThugHealthDraw& d) {
     return n;
 }
 }  // namespace
+
+OPENUSM_TEST(ThugHealth, hides_the_marker_when_a_wall_covers_the_icon_or_the_enemy) {
+    namespace world = openusm::world;
+    const Vec3 eye{0, 1.5f, 0}, head{0, 1.5f, 4};
+    const auto anchor = thug_health_anchor({}, head, std::nullopt);
+    const auto visible = [&](float bottom, float top) {
+        const std::vector<world::Triangle> wall{
+            world::Triangle{{{-2, bottom, 2}, {2, bottom, 2}, {2, top, 2}}},
+            world::Triangle{{{-2, bottom, 2}, {2, top, 2}, {-2, top, 2}}},
+        };
+        return thug_health_visible(eye, anchor, head, [&](const Vec3& from, const Vec3& to) {
+            return world::line_clear(world::CollisionSurface(wall), from, to);
+        });
+    };
+    CHECK_FALSE(visible(0, 3));
+    CHECK_FALSE(visible(0, 1.75f));  // the head is behind a low wall
+    CHECK_FALSE(visible(1.8f, 3));  // the icon would be behind an overhang
+    CHECK_TRUE(visible(2.5f, 3));
+}
 
 OPENUSM_TEST(ThugHealth, colour_by_hit_point_ratio) {
     ThugHealthInput in;

@@ -147,6 +147,23 @@ constexpr float swing_radius(bool venom) { return venom ? 0.65f : 0.5f; }
 // NATIVE crawl geometry: the gap kept off the face and the height above the
 // position at which a vertical face is probed.
 constexpr float kCrawlGap = 0.17f, kCrawlProbe = 0.75f;
+
+// Vertical walls store an origin below their probe. Slopes and ceilings
+// store the contact itself plus the gap along the normal.
+Point crawl_contact(const Point& point, const Point& normal) {
+    auto origin = offset(point,normal,kCrawlGap);
+    if (std::fabs(normal[1]) < 0.25f) origin[1] -= kCrawlProbe;
+    return origin;
+}
+// A steep roof can be continued from a wall. The narrower wall-only
+// query is still used for the standing and swing-entry checks.
+std::optional<Hit> cast_crawl_face(CollisionSurface surface, const Point& from, const Point& toward, float reach) {
+    auto hit = cast(surface,from,toward,reach,false,[](const Triangle& tri) {
+        const auto n = normalized(cross(subtract(tri[1],tri[0]),subtract(tri[2],tri[0])));
+        return std::fabs(n[1]) < 0.8f;
+    });
+    return hit && hit->normal[1] >= -0.25f ? hit : std::nullopt;
+}
 // How far off the surface the actor crawls: set_abs_position of the water exit
 // (0x937F20 for Spider-Man, 0x937F18 for Venom). The crawl clips keep their
 // hands and feet that far under the actor (usmcrltight 0.42..0.44,
@@ -1027,8 +1044,7 @@ bool WalkController::finish_crawl_transition(CollisionSurface surface, const Poi
         if (!hit) return false;
         wall_normal = hit->normal;
         crawl_heading = normalized(offset(resume_forward,hit->normal,-dot(resume_forward,hit->normal)));
-        position = offset(offset(pelvis,n,0.5f-hit->distance),hit->normal,kCrawlGap);
-        if (std::fabs(hit->normal[1]) < 0.25f) position[1] -= kCrawlProbe;
+        position = crawl_contact(offset(pelvis,n,0.5f-hit->distance),hit->normal);
         return true;
     }
     // Message 0x47 (0x45ABC3): the run state takes over and its physics
@@ -1242,7 +1258,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
     if (grounded) air_jump_available = true;
     const bool started_grounded = grounded;
     constexpr Point up{0,1,0};
-    constexpr float wall_gap = kCrawlGap, wall_probe = kCrawlProbe;
+    constexpr float wall_probe = kCrawlProbe;
     // An actor with no mesh keeps the narrow NATIVE body.
     const float body_radius = input.floor_offset > 0 ? swing_radius(input.venom) : kBodyRadius;
     // The standing test starts 0.1 over the actor's origin in the air too
@@ -1313,7 +1329,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
                     swing.end();
                     web_anchor.reset();
                     wall_normal = wall->normal;
-                    position = offset(offset(position,*onto,-wall->distance),wall->normal,wall_gap);
+                    position = crawl_contact(offset(offset(position,up,wall_probe),*onto,-wall->distance),wall->normal);
                     momentum = {};
                     vertical_speed = 0;
                     grounded = false;
@@ -1413,8 +1429,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         wall_normal = anchor.normal;
         crawl_heading = normalized(offset(heading,anchor.normal,-dot(heading,anchor.normal)));
         crawl_delta = {};
-        position = offset(anchor.point,anchor.normal,wall_gap);
-        if (std::fabs(anchor.normal[1]) < 0.25f) position[1] -= wall_probe;
+        position = crawl_contact(anchor.point,anchor.normal);
         return;
     }
     if (zip) {
@@ -1570,7 +1585,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             if (const auto hit = cast(surface,offset(next,n,0.2f),toward,0.2f+kCrawlGap+0.4f); hit && hit->crawlable) {
                 wall_normal = hit->normal;
                 const auto from = position;
-                position = offset(offset(offset(next,n,0.2f),toward,hit->distance),hit->normal,kCrawlGap);
+                position = crawl_contact(offset(offset(next,n,0.2f),toward,hit->distance),hit->normal);
                 keep_out(surface,*this,from,input.venom);
                 crawl_moved = subtract(position,from);
                 climb_distance = std::sqrt(dot(shift,shift));
@@ -1607,8 +1622,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
                 const auto heading = offset(actor_forward,n,-dot(actor_forward,n));
                 crawl_heading = dot(heading,heading) > 1e-4f ? normalized(heading) : up;
                 crawl_delta = {};
-                position = offset(grip->point,n,wall_gap);
-                if (std::fabs(n[1]) < 0.25f) position[1] -= wall_probe;
+                position = crawl_contact(grip->point,n);
                 air_jump_available = true;
                 web_anchor.reset();
                 charged_leap = variable_jump = profiled_jump = grounded = false;
@@ -1619,7 +1633,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         }
         const auto facing = from_run && dot(input.actor_forward,input.actor_forward) > 0.25f ? input.actor_forward : forward;
         auto direction = wall_normal ? scaled(*wall_normal,-1) : wall_flight() ? gravity_direction : facing;
-        auto wall = from_run || (!was_crawling && !grounded && input.jump_profile) ? std::nullopt : cast(surface, offset(position,up,wall_probe), direction, 0.85f, true);
+        auto wall = from_run || (!was_crawling && !grounded && input.jump_profile) ? std::nullopt : cast_crawl_face(surface,offset(position,up,wall_probe),direction,0.85f);
         if (from_run && input.interruptable && dot(move,move) > 1e-4f) {
             wall = run_wall(surface,position,facing,direction);
             direction = wall ? direction : facing;
@@ -1666,7 +1680,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             grounded = false;
             const auto toward = scaled(*wall_normal,-1);
             const auto along = normalized(cross(normalized(cross(up,toward)),*wall_normal));
-            const auto contact = offset(offset(position,direction,wall->distance),*wall_normal,wall_gap);
+            const auto contact = crawl_contact(offset(offset(position,up,wall_probe),direction,wall->distance),*wall_normal);
             // Retail: the crawl mocomp (0x206) moves the hero by the crawl
             // clip's root motion along its heading on the wall; the native
             // fallback moves at climb_speed along the crawl stick.
@@ -1682,7 +1696,8 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             // clip's, not what collision let through).
             crawl_delta = shift;
             const auto next = offset(contact,shift,1);
-            const auto next_wall = cast(surface,offset(next,up,wall_probe),toward,0.55f,true);
+            const auto probe = std::fabs((*wall_normal)[1]) < 0.25f ? offset(next,up,wall_probe) : next;
+            const auto next_wall = cast_crawl_face(surface,probe,toward,0.55f);
             if (next_wall && !next_wall->crawlable && input.jump_profile) {
                 const auto n = *wall_normal;  // 0x698B31, then the fall of 0x47DA3A
                 let_go(*this,input);
@@ -1692,7 +1707,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             }
             if (next_wall) {
                 const auto from = position;
-                position = offset(offset(next,toward,next_wall->distance),next_wall->normal,wall_gap);
+                position = crawl_contact(offset(probe,toward,next_wall->distance),next_wall->normal);
                 keep_out(surface,*this,from,input.venom);
                 crawl_moved = subtract(position,from);
                 wall_normal = next_wall->normal;

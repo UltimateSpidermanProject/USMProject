@@ -83,28 +83,35 @@
         return out;
     }
     void stamp(const char* name) {
-        if (stamp_names.size() >= 32) return;
+        if (stamp_names.size() >= kGpuStampCount) return;
         vkCmdWriteTimestamp(s.command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,stamps,static_cast<std::uint32_t>(stamp_names.size()));
         stamp_names.push_back(name);
     }
-    void read_stamps() {
-        static const bool wanted = std::getenv("OPENUSM_GPU_TIMES") != nullptr;
-        if (stamp_names.size() > 1 && wanted) {
-            std::vector<std::uint64_t> ticks(stamp_names.size());
-            if (vkGetQueryPoolResults(s.device,stamps,0,static_cast<std::uint32_t>(ticks.size()),ticks.size()*8,ticks.data(),8,
-                                      VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
-                for (std::size_t i = 1; i < ticks.size(); ++i)
-                    stamp_sum[stamp_names[i]] += static_cast<double>(ticks[i]-ticks[i-1])*tick_ms;
-                stamp_sum["~total"] += static_cast<double>(ticks.back()-ticks.front())*tick_ms;
-                if (++stamp_frames == 120) {
-                    frame_timing_report.gpu(stamp_sum);
-                    stamp_sum.clear();
-                    stamp_frames = 0;
+    double read_stamps(bool measure) {
+        static const bool report = std::getenv("OPENUSM_GPU_TIMES") != nullptr;
+        const auto count = stamp_names.size();
+        double elapsed = 0;
+        if (count > 1 && (measure || report)) {
+            std::array<std::uint64_t,kGpuStampCount> ticks{};
+            if (vkGetQueryPoolResults(s.device,stamps,0,static_cast<std::uint32_t>(count),
+                                      count*sizeof(ticks[0]),ticks.data(),sizeof(ticks[0]),
+                                      VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ticks[count-1] >= ticks[0]) {
+                elapsed = static_cast<double>(ticks[count-1]-ticks[0])*tick_ms;
+                if (report) {
+                    for (std::size_t i = 1; i < count; ++i)
+                        stamp_sum[stamp_names[i]] += static_cast<double>(ticks[i]-ticks[i-1])*tick_ms;
+                    stamp_sum["~total"] += elapsed;
+                    if (++stamp_frames == 120) {
+                        frame_timing_report.gpu(stamp_sum);
+                        stamp_sum.clear();
+                        stamp_frames = 0;
+                    }
                 }
             }
         }
         stamp_names.clear();
-        vkCmdResetQueryPool(s.command,stamps,0,32);
+        vkCmdResetQueryPool(s.command,stamps,0,kGpuStampCount);
+        return elapsed;
     }
 
     // ---- geometry -----------------------------------------------------------
@@ -223,15 +230,28 @@
     }
 
     // ---- textures -----------------------------------------------------------
+    static std::uint32_t detail_multiplier(VkExtent2D size) {
+        return std::max(size.width,size.height) <= 1024 && size.width > 4 && size.height > 4 ? 2 : 1;
+    }
     void enlarge() {
         std::vector<Image*> waiting;
         std::vector<VkExtent2D> sizes;
-        for (std::size_t i = 0; i < s.textures.size() && waiting.size() < 192; ++i) {
+        // New textures are immediately usable through their original views.
+        // Spread sharpening, allocations and mip builds across frames.
+        constexpr std::uint64_t kPixelsPerFrame = 2u*1024u*1024u;
+        constexpr std::size_t kTexturesPerFrame = 16;
+        std::uint64_t pixels = 0;
+        for (std::size_t i = 0; i < s.textures.size() && waiting.size() < kTexturesPerFrame; ++i) {
             auto& texture = s.textures[i];
             if (!texture.handle || enlarged.count(texture.handle) || i >= s.texture_sizes.size() || !s.texture_sizes[i].width) continue;
-            if (std::find(waiting.begin(),waiting.end(),&texture) != waiting.end()) continue;
+            if (std::any_of(waiting.begin(),waiting.end(),[&](const auto* queued) { return queued->handle == texture.handle; })) continue;
+            const auto texture_size = s.texture_sizes[i];
+            const auto times = detail_multiplier(texture_size);
+            const auto cost = static_cast<std::uint64_t>(texture_size.width)*texture_size.height*times*times;
+            if (!waiting.empty() && pixels+cost > kPixelsPerFrame) continue;
+            pixels += cost;
             waiting.push_back(&texture);
-            sizes.push_back(s.texture_sizes[i]);
+            sizes.push_back(texture_size);
         }
         if (waiting.empty()) return;
         memory_barrier(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -240,7 +260,7 @@
         std::vector<VkExtent2D> grown(waiting.size());
         std::vector<std::uint32_t> mips(waiting.size());
         for (std::size_t i = 0; i < waiting.size(); ++i) {
-            const std::uint32_t times = std::max(sizes[i].width,sizes[i].height) <= 1024 && sizes[i].width > 4 && sizes[i].height > 4 ? 2 : 1;
+            const auto times = detail_multiplier(sizes[i]);
             grown[i] = {sizes[i].width*times,sizes[i].height*times};
             mips[i] = 1;
             for (auto side = std::max(grown[i].width,grown[i].height); side > 1; side /= 2) ++mips[i];
@@ -726,6 +746,7 @@
     }
     bool plain_matrix = false;
     static bool over_light(const Draw& d) {  // drawn on the lit picture
+        if (d.pass == Pass::Subtractive) return true;
         return d.surface != Surface::Water && (d.pass == Pass::Translucent || d.pass == Pass::Additive ||
                d.pass == Pass::AdditiveDecal || d.pass == Pass::CharacterBlend);
     }
@@ -736,8 +757,7 @@
         if (!(view.shows&bit)) return true;
         return (d.camera_region && d.camera_region != view.region) || d.surface == Surface::Skip ||
                d.pass == Pass::Overlay || d.pass == Pass::Marker || !d.count ||
-               // The holes a stencil digs, and what takes light away: not here.
-               d.pass == Pass::DecalMark || d.pass == Pass::DecalHole || d.pass == Pass::Subtractive;
+               d.pass == Pass::DecalMark || d.pass == Pass::DecalHole;
     }
 #include "distance_blend.inl" // far paint storage
     void draw_materials(const Frame& f, const View& view, std::size_t index) {
@@ -749,6 +769,10 @@
         const auto back = rgba(f.camera_regions.empty() ? f.background : f.world_background);
         std::array<float,4> flat_sky{};
         for (std::size_t i = 0; i < 3; ++i) flat_sky[i] = std::pow(back[i],2.2f);
+        // The sky dome ends at the horizon. Use the outdoor haze in the
+        // gaps before the water and far districts instead of the ambient grey.
+        if ((view.shows & 0xe0u) == 0x60u && !f.enhanced.interior)
+            for (std::size_t i = 0; i < 3; ++i) flat_sky[i] = f.enhanced.haze[i];
         begin({{paint.image.view,true,flat_sky},{normal.image.view,true,{0,1,0,9}},{motion.image.view,true}},depth.image.view,true,true,view.area);
         window(size);
         bind_mesh();
@@ -814,7 +838,14 @@
         for (std::size_t i = 0; i < f.draws.size(); ++i) {
             const auto& d = f.draws[i];
             if (hidden(d,view) || d.background || !over_light(d)) continue;
-            const auto pipe = film[d.pass == Pass::CharacterBlend ? 2 : d.pass == Pass::Translucent ? 0 : 1];
+            std::size_t pipeline = 1;
+            switch (d.pass) {
+            case Pass::Translucent: pipeline = 0; break;
+            case Pass::CharacterBlend: pipeline = 2; break;
+            case Pass::Subtractive: pipeline = 3; break;
+            default: break;
+            }
+            const auto pipe = film[pipeline];
             if (pipe != bound) vkCmdBindPipeline(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipe);
             bound = pipe;
             bias(d,view.camera,true);
@@ -933,7 +964,8 @@
         if (s.textures.empty() || s.textures.size() > texture_limit || !s.scene_index_bytes) return false;
         const auto& e = f.enhanced;
         drawn_frame = &f;
-        resize(std::clamp(frame_budget.scale(e,s.extent),0.5f,1.0f)); // unchanged unless enabled
+        const auto gpu_ms = read_stamps(e.automatic_scale);
+        resize(frame_budget.scale(e,gpu_ms));
         views.clear();
         const auto add = [&](VkRect2D rect, const Matrix& camera, const Matrix& dome, std::size_t region) {
             if (views.size() < kViews) views.push_back({rect,shrink(rect,full,size),camera,dome,region});
@@ -974,9 +1006,13 @@
             views[i].slot = static_cast<int>(used++);
         }
         bool same = old_regions.size() == f.camera_regions.size() && old_level == e.level;
-        for (std::size_t i = 0; same && i < old_regions.size(); ++i)
-            same = old_regions[i].x == f.camera_regions[i].x && old_regions[i].y == f.camera_regions[i].y &&
-                   old_regions[i].width == f.camera_regions[i].width && old_regions[i].height == f.camera_regions[i].height;
+        for (std::size_t i = 0; same && i < old_regions.size(); ++i) {
+            const auto& old = old_regions[i];
+            const auto& region = f.camera_regions[i];
+            // A panel can change layers while keeping the same rectangle.
+            same = old.x == region.x && old.y == region.y && old.width == region.width && old.height == region.height &&
+                   old.shows == region.shows && old.hold == region.hold;
+        }
         float jump = 0;
         for (std::size_t i = 0; i < 3; ++i) jump = std::max(jump,std::abs(old_eye[i]-e.eye[i]));
         if (!same || jump > 6) { history_valid = false; if (jump > 200) cube_ready = false; old_cameras.clear(); }
@@ -984,7 +1020,6 @@
         for (auto& v : views)
             for (const auto& past : old_cameras) if (past.region == v.region) v.before = &past;
         const bool traced = rays && e.level > 1;
-        read_stamps();
         stamp("begin");
         s.frame_timing_probe.mark(s.frame_timing_probe.sample.other);
         copy_geometry(f,all_vertices);
@@ -1032,9 +1067,9 @@
             turn(depth,Use::Sample);
             draw_films(f,view,i);
             stamp("effects");
-            // clamp the coverage test to this camera's own depth clear.
+            // Clamp the coverage test to this camera's own depth clear.
             std::array<float,4> covered{};
-            if (!(view.shows&0x60u) && (view.shows&0x1fu)) {
+            if (panel_needs_coverage(view.shows)) {
                 const auto& a=view.area;
                 const float x=static_cast<float>(a.offset.x), y=static_cast<float>(a.offset.y);
                 covered={x,y,x+static_cast<float>(a.extent.width),y+static_cast<float>(a.extent.height)};
@@ -1044,7 +1079,7 @@
             if (view.slot >= 0)
                 screen(own[static_cast<std::size_t>(view.slot)][1-newest],temporal_pipe,{&lit,&motion,&depth,&earlier},view.window,i,covered);
             stamp("upscale");
-            if (!cast_only) draw_rain(f,view,i);
+            draw_rain(f,view,i);
             stamp("rain");
         }
         newest = 1-newest;
@@ -1094,19 +1129,22 @@
         vkCmdDraw(s.command,3,1,0,0);
         vkCmdEndRenderingKHR(s.command);
     }
-    void present(std::size_t region=0,bool actors=false) { // optional single panel
+    void present(std::size_t region=0,bool covered_only=false) { // optional single panel
         window(full);
         vkCmdBindPipeline(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,final_pipe);
         Screen data{};
         if (s.hdr) data.a = {1,kPeakNits/kPaperNits,0,0};
-        data.a[2] = rain_shown ? 1.0f : 0.0f;
-        data.a[3] = actors ? 1.0f : 0.0f; // no rectangles on transparent layers
+        data.a[3] = covered_only ? 1.0f : 0.0f;
         for (std::size_t i = 0; i < views.size(); ++i) {
             if (region && views[i].region!=region) continue; // one scissor
             vkCmdSetScissor(s.command,0,1,&views[i].window);
             use_world(i);
-            const auto& finished = views[i].slot >= 0 ? own[static_cast<std::size_t>(views[i].slot)][newest] : history[newest];
-            pictures({{finished.image.view,false},{bloom[0].image.view,false},{rain.image.view,false}});
+            const auto& view = views[i];
+            const auto& finished = view.slot >= 0 ? own[static_cast<std::size_t>(view.slot)][newest] : history[newest];
+            const bool raining = rain_in_view(view);
+            data.a[2] = raining ? 1.0f : 0.0f;
+            const auto& drops = raining ? rain_target(view) : finished;
+            pictures({{finished.image.view,false},{bloom[0].image.view,false},{drops.image.view,false}});
             vkCmdPushConstants(s.command,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(data),&data);
             vkCmdDraw(s.command,3,1,0,0);
         }

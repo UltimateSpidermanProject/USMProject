@@ -6,6 +6,37 @@
 
 namespace openusm::world {
 
+bool campaign_needs_objective(const CampaignChapter& current, const CampaignChapter& next) noexcept {
+    using Kind = CampaignChapter::Kind;
+    return city_break_after(current.script) || (current.kind != Kind::Opening && next.kind != Kind::Closing);
+}
+
+CampaignObjective::CampaignObjective(unsigned saved_centimetres) noexcept
+    : metres_(static_cast<double>(std::min(saved_centimetres,kPatrolCentimetres)) / 100.0) {}
+
+void CampaignObjective::walk(float east, float north, float seconds) noexcept {
+    if (ready()) return;
+    if (!std::isfinite(east) || !std::isfinite(north) || !std::isfinite(seconds) || seconds <= 0 || seconds > 0.25f) {
+        interrupt();
+        return;
+    }
+    const auto previous = std::exchange(last_position_,std::array{east,north});
+    if (!previous) return;
+    const auto distance = std::hypot(static_cast<double>(east)-static_cast<double>((*previous)[0]),static_cast<double>(north)-static_cast<double>((*previous)[1]));
+    // Respawns and streaming corrections can move the hero across districts in one step.
+    if (distance <= 140.0 * static_cast<double>(seconds))
+        metres_ = std::min(static_cast<double>(kPatrolMetres),metres_+distance);
+}
+
+unsigned CampaignObjective::remaining_metres() const noexcept {
+    return static_cast<unsigned>(std::ceil(kPatrolMetres-metres_));
+}
+
+unsigned CampaignObjective::saved_centimetres() const noexcept {
+    if (ready()) return kPatrolCentimetres;
+    return std::min(static_cast<unsigned>(std::lround(metres_*100.0)),kPatrolCentimetres-1);
+}
+
 const std::vector<CampaignChapter>& campaign_chapters() {
     // SOURCE_CODE, PCPACK_DIRECTORY: chapter identities were read from
     // CITY_ARENA MSN and its type-16 data.
@@ -22,6 +53,7 @@ const std::vector<CampaignChapter>& campaign_chapters() {
     // s10 19->27, s11 20->28, v12 23->29, s13 22->30, s13_ending_igc 41 (the
     // step-31 bucket, numbered after s13). Steps 2, 6 and 17 (stories 35, 40,
     // 34) have no story condition in CITY_ARENA (UNKNOWN).
+    using Kind = CampaignChapter::Kind;
     static const std::vector<CampaignChapter> chapters{
         {"s01_fathers_pride","Father's Pride",false,""},
         // S02 is script-driven (docs/audits/S02_AUDITORIA.md): the s02_workout script
@@ -29,30 +61,30 @@ const std::vector<CampaignChapter>& campaign_chapters() {
         // wave, and raises MISSION_END itself.
         {"s02_workout","Workout",false,""},
         // N01: the IGC scripts play their own cuts and raise MISSION_END.
-        {"v01_opening_igc","Feeding Time: Opening",true,""},
+        {"v01_opening_igc","Feeding Time: Opening",true,"",Kind::Opening},
         {"v01_feeding_time","Feeding Time",true,""},
         // V02's script runs the Wolverine fight, the wolverine_grapple strength
         // test of world/interaction and the second bar.
         {"v02_wolverine","Wolverine",true,"DG_INT_A"},
         {"s03_rhino_rampage_enc","Rhino Rampage",false,""},
         {"s04_rhino_beatdown","Rhino Beatdown",false,""},
-        {"v03_opening_igc","Throw Down: Opening",true,""},
+        {"v03_opening_igc","Throw Down: Opening",true,"",Kind::Opening},
         {"v03_throw_down","Throw Down",true,""},
         // Venom at 400 hit points, two cuts, the movie.
         {"s08_class_trip","Class Trip",false,""},
-        {"s09_igc1","Riot",false,""},
-        {"v07_opening_igc","Electro Chase: Opening",true,""},
+        {"s09_igc1","Riot",false,"",Kind::Closing},
+        {"v07_opening_igc","Electro Chase: Opening",true,"",Kind::Opening},
         {"v07_electro_chase","Electro Chase",true,""},
         {"v08_electro_finale","Electro Finale",true,""},
-        {"s05_opening_igc","Sky Chase: Opening",false,""},
+        {"s05_opening_igc","Sky Chase: Opening",false,"",Kind::Opening},
         {"s05_sky_chase","Sky Chase",false,""},
         {"s06_skyscraper_battle","Skyscraper Battle",false,""},
-        {"v09_opening_igc","Great Escape: Opening",true,""},
+        {"v09_opening_igc","Great Escape: Opening",true,"",Kind::Opening},
         {"v09_great_escape","Great Escape",true,""},
-        {"v09_ending_igc","Great Escape: Ending",true,""},
-        {"s07_opening_igc","Green Goblin: Opening",false,""},
+        {"v09_ending_igc","Great Escape: Ending",true,"",Kind::Closing},
+        {"s07_opening_igc","Green Goblin: Opening",false,"",Kind::Opening},
         {"s07_gg_vs_spidey","Green Goblin vs. Spider-Man",false,""},
-        {"s07_ending_igc","Green Goblin: Ending",false,""},
+        {"s07_ending_igc","Green Goblin: Ending",false,"",Kind::Closing},
         // V10's script (stage3_init, damage_watcher_p3) is one fight in the pit:
         // graph beetle_v10_phase_3, _4 from 60 % and _6 from 40 % of 225 hit
         // points. It has no objective about BEETLE_DEVICE, a 0.13 m prop the
@@ -62,7 +94,7 @@ const std::vector<CampaignChapter>& campaign_chapters() {
         {"s11_defend_sable","Defend Sable",false,""},
         {"v12_venvscar","Venom vs. Carnage",true,"ZG_INT_A"},
         {"s13_final_battle","Final Battle",false,""},
-        {"s13_ending_igc","Final Battle: Ending",false,""}
+        {"s13_ending_igc","Final Battle: Ending",false,"",Kind::Closing}
     };
     return chapters;
 }

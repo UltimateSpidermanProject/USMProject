@@ -110,7 +110,7 @@ void probe_street_il(const Tick& tick, const Place& place, const Shot& shot) {
     if (count != walk.pedestrian_models.size()) fail("Missing IL pedestrian combinations");
     apply_scene(stream_city(walk,options.texture_mode));
     pose_city_pedestrians();
-    const auto photo = [&](const std::string& label, const Vec& eye, const Vec& target) {
+    const auto take_photo = [&](const std::string& label, const Vec& eye, const Vec& target) {
         probe_camera = std::array<Vec,2>{eye,unit(Vec{target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]})};
         shot(label);
         probe_camera.reset();
@@ -176,8 +176,8 @@ void probe_street_il(const Tick& tick, const Place& place, const Shot& shot) {
                         f(lowest),f(support.value_or(-1000)),f(depth),over);
             const auto label = "il-"+std::to_string(next)+"-"+std::to_string(model);
             const auto eye = traffic_rotate({walk.traffic_models[model].wheel_pivots[wheel][0] < 0 ? -2.2f : 2.2f,1.1f,-0.6f},car.yaw);
-            photo(label+"-wheel",{p[0]+eye[0],p[1]+eye[1],p[2]+eye[2]},p);
-            photo(label+"-lane",{center[0]-1,center[1]+6,center[2]-1},center);
+            take_photo(label+"-wheel",{p[0]+eye[0],p[1]+eye[1],p[2]+eye[2]},p);
+            take_photo(label+"-lane",{center[0]-1,center[1]+6,center[2]-1},center);
             car.active = false;
         }
     }

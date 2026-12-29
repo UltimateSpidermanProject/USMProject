@@ -222,7 +222,8 @@ struct StrengthTest {
     void start();                                       // 0x47F410
     // One frame of 0x483140. `buttons` is 0x464200's answer. Returns true on
     // the frame the test finishes (state 4).
-    bool step(const format::AiInteractionData& data, float dt, int buttons);
+    // NPC vtable 0x87CE80 uses a shared clock instead of controller edges.
+    bool step(const format::AiInteractionData& data, float dt, int buttons, float* npc_clock = nullptr);
     [[nodiscard]] float outcome() const noexcept { return adv ? ai : hero; }  // 0x48276B
 };
 
@@ -322,7 +323,7 @@ public:
     // One frame. `target_anim_done`: the target's current animation finished
     // (0x4C0DB0). `forced`: FORCE_INTERACTION_SUCCESS (true) or _FAILURE
     // (false) was raised on the target this frame.
-    Events step(float dt, bool target_anim_done, std::optional<bool> forced, int buttons);
+    Events step(float dt, bool target_anim_done, std::optional<bool> forced, int buttons, float* npc_clock = nullptr);
 
 private:
     void enter(Phase phase, Events& out);
