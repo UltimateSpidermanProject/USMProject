@@ -2077,7 +2077,7 @@
         }
         options.unlock_all = false;
         const auto spoken = options.language;
-        for (int i = 0; i < 5; ++i) {
+        for (std::size_t i = 0; i < kLanguageNames.size(); ++i) {
             choose_language(static_cast<openusm::world::GameLanguage>(i));
             frame(L"main-language-"+std::to_wstring(i));
             pick(FrontAction::Options);

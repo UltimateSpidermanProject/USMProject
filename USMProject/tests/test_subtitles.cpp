@@ -164,6 +164,9 @@ OPENUSM_TEST(Subtitles, language_names) {
     CHECK_TRUE(std::string_view(game_language_name(GameLanguage::Spanish)) == "SPANISH");
     CHECK_TRUE(parse_game_language("spanish") == GameLanguage::Spanish);
     CHECK_TRUE(parse_game_language("ITALIAN") == GameLanguage::Italian);
+    CHECK_TRUE(parse_game_language("pt-BR") == GameLanguage::PortugueseBrazil);
+    CHECK_TRUE(std::string_view(game_pack_name(GameLanguage::PortugueseBrazil)) == "ENGLISH");
+    CHECK_TRUE(std::string_view(game_pack_name(GameLanguage::Italian)) == "ITALIAN");
     CHECK_FALSE(parse_game_language("klingon").has_value());
 }
 
@@ -180,6 +183,27 @@ OPENUSM_TEST(Subtitles, globaltext_reader_and_script_base) {
     auto bad = payload;
     bad[13] = 0xFF;  // script_count (0xFF03) > count (481)
     CHECK_FALSE(globaltext_entry(bad.data(), bad.size(), 0).has_value());
+}
+
+OPENUSM_TEST(Subtitles, brazilian_portuguese_uses_pc_indexes_and_latin1) {
+    std::vector<std::string> texts(812, "original");
+    texts[346] = "PETER PARKER";
+    texts[40].clear();
+    const auto table = globaltext(texts, 334);
+    const auto pt = [&](std::uint32_t id) {
+        return globaltext_entry(table.data(), table.size(), id, GameLanguage::PortugueseBrazil);
+    };
+    CHECK_TRUE(pt(38) == std::string("N\303O"));
+    CHECK_FALSE(pt(40).has_value());
+    CHECK_TRUE(pt(346) == std::string("PETER PARKER"));
+    CHECK_TRUE(pt(468) == std::string("TEM CERTEZA DE QUE DESEJA SUBSTITUIR ESTE JOGO SALVO?"));
+    CHECK_TRUE(pt(kSubtitleTextBase + 102) == std::string("LEVANTE O CARRO!"));
+    CHECK_TRUE(pt(kSubtitleTextBase + 320) == std::string("CAP\315TULO 1: SEM PODERES"));
+    CHECK_TRUE(pt(811) == std::string("MAIS TARDE..."));
+    CHECK_FALSE(pt(812).has_value());
+    CHECK_TRUE(globaltext_entry(table.data(),table.size(),38) == std::string("original"));
+    const auto other = globaltext(texts, 333);
+    CHECK_TRUE(globaltext_entry(other.data(),other.size(),38,GameLanguage::PortugueseBrazil) == std::string("original"));
 }
 
 OPENUSM_TEST(Subtitles, path_leaf) {

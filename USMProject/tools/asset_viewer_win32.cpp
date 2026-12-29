@@ -616,7 +616,7 @@ Options arguments() {
         else if (key == L"--aeps" && o.aeps.empty()) o.aeps = utf8(value());
         else if (key == L"--language") {
             const auto language = openusm::world::parse_game_language(utf8(value()));
-            if (!language) fail("--language expects english, french, german, spanish or italian");
+            if (!language) fail("--language expects english, french, german, spanish, italian or pt-br");
             o.language = *language;
             o.language_chosen = true;
         }
@@ -6329,6 +6329,62 @@ void load_venom_s01_ai(CityFighter& fighter, const std::filesystem::path& root) 
 }
 
 #include "mods_font.inl" // MODS: atlas overlay
+// Some PC Latin-1 cells have zero area and advance. Complete them in a new
+// row, before upscaling. Use the font's own accents, preserving every original
+// UV in pixel units and allowing the normal mod pass to override the results.
+void complete_portuguese_glyphs(HudFont& font, HudImage& atlas) {
+    if (atlas.width != 512 || atlas.height != 256) return;
+    const int row = static_cast<int>(atlas.height)+2;
+    int column = 2;
+    const auto cell = [&](unsigned char code) {
+        const auto it = font.glyphs.find(code);
+        return it == font.glyphs.end() ? HudGlyph{} : it->second;
+    };
+    const auto compose = [&](unsigned char code, unsigned char plain, unsigned char accent, unsigned char donor) {
+        if (cell(code).width) return;
+        const auto base = cell(plain), mark = cell(accent);
+        if (!base.width) return;
+        font.glyphs[code] = base;
+        const bool below = accent == ',';
+        const int extra = below ? 6 : cell(donor).top - mark.top;
+        if (!mark.width || extra <= 0 || extra > mark.height || extra > 12 ||
+            column+base.width+2 > static_cast<int>(atlas.width)) return;
+        auto combined = base;
+        combined.x = column;
+        combined.y = row;
+        combined.height += extra;
+        if (!below) combined.top -= extra;
+        column += base.width+4;
+        atlas.height = std::max(atlas.height,static_cast<unsigned>(row+combined.height+2));
+        atlas.rgba.resize(atlas.row_stride*atlas.height);
+        const auto copy = [&](HudGlyph src, int source_y, int target_y, int rows) {
+            const int width = std::min(src.width,base.width);
+            for (int y = 0; y < rows; ++y) {
+                const auto* from = atlas.rgba.data() + atlas.row_stride*(src.y+source_y+y) + 4*(src.x+(src.width-width)/2);
+                auto* to = atlas.rgba.data() + atlas.row_stride*(row+target_y+y) + 4*(combined.x+(base.width-width)/2);
+                for (int x = 0; x < 4*width; x += 4)
+                    if (from[x+3] > to[x+3]) std::memcpy(to+x,from+x,4);
+            }
+        };
+        copy(base,0,below ? 0 : extra,base.height);
+        if (below) {
+            const auto rows = std::min(mark.height,combined.height);
+            copy(mark,mark.height-rows,combined.height-rows,rows);
+        } else {
+            copy(mark,0,0,std::min(mark.height,extra+std::min(2,base.height)));
+        }
+        font.glyphs[code] = combined;
+    };
+    compose(0xc3,'A',0xd1,'N');  // Ã from Ñ
+    compose(0xd5,'O',0xd1,'N');
+    compose(0xc2,'A',0xd4,'O');  // Â from Ô
+    compose(0xca,'E',0xd4,'O');
+    compose(0xc7,'C',',','C');
+    // These comic fonts use small caps. Keep a real lowercase glyph if supplied.
+    for (const unsigned char c : {0xc0,0xc1,0xc2,0xc3,0xc7,0xc9,0xca,0xcd,0xd3,0xd4,0xd5,0xda})
+        if (!cell(c+32).width && cell(c).width) font.glyphs[c+32] = cell(c);
+}
+
 HudFont load_hud_font(const PackImage& game, std::string_view name, bool custom=true) { // MODS: keep raw frontend metrics
     const auto hash = openusm::retail_hash(name);
     auto atlas = hud_texture(game,hash);
@@ -6344,13 +6400,6 @@ HudFont load_hud_font(const PackImage& game, std::string_view name, bool custom=
     const unsigned factor = std::clamp(2048u/std::max({source_width,source_height,1u}),1u,4u);
     static std::map<std::uint32_t,std::shared_ptr<const HudImage>> enlarged;
     auto& shared = enlarged[hash];
-    if (!shared) {
-        shared = std::make_shared<const HudImage>(openusm::render::upscale_glyph_atlas(*atlas,factor));
-        std::printf("HUD_FONT name=%.*s atlas=%ux%u factor=%u\n",static_cast<int>(name.size()),name.data(),
-                    source_width,source_height,factor);
-    }
-    font.atlas = shared;
-    font.atlas_scale = static_cast<float>(factor);
     while (std::getline(lines,line)) {
         int height;
         if (std::sscanf(line.c_str(),"cellheight %d",&height) == 1) {
@@ -6369,11 +6418,19 @@ HudFont load_hud_font(const PackImage& game, std::string_view name, bool custom=
         font.glyphs.emplace(static_cast<unsigned char>(code),glyph);
     }
     if (font.height <= 0 || font.glyphs.empty()) fail("Missing retail HUD font metrics");
+    if (name == "i_upupandaway" || name == "damnnoisykids") complete_portuguese_glyphs(font,*atlas);
+    if (!shared) {
+        shared = std::make_shared<const HudImage>(openusm::render::upscale_glyph_atlas(*atlas,factor));
+        std::printf("HUD_FONT name=%.*s atlas=%ux%u factor=%u\n",static_cast<int>(name.size()),name.data(),
+                    source_width,source_height,factor);
+    }
+    font.atlas = shared;
+    font.atlas_scale = static_cast<float>(factor);
     return custom ? mods_font(std::move(font),std::string(name)) : std::move(font); // MODS: also mission and subtitle fonts
 }
 
 std::string hud_localized_text(const PackImage& locale, std::uint32_t id, bool script,
-                               std::string_view key) {
+                               std::string_view key, openusm::world::GameLanguage language) {
     const auto payload = city_resource(locale,openusm::retail_hash(key),48);
     const openusm::ByteReader reader(payload.data,payload.size);
     const auto word = [&](std::size_t offset) { return city_result(reader.u32_at(offset),"Retail HUD localization"); };
@@ -6381,20 +6438,18 @@ std::string hud_localized_text(const PackImage& locale, std::uint32_t id, bool s
     if (script_count > count || table > base || base >= payload.size || count > (base-table)/4 ||
         id >= (script ? script_count : count-script_count)) fail("Invalid HUD text index");
     const std::size_t index = script ? count-script_count+id : id;
-    const auto offset = word(table+index*4);
-    if (!offset || offset >= payload.size-base) fail("Missing retail HUD text");
-    const char* text = reinterpret_cast<const char*>(payload.data+base+offset);
-    const auto* end = static_cast<const char*>(std::memchr(text,0,payload.size-base-offset));
-    if (!end) fail("Unterminated retail HUD text");
-    return {text,end};
+    auto text = openusm::world::globaltext_entry(payload.data,payload.size,static_cast<std::uint32_t>(index),language);
+    if (!text) fail("Missing or invalid retail HUD text");
+    return std::move(*text);
 }
 
 // The text pack of one language and the name of its table (0x937768).
 struct HudLocale {
     PackImage pack;
     std::string key;
+    openusm::world::GameLanguage language{};
     [[nodiscard]] std::string text(std::uint32_t id, bool script) const {
-        return hud_localized_text(pack,id,script,key);
+        return hud_localized_text(pack,id,script,key,language);
     }
 };
 
@@ -7397,44 +7452,45 @@ struct Frontend {
 
 // The menus' own texts in one language (0x96B430 picks globaltext_<NAME>).
 void load_front_language(Frontend& front, const std::filesystem::path& root, openusm::world::GameLanguage language) {
-    const std::string name = openusm::world::game_language_name(language), key = "globaltext_"+name+"_PS2";
+    const std::string name = openusm::world::game_pack_name(language), key = "globaltext_"+name+"_PS2";
     const auto locale = read_pack_image((root/wide("GLOBALTEXT_"+name+".PCPACK")).wstring());
     front.localized.clear();
     for (const auto id : {236u,237u,238u,239u,244u,245u,247u,248u,249u,250u,253u,258u,259u,266u,293u,
                           294u,296u,297u,298u,299u,308u,316u,324u,389u})
-        front.localized.emplace(id,hud_localized_text(locale,id,false,key));
+        front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
     // U22: the pause menu labels, dialogs and page headers.
     for (const auto id : {117u,118u,254u,255u,256u,257u,260u,261u,263u,265u,267u,270u,271u,272u,273u,
                           274u,275u,276u,277u,278u,279u})
-        front.localized.emplace(id,hud_localized_text(locale,id,false,key));
-    front.script_locale = {locale,key};  // U22: message log entries
+        front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
+    front.script_locale = {locale,key,language};  // U22: message log entries
     // The new rescue button has no PC string id. Use the same label in both menus.
     using Language = openusm::world::GameLanguage;
     switch (language) {
     case Language::Spanish: front.story_label="Continuar historia"; front.recovery_label = "Volver al Daily Bugle"; break;
     case Language::French: front.story_label="Continuer l'histoire"; front.recovery_label = "Retour au Daily Bugle"; break;
     case Language::German: front.story_label="Story fortsetzen"; front.recovery_label = "Zum Daily Bugle"; break;
+    case Language::PortugueseBrazil: front.story_label="Continuar hist\363ria"; front.recovery_label="Voltar ao Clarim Di\341rio"; break;
     case Language::Italian: front.story_label="Continua la storia"; front.recovery_label = "Torna al Daily Bugle"; break;
     default: front.story_label="Continue Story"; front.recovery_label = "Return to Daily Bugle"; break;
     }
-    front.message_box.confirm = hud_localized_text(locale,150,false,key);
+    front.message_box.confirm = hud_localized_text(locale,150,false,key,language);
     // U24: the status page's names, values and explanations (pause_status.h).
     for (unsigned id = 151; id <= 292; ++id)
         if (!front.localized.count(id) && (id <= 233 || id >= 280))
-            front.localized.emplace(id,hud_localized_text(locale,id,false,key));
+            front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
     // N18: save/load page texts (hookup 0x61F2B0) and the month names (0x611981).
     for (unsigned id = 437; id <= 448; ++id)
-        front.localized.emplace(id,hud_localized_text(locale,id,false,key));
+        front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
     // U23 / N19 / N22: the unlockables headers, names, the 19 concept-art mission names
     // (389..407, 0x6155B0) and the X-Men trailer (251).
     for (unsigned id = 309; id < unlock_ui::kTextFirstMission+unlock_ui::kConceptCount; ++id)
-        front.localized.emplace(id,hud_localized_text(locale,id,false,key));
-    front.localized.emplace(251u,hud_localized_text(locale,251u,false,key));
+        front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
+    front.localized.emplace(251u,hud_localized_text(locale,251u,false,key,language));
     for (const auto id : {openusm::world::save::kEmptySlotText,openusm::world::save::kSaveHeaderText,
                           openusm::world::save::kLoadHeaderText,
                           // N18: the save / load dialog texts (world/save_load_menu.h).
                           20u,21u,23u,37u,38u,47u,54u,449u,450u,451u,466u,468u,474u})
-        front.localized.emplace(id,hud_localized_text(locale,id,false,key));
+        front.localized.emplace(id,hud_localized_text(locale,id,false,key,language));
 
     const auto legal = city_resource(locale,openusm::retail_hash("LEGAL_"+name+"_PS2"),19);
     front.legal.assign(reinterpret_cast<const char*>(legal.data),legal.size);
@@ -7532,7 +7588,7 @@ Frontend load_frontend(const std::filesystem::path& root, openusm::world::GameLa
     }
     std::istringstream credits;
     if (front.credits.empty()) {  // no bcfusm.dat: the PS2 ones
-        const std::string name = openusm::world::game_language_name(language);
+        const std::string name = openusm::world::game_pack_name(language);
         const auto locale = read_pack_image((root/wide("GLOBALTEXT_"+name+".PCPACK")).wstring());
         const auto data = city_resource(locale,openusm::retail_hash("CREDITS_"+name),19,false);
         credits.str(std::string(reinterpret_cast<const char*>(data.data),data.size));
@@ -14196,8 +14252,8 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
     };
     // Every in-game text follows the game's language (0x96B430, --language).
     const auto hud_locale = [&](openusm::world::GameLanguage language) {
-        const std::string name = openusm::world::game_language_name(language);
-        return HudLocale{read_pack_image(pack_path("GLOBALTEXT_"+name)),"globaltext_"+name+"_PS2"};
+        const std::string name = openusm::world::game_pack_name(language);
+        return HudLocale{read_pack_image(pack_path("GLOBALTEXT_"+name)),"globaltext_"+name+"_PS2",language};
     };
     auto city_pack = read_pack_image(pack_path(level->name));
     const auto city_hash = retail_hash(level->name);
@@ -14461,12 +14517,12 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
         walk.map_fonts[2] = load_hud_font(game,"badaboom");  // the score's ("highscore_01")
         walk.map_fonts[3] = load_hud_font(game,"i_button_icons");
         walk.map_fonts[4] = load_hud_font(game,"damnnoisykids");
-        const std::string language = openusm::world::game_language_name(options.language);
+        const std::string language = openusm::world::game_pack_name(options.language);
         const auto locale = read_pack_image(pack_path("GLOBALTEXT_"+language));
         walk.map_texts[zm::kTextLegend] = walk.map_texts[zm::kTextResume] = {};
         for (unsigned id = zm::kTextAll; id <= zm::kTextStorm; ++id) walk.map_texts[id] = {};
         for (unsigned id = openusm::world::MedalBox::kTextMedal; id <= openusm::world::RaceAnnouncer::kTextGo; ++id) walk.map_texts[id] = {};
-        for (auto& [id,text] : walk.map_texts) text = hud_localized_text(locale,id,false,"globaltext_"+language+"_PS2");
+        for (auto& [id,text] : walk.map_texts) text = hud_localized_text(locale,id,false,"globaltext_"+language+"_PS2",options.language);
         const auto arena = read_pack_image(pack_path("CITY_ARENA"));
         const auto list = city_resource(arena,openusm::retail_hash("city_arena"),openusm::format::kTokenDefResource);
         walk.tokens = openusm::format::parse_token_defs(list.data,list.size);
@@ -14753,16 +14809,16 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
     // i_upupandaway font of slot 1 (0x937750 / 0x5BC708).
     walk.language = options.language;
     try {
-        const std::string language = openusm::world::game_language_name(options.language);
+        const std::string language = openusm::world::game_pack_name(options.language);
         const auto locale = read_pack_image(pack_path("GLOBALTEXT_"+language));
         const auto table = city_resource(locale,retail_hash("globaltext_"+language+"_PS2"),48);
         std::uint32_t count = 0;
         if (table.size >= 8) std::memcpy(&count,table.data+4,sizeof(count));
         for (std::uint32_t entry = openusm::world::kSubtitleTextBase; entry < count; ++entry)
             walk.subtitle_texts.push_back(
-                openusm::world::globaltext_entry(table.data,table.size,entry).value_or(std::string{}));
+                openusm::world::globaltext_entry(table.data,table.size,entry,options.language).value_or(std::string{}));
         walk.subtitle_font = load_hud_font(game,"i_upupandaway");
-        std::printf("CITY_SUBTITLES language=%s texts=%zu font_glyphs=%zu\n",language.c_str(),
+        std::printf("CITY_SUBTITLES language=%s texts=%zu font_glyphs=%zu\n",openusm::world::game_language_name(options.language),
                     walk.subtitle_texts.size(),walk.subtitle_font.glyphs.size());
     } catch (const std::exception& error) {
         std::printf("CITY_SUBTITLES unavailable: %s\n",error.what());
@@ -14772,10 +14828,8 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
     // campaign mission's script texts (0x60BDD0) for set_mission_text and
     // the dialog box, plus failure_dialog(-1)'s title 31 and body 30.
     try {
-        const std::string language = openusm::world::game_language_name(options.language);
-        auto locale = std::make_shared<PackImage>(read_pack_image(pack_path("GLOBALTEXT_"+language)));
-        const std::string key = "globaltext_"+language+"_PS2";
-        walk.glass_message = hud_localized_text(*locale,openusm::world::glass_house::kMessageText,false,key);
+        auto locale = std::make_shared<HudLocale>(hud_locale(options.language));
+        walk.glass_message = locale->text(openusm::world::glass_house::kMessageText,false);
         if (!walk.campaign && !options.no_free_roam) {
             try {
                 walk.roam = load_free_roam(walk,options);
@@ -14783,8 +14837,8 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
                     walk.roam->city->set_gv("gv_health_ulocked",static_cast<float>(walk.health_level));
                     walk.roam->city->set_gv("gv_current_max_hitpoints",static_cast<float>(walk.hero.max_health));
                 }
-                walk.roam->state->script_text = [locale,key](std::int32_t id) {
-                    return hud_localized_text(*locale,static_cast<std::uint32_t>(id),true,key);
+                walk.roam->state->script_text = [locale](std::int32_t id) {
+                    return locale->text(static_cast<std::uint32_t>(id),true);
                 };
             } catch (const std::exception& error) {
                 std::printf("ROAM unavailable: %s\n",error.what());
@@ -14792,18 +14846,18 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
             }
         }
         for (std::size_t i = 0; i < walk.dialog_links.size(); ++i)
-            walk.dialog_links[i] = hud_localized_text(*locale,openusm::world::mission_text::kLeftLinkText+
-                                                      static_cast<std::uint32_t>(i),false,key);
+            walk.dialog_links[i] = locale->text(openusm::world::mission_text::kLeftLinkText+
+                                                      static_cast<std::uint32_t>(i),false);
         if (walk.campaign) {
             namespace mt = openusm::world::mission_text;
-            walk.campaign->failure_title = hud_localized_text(*locale,mt::kFailureTitleText,true,key);
-            walk.campaign->failure_body = hud_localized_text(*locale,mt::kRetryMissionText,true,key);
+            walk.campaign->failure_title = locale->text(mt::kFailureTitleText,true);
+            walk.campaign->failure_body = locale->text(mt::kRetryMissionText,true);
             if (walk.campaign->mission_state)
-                walk.campaign->mission_state->script_text = [locale,key](std::int32_t id) {
-                    return hud_localized_text(*locale,static_cast<std::uint32_t>(id),true,key);
+                walk.campaign->mission_state->script_text = [locale](std::int32_t id) {
+                    return locale->text(static_cast<std::uint32_t>(id),true);
                 };
         }
-        std::printf("CITY_DIALOG_TEXTS language=%s links=%s|%s|%s\n",language.c_str(),walk.dialog_links[0].c_str(),
+        std::printf("CITY_DIALOG_TEXTS language=%s links=%s|%s|%s\n",openusm::world::game_language_name(options.language),walk.dialog_links[0].c_str(),
                     walk.dialog_links[1].c_str(),walk.dialog_links[2].c_str());
     } catch (const std::exception& error) {
         std::printf("CITY_DIALOG_TEXTS unavailable: %s\n",error.what());
@@ -16283,15 +16337,15 @@ struct App {
         if (std::string_view(campaign.chapter->script) != "s04_rhino_beatdown" ||
             !campaign.rival_entity || !walk.rival.brain || walk.rival.health <= 0) return {};
         const auto lang = static_cast<std::size_t>(walk.language);
-        using Line = std::array<std::string_view,5>; // GameLanguage order, retail single-byte fonts
+        using Line = std::array<std::string_view,6>; // GameLanguage order, retail single-byte fonts
         static constexpr Line ride{"~square HIT   ~cross JUMP OFF", "~square FRAPPER   ~cross SAUTER",
-            "~square SCHLAGEN   ~cross ABSPRINGEN", "~square GOLPEAR   ~cross BAJAR", "~square COLPISCI   ~cross SALTA"};
+            "~square SCHLAGEN   ~cross ABSPRINGEN", "~square GOLPEAR   ~cross BAJAR", "~square COLPISCI   ~cross SALTA", "~square GOLPEAR   ~cross SAIR"};
         static constexpr Line mount{"~circle CLIMB ON RHINO", "~circle MONTER SUR RHINO",
-            "~circle AUF RHINO SPRINGEN", "~circle SUBIR A RHINO", "~circle SALI SU RHINO"};
+            "~circle AUF RHINO SPRINGEN", "~circle SUBIR A RHINO", "~circle SALI SU RHINO", "~circle SUBA NO RHINO"};
         static constexpr Line approach{"GET CLOSE TO RHINO", "APPROCHE-TOI DE RHINO",
-            "GEH ZU RHINO", "AC\xC9RCATE A RHINO", "AVVICINATI A RHINO"};
+            "GEH ZU RHINO", "AC\xC9RCATE A RHINO", "AVVICINATI A RHINO", "CHEGUE PERTO DO RHINO"};
         static constexpr Line lure{"LURE RHINO ONTO WET CEMENT", "ATTIRE RHINO SUR LE CIMENT FRAIS",
-            "LOCK RHINO IN DEN FRISCHBETON", "ATRAE A RHINO AL CEMENTO FRESCO", "ATTIRA RHINO SUL CEMENTO FRESCO"};
+            "LOCK RHINO IN DEN FRISCHBETON", "ATRAE A RHINO AL CEMENTO FRESCO", "ATTIRA RHINO SUL CEMENTO FRESCO", "ATRAIA O RHINO PARA O CIMENTO FRESCO"};
         if (lang >= ride.size()) return {};
         if (campaign.ride) return campaign.ride->state.attached() ? ride[lang] : std::string_view{};
         bool close = false;
@@ -26751,7 +26805,7 @@ struct App {
 
     // `of`: another page's rows than the shown one (remastered options).
     // NATIVE rows of both versions. A language is written in its own words.
-    static constexpr std::array<const char*,5> kLanguageNames{"ENGLISH","FRAN" "\xC7" "AIS","DEUTSCH","ESPA" "\xD1" "OL","ITALIANO"};
+    static constexpr std::array<const char*,6> kLanguageNames{"ENGLISH","FRAN" "\xC7" "AIS","DEUTSCH","ESPA" "\xD1" "OL","ITALIANO","PORTUGU\312S (BRASIL)"};
     FrontRow language_row() const {
         return {std::string("IDIOMA   ")+kLanguageNames[static_cast<std::size_t>(options.language)],FrontAction::Language};
     }
@@ -27347,7 +27401,7 @@ struct App {
         case FrontAction::Game: front_show(FrontPage::Game); break;
         case FrontAction::Interfaces: front_show(FrontPage::Interfaces); break;
         case FrontAction::Language:
-            if (arrow) choose_language(static_cast<openusm::world::GameLanguage>(cycle(static_cast<unsigned>(options.language),5,direction)));
+            if (arrow) choose_language(static_cast<openusm::world::GameLanguage>(cycle(static_cast<unsigned>(options.language),static_cast<unsigned>(kLanguageNames.size()),direction)));
             else {
                 front_show(FrontPage::Language);
                 front_select([&](const FrontRow& one) { return one.value == static_cast<std::size_t>(options.language); });
@@ -27700,7 +27754,7 @@ struct App {
             else if (key == "hd_text" && value <= 1) options.hd_text = value == 1;
             else if (key == "resolution_width" && value <= 7680) options.resolution[0] = value;
             else if (key == "resolution_height" && value <= 4320) options.resolution[1] = value;
-            else if (key == "language" && value <= 4) {
+            else if (key == "language" && value < kLanguageNames.size()) {
                 if (!options.language_chosen && static_cast<unsigned>(options.language) != value)
                     choose_language(static_cast<openusm::world::GameLanguage>(value));
             } else if (key == "unlock_all" && value <= 1) options.unlock_all = value == 1;
@@ -29769,7 +29823,7 @@ struct App {
             if (options.draw_far != openusm::world::draw_reach::kDrawFarDefault+1) fail("The draw distance did not go to the next level");
             for (std::size_t i = 1; i < kDrawFar.size(); ++i) front_key(VK_RIGHT);
             if (options.draw_far != openusm::world::draw_reach::kDrawFarDefault) fail("The draw distance did not come round");
-            for (int i = 0; i < 5; ++i) {
+            for (std::size_t i = 0; i < kLanguageNames.size(); ++i) {
                 choose_language(static_cast<openusm::world::GameLanguage>(i));
                 front_select([](const FrontRow& row) { return row.action == FrontAction::Reach; });
                 frame(L"draw-far-language-"+std::to_wstring(i));
@@ -29850,7 +29904,17 @@ struct App {
             }
             choose_language(spoken);
             for (const auto& row : front_rows()) if (row.action == FrontAction::HdText) fail("HD text is still out of the graphics page");
-            std::puts("MENU_LANGUAGE_TEST languages=5 list=1");
+            for (const auto slot : {1,4}) {
+                const auto& font = frontend->fonts[slot];
+                for (const unsigned char c : {0xc0,0xc1,0xc2,0xc3,0xc7,0xc9,0xca,0xcd,0xd3,0xd4,0xd5,0xda}) {
+                    const auto& glyph = font.glyphs.at(c);
+                    if (glyph.width <= 0 || glyph.height <= 0 || glyph.advance <= 0 ||
+                        (glyph.x+glyph.width)*font.atlas_scale > font.atlas->width ||
+                        (glyph.y+glyph.height)*font.atlas_scale > font.atlas->height)
+                        fail("Missing Portuguese glyph in a retail font");
+                }
+            }
+            std::printf("MENU_LANGUAGE_TEST languages=%zu list=1\n",kLanguageNames.size());
             choose(FrontAction::Graphics);
         }
         front_key(VK_ESCAPE);
@@ -29908,7 +29972,7 @@ struct App {
         frame(L"pause");
         show_prompts(PromptLayout::Xbox);
         if (named_buttons("~cross ~triangle")!="~cross ~circle") fail("Pause button glyphs missing");
-        frame(L"pause-controller");
+        frame(L"pause-gamepad-prompts");
         show_prompts(PromptLayout::Keyboard);
         if (named_buttons("~cross").find('~')!=std::string::npos) fail("Pause keyboard hint did not return");
         frame(L"pause-keyboard");

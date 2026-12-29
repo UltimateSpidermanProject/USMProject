@@ -26,13 +26,18 @@ const char* game_language_name(GameLanguage language) noexcept {
         case GameLanguage::German: return "GERMAN";
         case GameLanguage::Spanish: return "SPANISH";
         case GameLanguage::Italian: return "ITALIAN";
+        case GameLanguage::PortugueseBrazil: return "PT-BR";
     }
     return "ENGLISH";
 }
 
+const char* game_pack_name(GameLanguage language) noexcept {
+    return game_language_name(language == GameLanguage::PortugueseBrazil ? GameLanguage::English : language);
+}
+
 std::optional<GameLanguage> parse_game_language(std::string_view name) noexcept {
     for (const auto language : {GameLanguage::English, GameLanguage::French, GameLanguage::German,
-                                GameLanguage::Spanish, GameLanguage::Italian}) {
+                                GameLanguage::Spanish, GameLanguage::Italian, GameLanguage::PortugueseBrazil}) {
         const std::string_view upper = game_language_name(language);
         if (upper.size() != name.size()) continue;
         bool same = true;
@@ -99,7 +104,8 @@ bool Subtitles::drawn(GameLanguage language) const noexcept {
     return enabled_ && language != GameLanguage::English && initialized_ && state_ == State::Showing;
 }
 
-std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_t size, std::uint32_t index) {
+std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_t size, std::uint32_t index,
+                                            GameLanguage language) {
     if (!data || size < 16) return std::nullopt;
     const std::size_t table = read_u32(data), count = read_u32(data + 4), base = read_u32(data + 8),
                       script_count = read_u32(data + 12);
@@ -111,6 +117,18 @@ std::optional<std::string> globaltext_entry(const std::uint8_t* data, std::size_
     const auto* text = reinterpret_cast<const char*>(data + base + offset);
     const auto* end = static_cast<const char*>(std::memchr(text, 0, size - base - offset));
     if (!end) return std::nullopt;
+    if (language == GameLanguage::PortugueseBrazil) {
+        // Only overlay the known PC table. Keep original tokens, proper names and unknown layouts.
+        static constexpr std::wstring_view pt_br[] = {
+#include "world/globaltext_pt_br.inl"
+        };
+        if (count == std::size(pt_br) && count - script_count == kSubtitleTextBase && !pt_br[index].empty()) {
+            // Retail fonts use one byte per Latin-1 character.
+            std::string result;
+            for (const wchar_t ch : pt_br[index]) result += static_cast<char>(ch);
+            return result;
+        }
+    }
     return std::string(text, end);
 }
 

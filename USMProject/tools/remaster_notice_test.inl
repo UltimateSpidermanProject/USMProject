@@ -58,7 +58,7 @@
         }
         options.remaster_edition = kept.remaster_edition;
         if (prefix.empty()) {
-            for (int i = 0; i < 5; ++i) {
+            for (std::size_t i = 0; i < kLanguageNames.size(); ++i) {
                 choose_language(static_cast<openusm::world::GameLanguage>(i));
                 front.dirty = true;
                 frame(L"sensitivity-language-"+std::to_wstring(i));

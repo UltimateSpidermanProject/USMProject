@@ -151,7 +151,7 @@
         front_key(VK_RETURN);
         expect(options.interfaces.all() && options.subtitles && options.enemy_marks,"the factory values did not come back");
         const auto spoken = options.language;
-        for (int i = 0; i < 5; ++i) {
+        for (std::size_t i = 0; i < kLanguageNames.size(); ++i) {
             choose_language(static_cast<openusm::world::GameLanguage>(i));
             set(all);
             pick(FrontAction::InterfacePart,static_cast<std::size_t>(Part::Messages));
