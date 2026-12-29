@@ -125,6 +125,22 @@ public sealed class UpdateTests {
             catch(IOException){refused=true;}
         }
         Check(refused && oldOk() && personalOk() && !File.Exists(local(added)),"locked retirement leaves install intact");
+        const string viewer="build/windows/asset_viewer_win32.exe";
+        // Simulate a file handle owned by an unrelated process. There is no
+        // running game for the process-name check to find in this fixture.
+        using(File.Open(local(viewer),FileMode.Open,FileAccess.Read,FileShare.Read)){
+            bool busy=false;
+            try{UpdateInstaller.CheckBinaries(home,launcher);}
+            catch(UpdateInstaller.BusyException e){busy=e.FileName=="asset_viewer_win32.exe";}
+            Check(busy,"launcher identifies the locked game before closing");
+            busy=false;
+            try{UpdateInstaller.Install(home,release,launcher,h=>{throw new Exception("probe while game locked");});}
+            catch(UpdateInstaller.BusyException e){busy=e.FileName=="asset_viewer_win32.exe";}
+            Check(busy,"installer reports a late sharing violation as busy");
+        }
+        Check(oldOk() && personalOk() && File.ReadAllBytes(Path.Combine(cache,"release.zip")).SequenceEqual(zip),
+              "busy game leaves the install and verified download intact");
+        UpdateInstaller.CheckBinaries(home,launcher);
         string target=UpdatePackage.CatalogHash(future);
         Check(target==UpdatePackage.CatalogHash(future.Reverse()) &&
               target!=UpdatePackage.CatalogHash(paths),"stable, exact catalog hash");

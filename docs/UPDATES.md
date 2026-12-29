@@ -12,6 +12,12 @@ The old installer requires 21 specific entries. Its signed transition package co
 
 If an update fails, close other launcher windows and retry. If the old launcher itself cannot run, use the **-Portable.zip** for a fresh installation. The ZIPs without **-Portable** are for the old updater only.
 
+### If Windows reports that asset_viewer_win32.exe is in use
+
+Close the game normally, exit the mod manager and close extra launcher windows. If the game is still listed under **Task Manager → Details**, let it finish closing. If the file stays locked, restart Windows and open only the launcher. Choose **Updates → Check now**, then **Restart and update** when ready.
+
+Older launchers can show **Update failed** again at startup after a failed installation. A manual **Check now** retries that version. If the problem persists, save a copy of `.launcher\updates\failed.txt` before retrying. Remove personal paths before sharing the message. You can also extract the matching **-Portable.zip** to a new folder and select the original game folder there. Keep your existing installation and mods until you have verified the new copy.
+
 ### Updating the x64 movie player build
 
 At startup, portable builds check the latest stable GitHub Release in the background. The launcher, engine and mod manager travel in one package for your edition. The game can run without an internet connection. You can keep using the installed version while a download is in progress.

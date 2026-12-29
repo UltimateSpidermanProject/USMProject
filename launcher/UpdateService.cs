@@ -17,6 +17,7 @@ internal sealed class UpdateService:IDisposable {
     internal DateTime? CheckedAt {get;private set;}
     internal bool Automatic {get;private set;}
     internal UpdatePhase Phase {get;private set;}
+    internal string BusyFile {get;private set;}
     internal RepairResult BuildStatus {get;private set;}
     internal int Percent {get;private set;}
     internal event Action Changed;
@@ -47,6 +48,12 @@ internal sealed class UpdateService:IDisposable {
         // Shown has already acknowledged a successful restart. Wait for the
         // previous installer to release its lock without blocking the window.
         // Source repairs are available on offline starts too.
+        var args=Environment.GetCommandLineArgs();
+        if(args.Length==3 && args[1]=="--rollback" && (args[2]=="busy" || args[2]=="viewer-busy")){
+            if(args[2]=="viewer-busy")BusyFile="asset_viewer_win32.exe";
+            Show(UpdatePhase.Busy);
+            return;
+        }
         if(BuildRepair.IsSource(Game.Home)){
             BuildStatus=await Task.Run(()=>RepairBuild());
             if(disposed)return;
@@ -78,7 +85,7 @@ internal sealed class UpdateService:IDisposable {
     internal async void CheckNow(bool automatic=false){
         if(disposed || pending!=null || Phase==UpdatePhase.Ready)return;
         var source=pending=new CancellationTokenSource();
-        Percent=0;AvailableVersion=null;CheckedAt=null;
+        Percent=0;AvailableVersion=null;CheckedAt=null;BusyFile=null;
         Show(UpdatePhase.Checking);
         IProgress<Tuple<string,int>> progress=new Progress<Tuple<string,int>>(p=>{
             if(disposed || pending!=source)return;
@@ -201,7 +208,7 @@ internal sealed class UpdateService:IDisposable {
     internal bool Apply(){
         if(disposed || Phase!=UpdatePhase.Ready || ready==null)return false;
         try{UpdateInstaller.Launch(ready);return true;}
-        catch(UpdateInstaller.BusyException){Show(UpdatePhase.Busy);}
+        catch(UpdateInstaller.BusyException ex){BusyFile=ex.FileName;Show(UpdatePhase.Busy);}
         catch(Exception){Show(UpdatePhase.Failed);}
         return false;
     }
