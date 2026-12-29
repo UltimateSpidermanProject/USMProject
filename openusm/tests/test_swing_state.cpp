@@ -548,7 +548,7 @@ OPENUSM_TEST(SwingAnchor, indexed_search_preserves_static_anchors_and_ignores_te
     auto scene = wall_scene();
     // Extra buildings in unrelated bins. The central wall spans several bins.
     for (int i = 1; i <= 32; ++i)
-        append_box_surface(scene,{100.0f*i,40,30},{{{20,0,0},{0,40,0},{0,0,1}}});
+        append_box_surface(scene,{100.0f*static_cast<float>(i),40,30},{{{20,0,0},{0,40,0},{0,0,1}}});
     CollisionGrid grid;
     grid.rebuild(scene);
     // A temporary ceiling closer than the real wall must never become an anchor.

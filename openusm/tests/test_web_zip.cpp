@@ -144,7 +144,7 @@ OPENUSM_TEST(WebZip, crawl_motion_lasts_the_square_of_its_duration) {
 
 OPENUSM_TEST(WebZip, either_button_can_start_the_chord_without_firing_a_shot) {
     for (const int fps : {30,60,120,240}) {
-        const float dt = 1.0f/fps;
+        const float dt = 1.0f/static_cast<float>(fps);
         zip::WebShotButton shot;
         CHECK_FALSE(shot.update(true,true,false,dt));
         for (int i = 1; i < fps/15; ++i) CHECK_FALSE(shot.update(false,true,false,dt));
