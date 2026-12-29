@@ -156,9 +156,11 @@ OPENUSM_TEST(Camera, raw_mouse_turns_are_independent_of_packet_size_and_frame_ra
         in.invert_horizontal = inverted;
         SpiderCamera camera;
         camera.place({{0, 1.525f, -4}, {0, 0, 1}, {0, 1, 0}}, in);
+        const float dt = 1.0f/static_cast<float>(hz);
+        const float dx = 120.0f/static_cast<float>(packets);
         for (int i = 0; i < packets; ++i) {
-            apply_mouse_motion(in,120.0f/packets,0,1.0f/hz,sensitivity);
-            camera.advance(in,1.0f/hz);
+            apply_mouse_motion(in,dx,0,dt,sensitivity);
+            camera.advance(in,dt);
         }
         return camera.view().forward;
     };

@@ -147,7 +147,7 @@ void apply_mouse_motion(Input& input, float dx, float dy, float seconds, int sen
     if (!input.mouse_motion) return;
     // Raw mouse counts already measure displacement. Use the PC sensitivity
     // and a 60 Hz reference without a stick dead zone on each input packet.
-    const float scale = (std::clamp(sensitivity,0,100)+1)*0.001f/(60*seconds);
+    const float scale = static_cast<float>(std::clamp(sensitivity,0,100)+1)*0.001f/(60*seconds);
     input.mouse_look = true;
     input.look_x = dx*scale;
     input.look_y = dy*scale;
