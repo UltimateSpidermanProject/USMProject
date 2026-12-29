@@ -70,6 +70,7 @@ namespace UsmModTool.Gui
             if (Ws.Settings["maximized"] == "yes" && !Quiet) WindowState = FormWindowState.Maximized;
             place = Data.All.Count == 0 ? Place.Examples : Place.Library;
             Build();
+            Disposed += (s, e) => CancelTexMods();
             DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop) && question == null) { e.Effect = DragDropEffects.Copy; drop.Visible = true; drop.BringToFront(); } };
             DragLeave += (s, e) => drop.Visible = false;
             DragDrop += (s, e) => { drop.Visible = false; var files = e.Data.GetData(DataFormats.FileDrop) as string[]; BeginInvoke(new Action(() => Guard(() => Dropped(files ?? new string[0])))); };
@@ -296,8 +297,8 @@ namespace UsmModTool.Gui
         }
         internal void ChooseFile()
         {
-            using (var d = new OpenFileDialog { Filter = L.T("USMProject mods") + "|*.zip;mod.json", RestoreDirectory = true, Multiselect = true })
-                if (d.ShowDialog(this) == DialogResult.OK) Import(d.FileNames);
+            using (var d = new OpenFileDialog { Title = L.T("Import a mod"), Filter = L.T("USMProject mods") + " / TexMod|*.zip;mod.json;*.tpf;texmod.def;texmod.log|TexMod|*.tpf;texmod.def;texmod.log", RestoreDirectory = true, Multiselect = true })
+                if (d.ShowDialog(this) == DialogResult.OK) Dropped(d.FileNames);
         }
         internal void ChooseFolder()
         {
@@ -307,9 +308,13 @@ namespace UsmModTool.Gui
         internal void Dropped(string[] files)
         {
             bool Package_(string f) => Directory.Exists(f) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Equals("mod.json", StringComparison.OrdinalIgnoreCase);
-            var mods = files.Where(Package_).ToArray(); var loose = files.Except(mods).ToArray();
+            var mods = files.Where(Package_).ToArray();
+            var other = files.Except(mods).ToArray();
+            var tex = other.Where(TexMod.Accepts).ToArray();
+            var loose = other.Except(tex).ToArray();
             if (mods.Length > 0) Import(mods);
             if (loose.Length > 0) { foreach (var f in loose) Draft.Add(f); Go(Place.Create); }
+            if (tex.Length > 0) QueueTexMods(tex);
         }
         internal void Install(Mod sample)
         {
@@ -320,7 +325,15 @@ namespace UsmModTool.Gui
         }
         internal void Create(Package p)
         {
-            var made = Keeping(() => Ws.Install(p)); Draft = new Draft(); Select(made); Go(Place.Library);
+            var made = Keeping(() => Ws.Install(p)); Draft = new Draft(); Select(made);
+            if (TexModWaiting > 0)
+            {
+                Log(L.F("“{0}” created. It starts off.", made.Title));
+                Go(Place.Create);
+                NextTexMod();
+                return;
+            }
+            Go(Place.Library);
             Say(L.F("“{0}” created. It starts off.", made.Title), L.T("Edit JSON"), () => Edit(Data.All.Single(m => m.Id == made.Id)));
         }
         internal void Remove(Mod m)
@@ -359,7 +372,7 @@ namespace UsmModTool.Gui
                 if (Directory.Exists(Ws.Game)) d.InitialDirectory = Ws.Game;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 var root = Core.Game.Locate(d.FileName) ?? throw new Core.ToolException(L.T("The game is not there. Choose the folder that has USM.exe and the Data folder."));
-                Ws.Game = root; Ws.Settings["game"] = root; Viewer.Reset(null); Build();
+                Ws.Game = root; Ws.Settings["game"] = root; Viewer.Reset(null); TexModGameChanged(); Build();
             }
         }
         internal void Open(string path)
@@ -498,7 +511,7 @@ namespace UsmModTool.Gui
                 using (var p = new Pen(Accent, S(2)) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) using (var path = Rounded(Rectangle.Inflate(ClientRectangle, -S(8), -S(8)), 8)) g.DrawPath(p, path);
                 Theme.Glyph(g, Ic.Import, 40, Accent, new Rectangle(0, Height / 2 - S(70), Width, S(50)));
                 Theme.Text(g, L.T("Drop to add"), Theme.Head, Ink, new Rectangle(0, Height / 2, Width, S(30)), 0);
-                Theme.Text(g, L.T("A ZIP or a folder is imported. A texture, a model or a sound starts a new mod."), Body, Soft, new Rectangle(S(20), Height / 2 + S(34), Width - S(40), S(24)), 0);
+                Theme.Text(g, L.T("Drop a TexMod file to review its textures, or a ZIP or folder to import a mod."), Body, Soft, new Rectangle(S(20), Height / 2 + S(34), Width - S(40), S(24)), 0);
             }
         }
     }

@@ -37,6 +37,11 @@ namespace UsmModTool
             Sandbox = testFolder != null;
             var marker = Path.Combine(repo,"USMProject.edition");
             var edition = File.Exists(marker) ? Safe.Read(marker).TrimStart('\uFEFF').Trim() : "";
+            // Earlier dual-edition portable installs kept game_folder.txt and
+            // the launcher but shipped neither an edition file nor Play.cmd.
+            if (!File.Exists(marker) && !File.Exists(Path.Combine(repo,"Play.cmd")) &&
+                File.Exists(Path.Combine(repo,"USMProject.exe")) && File.Exists(Path.Combine(repo,"game_folder.txt")))
+                edition = "standard";
             portable = edition=="standard" || edition=="original";
             HasRemaster = portable ? edition=="standard" : Sandbox || File.Exists(Path.Combine(repo,@"openusm\tools\remaster_viewer.inl"));
             var tool = testFolder ?? Path.Combine(repo,"modtool");

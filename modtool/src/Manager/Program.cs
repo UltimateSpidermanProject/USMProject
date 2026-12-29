@@ -104,6 +104,7 @@ namespace UsmModTool
                 catch(InvalidDataException) {log.AppendLine("OK · "+msg);return;}
                 throw new InvalidOperationException("No se rechazó · "+msg);
             }
+            TexModTests.Check(root, Pass, Reject);
             var install=Path.Combine(root,"test folder");
             var wiki=Path.Combine(install,"index.html");
             Pass(ViewerPage.WikiLink(wiki,0x0DC218AA,"game")=="https://ultimatespidermanproject.github.io/modding/#q=0x0DC218AA&type=Textures&pack=GAME","wiki online sin archivos locales");
@@ -122,6 +123,12 @@ namespace UsmModTool
                 command.WorkingDirectory==install && command.Arguments=="--play-remaster","Remaster portátil sin fuentes");
             portable.Library.Edition="original";
             Pass(portable.PlayCommand().Arguments=="--play-original","Original en paquete estándar");
+            var oldFolder=Path.Combine(install,"portable");
+            Safe.New(Path.Combine(oldFolder,"USMProject.exe"),Array.Empty<byte>());
+            Safe.New(Path.Combine(oldFolder,"game_folder.txt"),Json.Utf8.GetBytes("PC"));
+            var oldBuild=new Workspace(oldFolder,oldFolder);
+            Pass(oldBuild.HasRemaster && oldBuild.PlayCommand().FileName==Path.Combine(oldFolder,"USMProject.exe"),
+                "Legacy portable folders use the launcher when Play.cmd is absent");
             var classic=Path.Combine(install,"classic");
             Safe.New(Path.Combine(classic,"USMProject.edition"),Json.Utf8.GetBytes("original"));
             var original=new Workspace(classic,classic);
@@ -301,6 +308,7 @@ namespace UsmModTool
                 pass(lib.All.Any(m=>m.Id=="example.texto") && shell.Where==Place.Library,"soltar un ZIP");
                 shell.Dropped(new[]{Path.Combine(lib.All.Single(m=>m.Id=="example.textura").PathName,"sample.png")});
                 pass(shell.Where==Place.Create && shell.Draft.Items.Single().Kind=="texture","soltar una textura empieza un mod");
+                TexModTests.Queue(shell,root,pass);
             }
             int screens=0;
             var problems=new System.Collections.Generic.List<string>();
@@ -316,6 +324,14 @@ namespace UsmModTool
                     if(place==Place.Library) shell.Turn(lib.All.First(m=>m.Fixed.Count==0),!lib.All.First(m=>m.Fixed.Count==0).Enabled);
                     problems.AddRange(Captures.Check(shell).Select(p=>code+" "+w+"x"+h+"@"+scale+" "+place+" "+p));
                     screens++;
+                    if (place==Place.Create)
+                    {
+                        shell.Draft=TexMod.Prepare(TexMod.Load(Path.Combine(root,"texmod","sample.tpf")),null);
+                        shell.Draft.Items.Single().Candidates=new[]{"US_BODY_HIGH", "ALT [GAME]"};
+                        shell.Go(Place.Create);
+                        problems.AddRange(Captures.Check(shell).Select(p=>code+" "+w+"x"+h+"@"+scale+" TexMod "+p));
+                        screens++;
+                    }
                 }
             }
             L.Code="en";ws.Reload();
