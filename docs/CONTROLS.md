@@ -13,6 +13,7 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 | Kick, or Venom's tentacles | E or Left Alt | Y |
 | Web swing, or Venom's leap | Right mouse button or C | RT |
 | Web shot, or Venom's grab | Left mouse button or V | B |
+| Web zip | Both mouse buttons or C + V | RT + B |
 | Combat camera | B | Press the left stick |
 | City map | M | Back |
 | Pause | Esc | Start |
@@ -52,6 +53,9 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 - **Climbing**: hold the key near a wall and use the movement keys. Jump pushes you off.
 - **Combos**: press an attack again during the current one to chain the next.
 - **Web shot**: wraps an enemy. Shoot again to pull, and once more to throw.
+- **Web zip** works when Spider-Man faces a surface his web can reach. Press web swing and web shot together. Either button can go first if the presses overlap within a tenth of a second.
+- **Web to pole** works on an ordinary enemy near a reachable streetlight or power pole. Press jump during the web tie to hang the enemy from it.
+- **Rhino** can be mounted when the prompt appears. Move close and press the wall-climbing button or the web zip combination. While attached, punch to hit or jump to get off. The boss health bar appears in the second phase after the crane sequence.
 - **Feeding**: next to a pedestrian or a weakened enemy, Venom's grab recovers health.
 
 ## Other keys

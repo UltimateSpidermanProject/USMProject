@@ -623,6 +623,38 @@ OPENUSM_TEST(BossGraphCorpus, shocker_fires_every_three_seconds_and_pushes_a_clo
                 far.visits.at(retail_hash("Shockwave_Attack")), near.visits.at(retail_hash("knockback_attack")));
 }
 
+OPENUSM_TEST(BossGraphCorpus, street_boss_cooldowns_run_through_hits_without_attacking_until_release) {
+    const auto* root = std::getenv("OPENUSM_CORPUS");
+    if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the boss graphs");
+    const auto shocker = load(root, "S02_SHOCKER_PACK", "SHOCKER_S02");
+    const auto venom = load(root, "S01_GAMEPLAY_PACK", "venom_s01");
+    CHECK_TRUE(shocker && venom);
+    if (!shocker || !venom) return;
+    ai::EnemyBrain herman(shocker), rival(venom);
+    CHECK_TRUE(herman.set_graph(retail_hash("shocker")));
+    CHECK_TRUE(rival.set_graph(retail_hash("venom_s01_p2")));
+    const auto close = [](auto& in, float) { in.target = {0, 0, 3.0f}; };
+    const auto held = [&](auto& in, float t) {
+        close(in, t);
+        in.can_act = false;
+        in.recovering = true;
+    };
+    const float ranged = herman.shocker().ranged_time;
+    CHECK_EQ(boss_fight(herman, 0.5f, held).shots, 0);
+    CHECK_TRUE(herman.shocker().ranged_time >= ranged + 0.49f);
+    const float recovered = herman.shocker().ranged_time;
+    boss_fight(herman, 0.5f, [&](auto& in, float t) { held(in, t); in.recovering = false; });
+    CHECK_EQ(herman.shocker().ranged_time, recovered);
+    // The hero interrupts Venom while he is about to attack. He may
+    // retaliate on recovery without waiting for a second full idle.
+    boss_fight(rival, 0.1f, close);
+    CHECK_TRUE(rival.venom().attack_time > 0);
+    const float remaining = rival.venom().attack_time;
+    CHECK_EQ(boss_fight(rival, remaining + 0.1f, held).blows, 0);
+    CHECK_TRUE(rival.venom().attack_time <= 0);
+    CHECK_TRUE(boss_fight(rival, 0.2f, close).visits.count(retail_hash("attack_target")) != 0);
+}
+
 OPENUSM_TEST(BossGraphCorpus, rhino_opens_his_window_and_charges_a_climber) {
     const auto* root = std::getenv("OPENUSM_CORPUS");
     if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the boss graphs");

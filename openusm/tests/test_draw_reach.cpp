@@ -63,6 +63,21 @@ OPENUSM_TEST(DrawReach, the_option_only_stretches_the_distances) {
     CHECK_TRUE(!within(prop, {0, 0, 121}, 3));
 }
 
+OPENUSM_TEST(DrawReach, structural_sections_survive_distant_district_promotion) {
+    using Kind = Reach::Kind;
+    const auto facade = terrain({}, 8), tower = terrain({}, 50);
+    const auto shore = sized(Kind::Building, {}, 8, 10);
+    CHECK_TRUE(district_structure(facade) && district_structure(shore));
+    CHECK_EQ(scenery_limit(facade), scenery_limit(tower));
+    CHECK_EQ(scenery_limit(shore), kDistance.back());
+    for (const auto& level : kDrawFar)
+        CHECK_TRUE(scenery_limit(facade) * level.scale >= level.detail);
+    CHECK_TRUE(!district_structure(terrain({}, 7)));
+    CHECK_EQ(scenery_limit(terrain({}, 7)), 100.0f);
+    CHECK_EQ(scenery_limit(sized(Kind::Prop, {}, 8, 10)), 100.0f);
+    CHECK_EQ(terrain_opacity(facade, {0, 0, 200}), 0.0f);
+}
+
 OPENUSM_TEST(DrawReach, the_two_halves_of_a_change_share_their_pixels) {
     using openusm::render::distance_dither;
     CHECK_EQ(distance_dither(0, false), 0u);

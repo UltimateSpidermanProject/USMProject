@@ -110,4 +110,12 @@ struct DelayedButton {
     bool update(bool raw, float seconds, float delay = kButtonDelay) noexcept;
 };
 
+// Give the swing button the same opportunity to join a web shot as the
+// reverse order. A short tap is delivered on release, never discarded.
+struct WebShotButton {
+    float remaining = 0;
+    bool consumed = false;
+    bool update(bool pressed, bool held, bool swing, float seconds) noexcept;
+};
+
 }  // namespace openusm::world::web_zip

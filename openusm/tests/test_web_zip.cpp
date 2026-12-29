@@ -142,6 +142,37 @@ OPENUSM_TEST(WebZip, crawl_motion_lasts_the_square_of_its_duration) {
     CHECK_TRUE(near(half.forward,{0,0.70711f,0.70711f}));
 }
 
+OPENUSM_TEST(WebZip, either_button_can_start_the_chord_without_firing_a_shot) {
+    for (const int fps : {30,60,120,240}) {
+        const float dt = 1.0f/fps;
+        zip::WebShotButton shot;
+        CHECK_FALSE(shot.update(true,true,false,dt));
+        for (int i = 1; i < fps/15; ++i) CHECK_FALSE(shot.update(false,true,false,dt));
+        CHECK_FALSE(shot.update(false,true,true,dt));
+        for (int i = 0; i < fps/4; ++i) CHECK_FALSE(shot.update(false,true,false,dt));
+        CHECK_FALSE(shot.update(false,false,false,dt));
+        CHECK_FALSE(shot.update(false,false,true,dt));
+        CHECK_FALSE(shot.update(true,true,true,dt));
+        CHECK_FALSE(shot.update(false,false,true,dt));
+    }
+}
+
+OPENUSM_TEST(WebZip, single_shot_tap_or_hold_fires_once) {
+    zip::WebShotButton shot;
+    CHECK_FALSE(shot.update(true,true,false,kStep));
+    CHECK_TRUE(shot.update(false,false,false,kStep));
+    CHECK_FALSE(shot.update(false,false,false,kStep));
+    CHECK_FALSE(shot.update(true,true,false,kStep));
+    int shots = 0;
+    for (int i = 0; i < 60; ++i)
+        if (shot.update(false,true,false,kStep)) {
+            CHECK_TRUE(i >= 11 && i <= 12);
+            ++shots;
+        }
+    CHECK_TRUE(shots == 1);
+    CHECK_FALSE(shot.update(false,false,false,kStep));
+}
+
 OPENUSM_TEST(WebZip, buttons_wait_a_tenth_of_a_second) {
     zip::DelayedButton button;
     int steps = 0;

@@ -278,4 +278,21 @@ bool DelayedButton::update(bool raw, float seconds, float delay) noexcept {
     return !(left > 0);
 }
 
+bool WebShotButton::update(bool pressed, bool held, bool swing, float seconds) noexcept {
+    if (held && swing) {
+        remaining = 0;
+        consumed = true;
+        return false;
+    }
+    if (!held) consumed = false;
+    if (consumed) return false;
+    if (pressed) remaining = kButtonDelay;
+    if (remaining <= 0) return false;
+    // Elapsed time predates a newly observed edge.
+    if (!pressed) remaining -= std::max(0.0f,seconds);
+    if (held && remaining > 0) return false;
+    remaining = 0;
+    return true;
+}
+
 }  // namespace openusm::world::web_zip

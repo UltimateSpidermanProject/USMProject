@@ -758,9 +758,10 @@ void EnemyBrain::interrupt(combat::EnemyId self, combat::TokenManager& tokens) {
     jump_.stop();
     if (lift_.running()) static_cast<void>(drop_prop());
     if (move_ || lead_out_) rest();
-    // hit_react goes back to previous_state, which starts again: his idle
-    // counts time_to_attack anew (0x71C7F0).
-    if (!stack_.empty() && stack_.back().state->type == 0x1B2) graph_fresh_ = true;
+    // In S01 a hit can interrupt the idle on every link of the player's
+    // combo. Keep the existing attack deadline. Only an actual entry into
+    // the state (0x71C7F0) starts a new wait. S08 uses the same state.
+    if (!stack_.empty() && stack_.back().state->type == 0x1B2 && venom_.s08) graph_fresh_ = true;
     returned_ = true;
     if (sweeping()) {  // 0x6F6590: a reaction ends the whole laser_sweep
         auto& layer = stack_.back();
@@ -790,6 +791,20 @@ BrainOutput EnemyBrain::step(const BrainInput& in, combat::TokenManager& tokens,
         }
     }
     if (!in.can_act) {
+        // The graph cannot attack during a reaction. Its cooldowns still
+        // run on the actor clock, so rolling away from a punch does not
+        // add the entire roll to Shocker's ranged/knockback delays.
+        if (in.recovering && in.target_alive && !stack_.empty()) {
+            if (venom_.s01 && !venom_.s08 && stack_.back().state->type == 0x1B2)
+                venom_.attack_time -= in.dt;
+            if (graph() == retail_hash("shocker")) {
+                BossSenses senses;
+                senses.dt = in.dt;
+                senses.target_reacting = in.target_reacting;
+                since_attack_ += in.dt;
+                shocker_.tick(senses);
+            }
+        }
         interrupt(in.self, tokens);
         return out;
     }

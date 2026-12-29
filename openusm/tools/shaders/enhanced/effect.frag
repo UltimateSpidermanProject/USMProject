@@ -4,18 +4,23 @@
 #include "beams.glsl"
 #include "material.glsl"
 // Smoke, webs, beacons, glass, decals: drawn over the lit picture.
+// The film pass tests depth without writing it. Reject obscured layers
+// before sampling the particle atlas, especially in S03's smoke plumes.
+layout(early_fragment_tests) in;
 layout(set = 1, binding = 0) uniform sampler2D depths;
 layout(location = 0) out vec4 pixel;
 void main() {
     DrawInfo d = draws[draw];
     Paint p = retail_paint(d);
-    vec3 paint = to_linear(p.color);
     float distance = length(world - S.eye.xyz);
     if (d.spare == 1u) {  // smoke and sparks melt into what they touch
         p.alpha *= smoothstep(0.25, 1.4, distance);  // and never slap the lens
+        if (p.alpha <= 0.0) discard;
         float behind = textureLod(depths, gl_FragCoord.xy * S.size.zw, 0.0).r;
         if (behind > 0.0) p.alpha *= clamp((length(world_at(gl_FragCoord.xy * S.size.zw, behind) - S.eye.xyz) - distance) * 1.8 + 0.12, 0.0, 1.0);
+        if (p.alpha <= 0.0) discard;
     }
+    vec3 paint = to_linear(p.color);
     if (d.surface == kMetal && d.spare == 2u) {  // webs catch the light
         vec3 to = normalize(S.eye.xyz - world);
         float along = pow(max(dot(to, S.sun.xyz) * 0.5 + 0.5, 0.0), 3.0);

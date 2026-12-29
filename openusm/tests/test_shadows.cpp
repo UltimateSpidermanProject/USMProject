@@ -197,6 +197,16 @@ OPENUSM_TEST(Shadows, building_range_depends_on_size) {
     CHECK_FALSE(building_in_range({0, 0, 0}, {251, 0, 0}, big));
 }
 
+OPENUSM_TEST(Atmosphere, remaster_fog) {
+    constexpr float weather = 0.00035f;
+    CHECK_FLOAT(atmosphere::remaster_haze_density(weather, 0), weather);
+    const float close = atmosphere::remaster_haze_density(weather, 20);
+    const float far = atmosphere::remaster_haze_density(weather, 100);
+    CHECK(far > weather);
+    CHECK(close > far);
+    CHECK_FLOAT((close - weather) * (480.0f - 35.0f), 2.3025851f);
+}
+
 OPENUSM_TEST(Atmosphere, distance_fog) {
     CHECK_FLOAT(atmosphere::clip_distance(50), 1050);
     CHECK_FLOAT(atmosphere::clip_distance(1), 119);

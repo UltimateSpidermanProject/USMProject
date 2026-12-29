@@ -64,6 +64,20 @@ struct Reach {
     float radius = 0, limit_squared = 0;
 };
 
+// The extended-distance renderer replaces the skyline per district. Its
+// structural meshes must last as long as that district, including when it
+// switches between a playable sector and its cheaper scenery copy.
+[[nodiscard]] inline bool district_structure(const Reach& reach) noexcept {
+    return reach.kind == Reach::Kind::Building ||
+           (reach.kind == Reach::Kind::Terrain && size_class(reach.radius) >= 11);
+}
+
+[[nodiscard]] inline float scenery_limit(const Reach& reach) noexcept {
+    if (reach.kind == Reach::Kind::Always || district_structure(reach)) return kDistance.back();
+    if (reach.kind == Reach::Kind::Terrain) return kDistance[size_class(reach.radius)];
+    return std::sqrt(reach.limit_squared);
+}
+
 [[nodiscard]] inline Reach terrain(const Vec3& centre, float radius) noexcept {
     return {Reach::Kind::Terrain, centre, radius, 0};
 }

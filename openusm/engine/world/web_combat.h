@@ -206,6 +206,19 @@ enum class WebMove : std::uint8_t { None, Tie, AirWeb, Punch, Kick, Grab, Pole, 
 // VERIFIED.
 inline constexpr float kStrandSeconds = 0.133f;  // 0x937D7C
 inline constexpr float kStrandReach = 10.0f;     // 0x6976C9
+
+// The PC levels have no line anchors marked as poles. Use the high tip
+// of a visible street lamp's arm or a power pole's crossbar instead.
+// Viewer approximation: leave room for the character below the web and
+// pull him up over the remaining animation, while his ALS owns recovery.
+using Point = std::array<float, 3>;
+struct PoleTether {
+    Point tip{}, feet{};
+    float remaining = 0;
+    [[nodiscard]] Point pull(const Point& from, float dt) noexcept;
+};
+[[nodiscard]] std::optional<PoleTether> pole_tether(const Point& from, const Point& tip, float seconds) noexcept;
+
 struct WebStrand {
     bool live = false, released = false;
     float seconds = 0;           // since WEB_START, then since WEB_END

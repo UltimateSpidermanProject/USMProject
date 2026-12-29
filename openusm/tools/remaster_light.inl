@@ -447,7 +447,8 @@
         out.sky_color = hour.sky;
         out.ground_color = hour.ground;
         out.haze = hour.haze;
-        out.haze_density = hour.density;
+        out.haze_density = openusm::world::atmosphere::remaster_haze_density(
+            hour.density, static_cast<int>(options.draw_distance));
         out.exposure = hour.exposure;
         out.wetness = hour.wet;
         out.night = hour.night;

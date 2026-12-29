@@ -8,6 +8,23 @@
 
 namespace openusm::world::web {
 
+std::optional<PoleTether> pole_tether(const Point& from, const Point& tip, float seconds) noexcept {
+    const float dx = tip[0] - from[0], dy = tip[1] - from[1], dz = tip[2] - from[2];
+    if (!(dy >= 3.5f && dx*dx + dy*dy + dz*dz <= kStrandReach*kStrandReach)) return std::nullopt;
+    return PoleTether{tip, {tip[0], tip[1] - 2.5f, tip[2]}, std::max(seconds, kStrandSeconds)};
+}
+
+Point PoleTether::pull(const Point& from, float dt) noexcept {
+    if (remaining <= dt) {
+        remaining = 0;
+        return feet;
+    }
+    Point next = from;
+    for (std::size_t i = 0; i < 3; ++i) next[i] += (feet[i] - from[i]) * (dt / remaining);
+    remaining -= dt;
+    return next;
+}
+
 std::array<std::array<float, 3>, 2> WebStrand::line(const std::array<float, 3>& hand) const noexcept {
     const float t = std::clamp(seconds / kStrandSeconds, 0.0f, 1.0f);
     std::array<float, 3> moving{};

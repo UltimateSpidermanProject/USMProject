@@ -253,6 +253,24 @@ std::optional<std::size_t> pick(const combo::ComboTable& t, std::uint32_t trigge
 
 }  // namespace
 
+OPENUSM_TEST(WebCombat, pole_needs_headroom_and_reach_and_holds_at_the_same_height_at_any_rate) {
+    const web::Point from{0,1,0}, tip{4,7,0};
+    CHECK_FALSE(web::pole_tether(from,{0,3,0},1).has_value());
+    CHECK_FALSE(web::pole_tether(from,{9,7,0},1).has_value());
+    for (const int fps : {30,60,120}) {
+        auto tether = web::pole_tether(from,tip,1.0f);
+        CHECK_TRUE(tether.has_value());
+        if (!tether) return;
+        auto at = from;
+        for (int i = 0; i < fps/2; ++i) at = tether->pull(at,1.0f/static_cast<float>(fps));
+        CHECK_TRUE(std::abs(at[0] - 2.0f) < 0.001f);
+        CHECK_TRUE(std::abs(at[1] - 2.75f) < 0.001f);
+        at = tether->pull(at,1.0f);
+        CHECK_TRUE(at == tether->feet);
+        CHECK_TRUE(tether->pull(at,0.5f) == at);
+    }
+}
+
 OPENUSM_TEST(WebCombatCorpus, spidey_web_rows_and_selection) {
     const auto* root = std::getenv("OPENUSM_CORPUS");
     if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for web combat evidence");
@@ -300,6 +318,7 @@ OPENUSM_TEST(WebCombatCorpus, spidey_web_rows_and_selection) {
     CHECK_EQ(std::string(name(pick(t, 0x4, 0, web::kFdWebTie, -0.5f, true))), std::string("Fd_Web_Punch"));
     CHECK_EQ(std::string(name(pick(t, 0x8, 0, web::kFdWebTie, 0.0f, true))), std::string("Fd_Web_Kick"));
     CHECK_EQ(std::string(name(pick(t, 0x2, 0, web::kFdWebTie, 0.0f, true))), std::string("Fd_Web_Grab"));
+    CHECK_EQ(std::string(name(pick(t, 0x1, 0, web::kFdWebTie, 0.0f, true))), std::string("Web_To_Pole"));
     // After the window closes a punch is no longer a web punch.
     CHECK_TRUE(name(pick(t, 0x4, 0, web::kFdWebTie, 0.5f, true)) != std::string("Fd_Web_Punch"));
 }

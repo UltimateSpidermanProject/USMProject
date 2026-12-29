@@ -59,11 +59,16 @@
     // by going there; TG, under the sea, is taken for the same (INFERENCE). They
     // are drawn when the game puts the hero there, never as a distant view.
     static bool stage_set(const std::string& name) { return name.size() == 2 && name[0] >= 'T'; }
-    // How much of a far building its district is drawing by itself, 0..1.
+    // A bridge or a building on a seam can belong to multiple districts.
+    // Keep its stand-in until the last of those districts has faded in.
     float drawn_in_detail(const CityWalk::FarHomes& homes) const {
-        float most = 0;
-        for (const auto home : homes) if (home < scenery_home.size()) most = std::max(most,scenery_home[home]);
-        return most;
+        if (homes.front() >= scenery_home.size()) return 0;
+        float covered = 1;
+        for (const auto home : homes) {
+            if (home >= scenery_home.size()) break;
+            covered = std::min(covered,scenery_home[home]);
+        }
+        return covered;
     }
 
 #ifdef OPENUSM_HAS_VULKAN
@@ -232,6 +237,11 @@
             for (auto it = scenery.begin(); it != scenery.end(); ++it)
                 if (farthest == scenery.end() || it->second.away > farthest->second.away) farthest = it;
             if (farthest == scenery.end() || farthest->second.away < best+100) return;
+            // The draw list and stand-in coverage were assembled before the
+            // budget check. Invalidate both now, except for a playable sector.
+            const auto district = farthest->first;
+            scenery_near.erase(std::remove(scenery_near.begin(),scenery_near.end(),district),scenery_near.end());
+            if (!walk.sectors.count(district)) scenery_home[district] = 0;
             scenery.erase(farthest);
             return;
         }

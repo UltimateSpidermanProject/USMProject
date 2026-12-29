@@ -217,6 +217,27 @@ OPENUSM_TEST(ComboScore, link_windows_and_range) {
     CHECK_EQ(time_to_signal(p1, retail_hash("Kick1"), 10.5f, 10.0f), -100.0f);
 }
 
+OPENUSM_TEST(ComboScore, melee_can_buffer_a_press_near_contact_only_for_the_current_link) {
+    auto move = make_move("Punch2", 0x1, 0);
+    move.links = {link_window("Punch1", -0.033f, 0.5f)};
+    MoveContext c;
+    c.target = thug_at(2.0f);
+    c.delta = {0,0,2};
+    c.input_word = 0x4 | kDirectionNeutral;
+    c.current_category = retail_hash("Punch1");
+    c.time_to_signal = 0.067f;
+    CHECK_EQ(score_move(move,c), kRejected);
+    c.buffer_melee = true;
+    CHECK_TRUE(score_move(move,c) > 0);
+    c.time_to_signal = 0.101f;
+    CHECK_EQ(score_move(move,c), kRejected);
+    c.time_to_signal = -0.51f;
+    CHECK_EQ(score_move(move,c), kRejected);
+    c.time_to_signal = 0.05f;
+    c.current_category = retail_hash("Kick1");
+    CHECK_EQ(score_move(move,c), kRejected);
+}
+
 OPENUSM_TEST(ComboScore, combat_level_gate) {
     auto m = make_move("Punch4", 0x1, 0);
     m.min_combat_level = 2;
