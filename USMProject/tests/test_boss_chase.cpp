@@ -19,11 +19,45 @@
 #include "test_harness.h"
 #include "world/enemy_ai.h"
 #include "world/prop_throw.h"
+#include "world/rhino_impact.h"
 #include "world/script_actors.h"
 
 namespace {
 using namespace openusm;
 using namespace openusm::world;
+
+OPENUSM_TEST(Rhino, punch_waits_for_attack_and_pushes_only_loose_props_once) {
+    MissionWorld world;
+    auto prop = [&](float x, float kind) {
+        const auto id = world.create_entity({}, "loose", std::nullopt);
+        world.entity(id)->position = {x, 1, 0};
+        world.set_ifc(id, "SD_NUM_5", kind);
+        return id;
+    };
+    const auto near = prop(3, 42), far = prop(-5, 42), outside = prop(8, 42), person = prop(2, 16);
+    RhinoImpact hit;
+    hit.activate("rhino_punch_pound");
+    CHECK_TRUE(hit.advance(0.35f) == RhinoImpact::Effect::None);
+    CHECK_TRUE(hit.advance(0.02f) == RhinoImpact::Effect::Punch);
+    hit.step_props(world, 0.1f);
+    CHECK_FALSE(world.entity(near)->prop_launch.has_value());
+    hit.attack({0, 1, 0});
+    hit.step_props(world, 0.1f);
+    CHECK_TRUE(world.entity(near)->prop_physics && world.entity(near)->prop_launch && world.entity(near)->prop_launch->x == 25);
+    CHECK_FALSE(world.entity(far)->prop_launch.has_value());
+    world.entity(near)->prop_launch.reset();
+    for (int n=0; n<60; ++n) hit.step_props(world, 1.0f/60);
+    CHECK_FALSE(world.entity(near)->prop_launch.has_value());
+    CHECK_TRUE(world.entity(far)->prop_launch && world.entity(far)->prop_launch->x == -25);
+    CHECK_FALSE(world.entity(person)->prop_physics || world.entity(outside)->prop_physics);
+    hit.activate("rhino_pre_pound_cement");
+    hit.attack({});
+    CHECK_TRUE(hit.radius == 0 && hit.advance(0.17f) == RhinoImpact::Effect::None);
+    CHECK_TRUE(hit.advance(0.02f) == RhinoImpact::Effect::Cement);
+    CHECK_TRUE(hit.advance(1) == RhinoImpact::Effect::None);
+    hit.activate("rhino_unpound_cement");
+    CHECK_TRUE(hit.advance(0) == RhinoImpact::Effect::Release);
+}
 
 // A boss of a pack with the lengths of its clips; every clip lets go at 40 %.
 std::shared_ptr<ai::EnemyProfile> boss(const std::string& root, const char* pack, const char* actor) {

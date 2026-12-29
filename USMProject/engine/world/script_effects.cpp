@@ -52,6 +52,9 @@ void ParticleEntities::step(const MissionWorld& world, float seconds, const Find
         const auto& f = entity.facing;
         const float flat = std::sqrt(f.x * f.x + f.z * f.z);
         const float x = flat > 1e-4f ? f.x / flat : 0.0f, z = flat > 1e-4f ? f.z / flat : 1.0f;
+        // A newly visible effect began this frame. A slow frame can span
+        // its entire emission window before it has ever been drawn.
+        const float elapsed = over ? std::min(seconds, 1.0f / 60.0f) : seconds;
         for (auto& play : mine.playing) {
             // The caller's effect table may have grown since the start.
             if (const auto* system = describe(play.effect)) play.live.system = system;
@@ -62,7 +65,7 @@ void ParticleEntities::step(const MissionWorld& world, float seconds, const Find
             // NATIVE: in frames of a thirtieth; retail takes it in one.
             for (float ahead = entity.pre_roll - mine.rolled; ahead > 1e-4f; ahead -= 1.0f / 30.0f)
                 aeps::advance(play.live, std::min(ahead, 1.0f / 30.0f));
-            aeps::advance(play.live, seconds);
+            aeps::advance(play.live, elapsed);
         }
         mine.rolled = entity.pre_roll;
         mine.playing.erase(std::remove_if(mine.playing.begin(), mine.playing.end(),

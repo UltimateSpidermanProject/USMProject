@@ -53,7 +53,7 @@ if(!$Portable -and $Cover){
 $versionSource = New-ProductVersionSource
 try {
     $opts += $versionSource
-    & $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
+    & $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\PerformanceDialog.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
     if($LASTEXITCODE){ throw "Could not compile USMProject.exe (exit code $LASTEXITCODE)." }
     if ($Sign) { Set-PublisherSignature -Path $exe @publisher }
 } finally {

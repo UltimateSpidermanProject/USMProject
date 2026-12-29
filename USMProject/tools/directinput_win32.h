@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controller_state.h"
+#include "cost_span.h"
 
 #include <algorithm>
 #include <array>
@@ -148,6 +149,7 @@ class DirectInputPads {
         return DIENUM_CONTINUE;
     }
     bool scan() {
+        const CostSpan timing("pad_discover");
         if (!input_) {
             void* api = nullptr;
             if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,&api,nullptr))) return false;

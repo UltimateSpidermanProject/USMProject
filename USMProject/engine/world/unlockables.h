@@ -60,7 +60,7 @@ inline constexpr std::uint32_t kSvUnlockablesEntered = 0x358;  // g_unlockables_
 
 struct UnlockState {
     std::array<float, kCharacterCount> chars{};
-    std::array<float, kConceptCount> concept{};
+    std::array<float, kConceptCount> concept_art{};
     std::array<float, kLandmarkCount> landmark{};
     std::array<float, kCoverCount> covers{};
     std::array<float, kCostumeCount> costumes{};
@@ -71,7 +71,7 @@ struct UnlockState {
     [[nodiscard]] bool costume(std::size_t i) const noexcept { return i < costumes.size() && on(costumes[i]); }
     [[nodiscard]] bool cover(std::size_t i) const noexcept { return i < covers.size() && on(covers[i]); }
     [[nodiscard]] bool landmark_on(std::size_t i) const noexcept { return i < landmark.size() && on(landmark[i]); }
-    [[nodiscard]] bool concept_on(std::size_t i) const noexcept { return i < concept.size() && on(concept[i]); }
+    [[nodiscard]] bool concept_on(std::size_t i) const noexcept { return i < concept_art.size() && on(concept_art[i]); }
 
     // Save hooks: the floats of one game-variable array (kGvArrays order).
     [[nodiscard]] float* array(std::size_t gv) noexcept;

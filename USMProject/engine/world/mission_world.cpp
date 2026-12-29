@@ -553,6 +553,10 @@ void MissionWorld::raise_all_event(chuck::Thread&, std::uint32_t signal) {
 
 void MissionWorld::raise(const std::string& signal, EntityHandle source) { dispatch(retail_signal_hash(signal), source); }
 
+void MissionWorld::raise_signal(std::uint32_t signal, EntityHandle source) {
+    if (signal) dispatch(signal, source);
+}
+
 void MissionWorld::say(EntityHandle speaker, GabKind kind, const std::string& name, int mode, int priority) {
     auto& box = voices_[speaker];
     box.queue.push_back({retail_hash(name), static_cast<GabMode>(std::clamp(mode, 0, 2)),

@@ -47,7 +47,9 @@ OPENUSM_TEST(V12Hallway, v12_uses_the_spawned_door_after_purge) {
     e.position={1.400011f,-100.0f,3209.226074f};
     door.purged("ZG_INT_B",objects);
     CHECK_FALSE(door.update(objects));
+    CHECK_FALSE(door.owns(315));
     door.purged("ZG_INT_C",objects);
+    CHECK_TRUE(door.owns(315));
     CHECK_TRUE(door.update(objects));
     CHECK_FALSE(door.update(objects));
     CHECK_EQ(door.faces().size(),std::size_t{12});
@@ -61,6 +63,7 @@ OPENUSM_TEST(V12Hallway, v12_uses_the_spawned_door_after_purge) {
     e.solid=false;
     CHECK_TRUE(door.update(objects));
     CHECK_FALSE(door.active());
+    CHECK_TRUE(door.owns(315));
     e.solid=true;
     e.facing={1,0,0};
     CHECK_TRUE(door.update(objects));
@@ -70,6 +73,7 @@ OPENUSM_TEST(V12Hallway, v12_uses_the_spawned_door_after_purge) {
     CHECK_TRUE(added==door.faces());
     objects.clear();
     CHECK_TRUE(door.update(objects));
+    CHECK_FALSE(door.owns(315));
     CHECK_FALSE(door.active());
     CHECK_FALSE(door.update(objects));
 }

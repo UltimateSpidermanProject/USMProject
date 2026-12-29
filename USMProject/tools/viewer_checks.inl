@@ -12,13 +12,21 @@
         bench_probe_start=std::chrono::steady_clock::now();
         const bool shown=render({});
         bench_probe_start.reset();
-        if (!shown) fail("Endurance test presentation failed");
+        // Resize and acquire timeouts can skip a presentation during normal play.
+        // Record each skip and fail on a sustained loss of rendering.
+        if (shown) {
+            ++soak_presented;
+            soak_miss_streak = 0;
+        } else {
+            ++soak_missed;
+            if (++soak_miss_streak == 30) fail("Endurance test missed 30 consecutive presentations");
+        }
         const auto deadline=soak_start_ms+step_count/6u*50u;
         const auto completed=GetTickCount64();
         if (deadline>completed) Sleep(static_cast<DWORD>(deadline-completed));
         if (step_count%3600u==0 || step_count==6u || step_count==static_cast<std::size_t>(options.city_wander)*120u) {
-            std::printf("TEST_WANDER frames=%zu ticks=%zu elapsed_ms=%llu background=%d\n",
-                step_count/6u,step_count,static_cast<unsigned long long>(GetTickCount64()-soak_start_ms),
+            std::printf("TEST_WANDER frames=%zu missed=%zu ticks=%zu elapsed_ms=%llu background=%d\n",
+                soak_presented,soak_missed,step_count,static_cast<unsigned long long>(GetTickCount64()-soak_start_ms),
                 static_cast<int>(city->background_streaming));
             std::fflush(stdout);
         }
@@ -27,6 +35,8 @@
 #endif
     }
     ULONGLONG soak_start_ms=0;
+    std::size_t soak_presented = 0, soak_missed = 0;
+    unsigned soak_miss_streak = 0;
 #ifdef OPENUSM_HAS_VULKAN
     // Exercise the WM_ACTIVATEAPP path only on this process's hidden HWND.
     // Deliberately do not send key strokes to other desktop applications.

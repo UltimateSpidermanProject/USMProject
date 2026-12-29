@@ -1639,6 +1639,13 @@ PcanimPreview build_generic(PcmeshBytes bank_data, const PcanimClip& clip, Pcmes
             joint_bones.push_back(bone);
             out.joints.push_back({retail_hash(name),{}});
         }
+    if (u32(skeleton,8) == retail_hash("JOHNNY_STORM"))
+        for (const char* name : {"Bip01 Spine","Bip01 L Toe0","Bip01 R Toe0","Bip01 L Clavicle","Bip01 R Clavicle",
+                                 "Bip01 L UpperArm","Bip01 R UpperArm","Bip01 L ForeTwist1","Bip01 R ForeTwist1"})
+            if (const auto bone = generic_bone(skeleton,rig,retail_hash(name)); bone != kNone) {
+                joint_bones.push_back(bone);
+                out.joints.push_back({retail_hash(name),{}});
+            }
     std::vector<Matrix> deformation(bone_count);
     GenericTail tail;
     for_each_generic_pose(data,rig,[&](const auto& matrices) {
@@ -2249,6 +2256,35 @@ PcanimPreview build(PcmeshBytes bank_data, const PcanimBank& bank, std::size_t c
     }
     if (torso)  // pelvis, spine, spine1, spine2, neck, head
         if (const auto low = u32(shape,0x5c); low < mapped.size() && mapped[low]) tell("BIP01 SPINE",low);
+    if (target_identity == retail_hash("JOHNNY_STORM")) {
+        if (legs.bones.size() == 8) {
+            tell("Bip01 L Toe0",legs.bones[3].index);
+            tell("Bip01 R Toe0",legs.bones[7].index);
+        }
+        if (arm_ik.slot != kNone) {
+            const auto info = directory_item(shapes,arm_ik.shape,skel_count);
+            for (std::size_t side = 0; side < 2; ++side) {
+                const auto tell_joint = [&](const char* name, std::size_t offset) {
+                    const auto index = u32(info,offset);
+                    if (index < mapped.size() && mapped[index]) tell(name,index);
+                };
+                tell_joint(side ? "Bip01 R Clavicle" : "Bip01 L Clavicle",0xc0+side*4);
+                tell_joint(side ? "Bip01 R UpperArm" : "Bip01 L UpperArm",0xd0+side*4);
+                tell_joint(side ? "Bip01 R ForeTwist1" : "Bip01 L ForeTwist1",0xe0+side*8);
+            }
+        } else if (arm.slot != kNone) {
+            const auto info = directory_item(shapes,arm.shape,skel_count);
+            for (std::size_t side = 0; side < 2; ++side) {
+                const auto tell_joint = [&](const char* name, std::size_t offset) {
+                    const auto index = u32(info,offset);
+                    if (index < mapped.size() && mapped[index]) tell(name,index);
+                };
+                tell_joint(side ? "Bip01 R Clavicle" : "Bip01 L Clavicle",0x90+side*16);
+                tell_joint(side ? "Bip01 R UpperArm" : "Bip01 L UpperArm",0x94+side*16);
+                tell_joint(side ? "Bip01 R ForeTwist1" : "Bip01 L ForeTwist1",0xb0+side*8);
+            }
+        }
+    }
     for (const auto& whip : whips) out.joints.push_back({whip.first,{}});
     std::array<std::size_t,12> tube_bones{};
     bool has_tube_bones = false;

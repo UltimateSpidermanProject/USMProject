@@ -1,12 +1,8 @@
-// NATIVE: only scene textures replaced by the mod resolver have a mip chain.
+// Generate the remaining levels of a scene texture on the upload queue.
 // The caller already put level zero in TRANSFER_DST and copied its RGBA bytes.
 // Leave level zero for the normal batch barrier and finish all smaller levels here.
-static unsigned mods_levels(VkPhysicalDevice gpu,VkExtent2D extent) {
-    VkFormatProperties caps{};
-    vkGetPhysicalDeviceFormatProperties(gpu,VK_FORMAT_R8G8B8A8_UNORM,&caps);
-    constexpr VkFormatFeatureFlags need=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT|
-                                         VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    if ((caps.optimalTilingFeatures&need)!=need) return 1;
+static unsigned scene_mip_levels(bool supported,VkExtent2D extent) {
+    if (!supported) return 1;
     unsigned count=1;
     for (unsigned d=std::max(extent.width,extent.height); d>1; d/=2) ++count;
     return count;

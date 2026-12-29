@@ -205,6 +205,10 @@ bool BinkMovie::open(const std::filesystem::path& install, const wchar_t* name) 
 void BinkMovie::mute() { if (state) state->mute(); }
 std::uint64_t BinkMovie::audio_samples() const { return state ? state->samples : 0; }
 
+double BinkMovie::caption_seconds() const noexcept {
+    return state && decoded ? (decoded-1)*state->seconds_per_frame : 0;
+}
+
 bool BinkMovie::wait() const {
     // Absolute deadlines avoid accumulating render latency. Hold the last
     // picture for one full frame before allowing the caller to close it.

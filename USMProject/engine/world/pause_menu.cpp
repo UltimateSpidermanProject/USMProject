@@ -440,6 +440,12 @@ void PauseMenu::root_cross(const Context& context) {
             commands_.push_back(Command::ReturnToBugle);
         } else start_transition(21);
         break;
+    case kPhotoSlot:
+        if (context.photo_available) {
+            sounds_.push_back(Sound::PsAccept);
+            commands_.push_back(Command::PhotoMode);
+        }
+        break;
     default: break;
     }
 }
@@ -504,11 +510,17 @@ void PauseMenu::input(Button button, const Context& context) {
         if (dialog_) return;
         // OnUp 0x61BD00 / OnDown 0x61BE10: wrap 0..9, skip 8 when 0x5BAF50.
         const int step = button == Button::Up ? -1 : 1;
-        int next = selected_;
+        const int slots = context.photo_available ? kRootSlots+1 : kRootSlots;
+        // Insert Photo Mode ahead of the optional recovery/blank slot.
+        const auto slot_at = [&](int index) {
+            if (!context.photo_available || index < kRootSlots-1) return index;
+            return index == kRootSlots-1 ? kPhotoSlot : kRootSlots-1;
+        };
+        int next = slot_at(selected_);
         do {
-            next = (next+step+kRootSlots)%kRootSlots;
-        } while (next == 8 && context.hero_switch_blocked);
-        selected_ = next;
+            next = (next+step+slots)%slots;
+        } while (slot_at(next) == 8 && context.hero_switch_blocked);
+        selected_ = slot_at(next);
         sounds_.push_back(Sound::PsUdScroll);
         break;
     }

@@ -1,7 +1,11 @@
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "controller_win32.h"
 #include <xinput.h>
+#include "cost_span.h"
 #include "directinput_win32.h"
 
 namespace openusm::pad {
@@ -16,6 +20,7 @@ WindowsControllers::WindowsControllers() = default;
 WindowsControllers::~WindowsControllers() = default;
 
 const Selection& WindowsControllers::poll(HWND window, ULONGLONG now) {
+    const CostSpan timing("pad_poll");
     if (!devices) devices = std::make_unique<Devices>();
     selection.begin();
     bool native = false;

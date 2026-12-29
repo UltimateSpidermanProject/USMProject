@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 #include "world/sound_mix.h"
 #include "format/wave_bank.h" // in-memory disc audio
@@ -49,6 +50,8 @@ public:
     // length of the new line in seconds, 0 when the banks do not hold it.
     float say(std::uint32_t speaker, std::uint32_t hash, const Point* at = nullptr);
     void hush(std::uint32_t speaker);
+    // Active audible speech, with scripted voices preferred over idle city barks.
+    std::vector<std::uint32_t> dialogue_hashes() const;
     void stop(AudioLayer layer);
     bool play_playlist(std::shared_ptr<const openusm::format::WavePcm> pcm);
     bool play_bonus_pcm(std::shared_ptr<const openusm::format::WavePcm> pcm); // disc audio

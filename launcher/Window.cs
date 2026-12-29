@@ -234,8 +234,7 @@ sealed partial class MenuWindow:Form {
             case TextId.Details:if(File.Exists(Game.Report))Process.Start(new ProcessStartInfo(Game.Report){UseShellExecute=true});return;
             case TextId.Diagnostics:
                 try{
-                    Directory.CreateDirectory(Game.Diagnostics);
-                    Process.Start(new ProcessStartInfo(Game.Diagnostics){UseShellExecute=true});
+                    using(var dialog=new PerformanceDialog())dialog.ShowDialog(this);
                 }catch(Exception error){status=error.GetBaseException().Message;Invalidate();}
                 return;
             case TextId.Exit:Close();return;
