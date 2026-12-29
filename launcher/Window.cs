@@ -535,6 +535,27 @@ sealed partial class MenuWindow:Form {
         }
     }
     void KeyHint(Graphics g,int x,int y,int width,string key,string label){
+        if(padHints && key!="Esc"){
+            float cx=x+width*0.5f,cy=y+13;
+            bool sony=pad.LastLayout==LauncherPad.Layout.PlayStation;
+            Color ink=sony?(key=="\u00d7"?Color.FromArgb(112,188,255):Color.FromArgb(255,103,119)):
+                      pad.LastLayout==LauncherPad.Layout.Nintendo?White:
+                      key=="A"?Color.FromArgb(128,229,80):Color.FromArgb(255,94,80);
+            using(var fill=new SolidBrush(Color.FromArgb(10,17,33)))g.FillEllipse(fill,cx-14,cy-14,28,28);
+            using(var pen=new Pen(ink,2.1f)){
+                g.DrawEllipse(pen,cx-14,cy-14,28,28);
+                if(sony && key=="\u00d7"){
+                    g.DrawLine(pen,cx-5,cy-5,cx+5,cy+5);
+                    g.DrawLine(pen,cx+5,cy-5,cx-5,cy+5);
+                }else if(sony)g.DrawEllipse(pen,cx-6,cy-6,12,12);
+                else using(var face=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel))
+                    using(var brush=new SolidBrush(ink))
+                    using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+                        g.DrawString(key,face,brush,new PointF(cx,cy),fmt);
+            }
+            Label(g,label,x+width+9,y+3,17,White,false);
+            return;
+        }
         Fill(g,Color.FromArgb(211,2,7,19),x,y,width,26);
         using(var pen=new Pen(Color.FromArgb(210,Selection),1.3f))g.DrawRectangle(pen,x,y,width,26);
         Fill(g,accent,x+1,y+3,1.5f,20);

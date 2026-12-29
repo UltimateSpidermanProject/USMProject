@@ -6433,6 +6433,32 @@ std::string named_buttons(std::string_view text) {
     const bool keys = std::any_of(names.begin(),names.end(),[](const auto& name) { return name.first == openusm::world::kMoveToken; });
     auto out = openusm::world::control_texts(text,{!keys,false});
     if (out.find('~') == std::string::npos) return out;
+    if (!keys) {
+        // Font 3 is the game's icon atlas. Resolve the bound pad position
+        // exactly once so swapping two actions never remaps a glyph twice.
+        static constexpr std::pair<std::string_view,std::string_view> icons[]{
+            {"A","~cross"},{"B","~circle"},{"X","~square"},{"Y","~triangle"},
+            {"LB","~l1"},{"RB","~r1"},{"LT","~l2"},{"RT","~r2"},
+            {"L3","~click_left_stick"},{"R3","~click_right_stick"},
+            {"START","~start"},{"BACK","~select"}
+        };
+        std::string rendered;
+        for (std::string_view rest=out; !rest.empty();) {
+            bool replaced=false;
+            if (rest.front()=='~') for (const auto& [token,label] : names) {
+                if (rest.substr(0,token.size())!=token) continue;
+                for (const auto& [key,glyph] : icons) if (label==key) {
+                    rendered+=glyph;
+                    rest.remove_prefix(token.size());
+                    replaced=true;
+                    break;
+                }
+                break;
+            }
+            if (!replaced) {rendered+=rest.front(); rest.remove_prefix(1);}
+        }
+        return rendered;
+    }
     for (const auto& [token,label] : names)
         for (auto at = out.find(token); at != std::string::npos; at = out.find(token,at+label.size()+2))
             out.replace(at,token.size(),"\""+label+"\"");
@@ -15283,6 +15309,20 @@ struct App {
     openusm::world::RumbleManager rumble;
     std::optional<openusm::world::RumbleManager> rumble_saved;
     openusm::pad::WindowsControllers controllers;
+    using PromptLayout=openusm::pad::PromptLayout;
+    PromptLayout prompt_layout=PromptLayout::Keyboard;
+    std::optional<POINT> prompt_cursor;
+    bool pad_prompts() const { return prompt_layout!=PromptLayout::Keyboard; }
+    void show_prompts(PromptLayout layout) {
+        if (prompt_layout==layout) return;
+        prompt_layout=layout;
+        if (frontend) frontend->dirty=true;
+    }
+    CityPadInput poll_player_pad(CityGamepad& device, ULONGLONG now) {
+        auto input=device.poll(controllers,window,now);
+        show_prompts(controllers.prompts(prompt_layout));
+        return input;
+    }
     openusm::pad::Navigation menu_navigation;
     std::optional<DWORD> rumble_pad;
     std::uint16_t rumble_speed = 0;
@@ -16266,7 +16306,7 @@ struct App {
         // A real-time cutscene hides the gameplay HUD.
         const bool cinematic = walk.igc && (!walk.igc->cut || walk.igc->cut->hide_hud);
         const auto now = GetTickCount64();
-        const bool controller = controllers.connected();
+        const bool controller = pad_prompts();
         const auto combo_word = !walk.combo_words[0].empty() ? walk.combo_words_state.shown : -1;
         const auto* script = script_state();
         // enable_mini_map 0x672B60.
@@ -17968,6 +18008,7 @@ struct App {
         if (!mouse_captured || !city || cut_holds() || mission_movie || city->death || city->zoom_map.active() ||
             GetRawInputData(handle,RID_INPUT,&input,&size,sizeof(RAWINPUTHEADER)) == UINT(-1) ||
             input.header.dwType != RIM_TYPEMOUSE || (input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) return;
+        if (input.data.mouse.lLastX || input.data.mouse.lLastY) show_prompts(PromptLayout::Keyboard);
         city->camera.mouse_x += static_cast<float>(input.data.mouse.lLastX);
         city->camera.mouse_y += static_cast<float>(input.data.mouse.lLastY);
     }
@@ -21332,8 +21373,9 @@ struct App {
         env.graph = &walk.traffic_graph;
         env.signals = &walk.traffic_signals;
         // A player can face away from the camera while looking back down a street.
-        if (shadow_planes_valid) env.visible = [this](const Vec& p) {
-            return !box_outside({p[0]-0.5f,p[1]-0.2f,p[2]-0.5f,p[0]+0.5f,p[1]+2.0f,p[2]+0.5f},shadow_planes);
+        if (population_planes_valid) env.visible = [this](const Vec& p) {
+            // Include a margin for a moving camera between simulation and draw.
+            return !box_outside({p[0]-2,p[1]-1,p[2]-2,p[0]+2,p[1]+3,p[2]+2},population_planes);
         };
         for (const auto& item : walk.sectors) env.cells.push_back({item.first,&item.second.paths});
         for (const auto& car : walk.traffic)
@@ -26024,6 +26066,9 @@ struct App {
         car.model = model;
         car.paint = paint;
     }
+    bool traffic_in_view(const Vec& p) const {
+        return population_planes_valid && !box_outside({p[0]-5,p[1]-2,p[2]-5,p[0]+5,p[1]+4,p[2]+5},population_planes);
+    }
     // On the nearest free marker of the hero's district (world/parked_cars.h).
     bool park_city_car(CityTrafficCar& car) {
         auto& walk = *city;
@@ -26034,6 +26079,8 @@ struct App {
         });
         if (own == walk.sectors.end()) return false;
         auto spots = own->second.parking;
+        if (population_planes_valid) for (auto& marker : spots)
+            if (traffic_distance(at,marker.position)<46 || traffic_in_view(marker.position)) marker.taken=true;
         for (const auto& other : walk.traffic)
             if (other.active && other.parked && other.parked->first == own->first && other.parked->second < spots.size())
                 spots[other.parked->second].taken = true;
@@ -26058,7 +26105,7 @@ struct App {
         auto& walk = *city;
         const auto& hero = walk.hero.body.position;
         const auto& lanes = walk.traffic_graph.lanes;
-        float best = 85;
+        float best = population_planes_valid ? 130.0f : 85.0f;
         for (std::size_t lane_index = 0; lane_index < lanes.size(); ++lane_index) {
             const auto& lane = lanes[lane_index];
             for (std::size_t j = 1; j < lane.nodes.size(); ++j) {
@@ -26067,17 +26114,14 @@ struct App {
                 if (traffic_distance(a,b) < 5) continue;
                 const Vec point{(a[0]+b[0])*0.5f,(a[1]+b[1])*0.5f,(a[2]+b[2])*0.5f};
                 const float range = traffic_distance(hero,point);
-                if (range < (shadow_planes_valid ? 24.0f : 13.0f) || range >= best) continue;
-                if (range < 65.0f && shadow_planes_valid &&
-                    !box_outside({point[0]-3,point[1]-1,point[2]-3,point[0]+3,point[1]+3,point[2]+3},shadow_planes))
-                    continue;
+                if (range < (population_planes_valid ? 60.0f : 13.0f) || range >= best || traffic_in_view(point)) continue;
                 const bool occupied = std::any_of(walk.traffic.begin(),walk.traffic.end(),[&](const auto& other) {
                     return &car != &other && other.active && !other.parked &&
                         (other.lane == lane_index || traffic_distance(other.position,point) < 8);
                 });
                 if (occupied) continue;
                 const auto ground = traffic_floor(point);
-                if (!ground) continue;
+                if (!ground || traffic_in_view({point[0],*ground,point[2]})) continue;
                 best = range;
                 renew_city_car(car);
                 car.position = {point[0],*ground,point[2]};
@@ -26384,8 +26428,8 @@ struct App {
         const float density = city_density();
         std::size_t driving = 0, parked = 0, on_screen = 0;
         const auto in_sight = [&](const CityTrafficCar& car) {
-            return shadow_planes_valid && !box_outside({car.position[0]-3,car.position[1]-1,car.position[2]-3,
-                                                        car.position[0]+3,car.position[1]+3,car.position[2]+3},shadow_planes);
+            return population_planes_valid && !box_outside({car.position[0]-3,car.position[1]-1,car.position[2]-3,
+                                                        car.position[0]+3,car.position[1]+3,car.position[2]+3},population_planes);
         };
         for (const auto& car : walk.traffic) {
             if (!car.active || car.script) continue;
@@ -26405,14 +26449,16 @@ struct App {
                 continue;
             }
             if (car.active && car.parked) {
-                if (!walk.sectors.count(car.parked->first) || openusm::world::parking_left(car.position,walk.hero.body.position)) {
+                if (!walk.sectors.count(car.parked->first) ||
+                    (openusm::world::parking_left(car.position,walk.hero.body.position) &&
+                     (!in_sight(car) || traffic_distance(car.position,walk.hero.body.position)>165))) {
                     car.active = false;
                     --parked;
                 }
                 continue;
             }
             if (car.active && (car.dead_end || openusm::world::traffic_must_cull(driving+parked,density)) &&
-                !culled_this_frame && shadow_planes_valid && !in_sight(car)) {
+                !culled_this_frame && population_planes_valid && !in_sight(car)) {
                 car.active = false;
                 culled_this_frame = true;
                 --driving;
@@ -26428,7 +26474,7 @@ struct App {
             if (car.active && refresh) {
                 const Vec lane_point{car.position[0],car.position[1]-car.ground_offset,car.position[2]};
                 const auto ground = traffic_floor(lane_point);
-                if (traffic_distance(car.position,walk.hero.body.position) > 95 || !ground)
+                if (traffic_distance(car.position,walk.hero.body.position) > (in_sight(car) ? 175 : 145) || !ground)
                     car.active = false;
                 else
                     car.ground_offset = *ground-lane_point[1];
@@ -27755,12 +27801,13 @@ struct App {
     }
     ButtonNames button_names() const {
         ButtonNames out;
-        const bool pad = controllers.connected();
+        const bool pad = pad_prompts();
         const auto key = [&](std::uint16_t dik) { return binding_label({1,dik}); };
         if (front_overlay()) {
-            out = {{"~cross",pad ? "A" : key(28)},{"~triangle",pad ? "B" : key(1)},
+            if (pad) return {{"~cross","A"},{"~triangle","B"},{"~start","START"}};
+            out = {{"~cross",key(28)},{"~triangle",key(1)},
                    {"~updown",key(200)+" & "+key(208)},{"~both_lr",key(203)+" & "+key(205)},
-                   {"~start",pad ? "START" : key(28)}};
+                   {"~start",key(28)}};
             if (!pad) out.emplace_back("~move",move_keys());
             return out;
         }
@@ -28679,7 +28726,7 @@ struct App {
         pause_step();
         if (front.page == FrontPage::Legal && now-front.entered >= 4000) advance_startup_movies();
         const bool focused = GetForegroundWindow() == window && !options.hidden;
-        const auto pad = focused ? front.gamepad.poll(controllers,window,now) : CityPadInput{};
+        const auto pad = focused ? poll_player_pad(front.gamepad,now) : CityPadInput{};
         if (front.page == FrontPage::Credits) {
             // N22: 0x633500 scrolls by rate*dt: -75, -350 / +350 past 0.3 on
             // the axis (INFERENCE: down = forward). dt is capped at 0.25 s
@@ -29024,6 +29071,8 @@ struct App {
     std::size_t bounds_frame = 0;
     std::array<std::array<float,4>,5> shadow_planes{};
     bool shadow_planes_valid = false;
+    std::array<std::array<float,4>,5> population_planes{};
+    bool population_planes_valid=false;
     // Building shadow volumes of the resident districts, rebuilt when that
     // set changes; one entry per box with its first vertex.
     std::vector<Vec> shadow_volume_vertices;
@@ -29857,6 +29906,12 @@ struct App {
         if (!pause_over_world()) fail("The pause menu did not keep the game visible");
         if (options.hidden && std::getenv("OPENUSM_TEST_DISPLAY")) frame(L"test-resize"); // finish resizing before cache assertions
         frame(L"pause");
+        show_prompts(PromptLayout::Xbox);
+        if (named_buttons("~cross ~triangle")!="~cross ~circle") fail("Pause button glyphs missing");
+        frame(L"pause-controller");
+        show_prompts(PromptLayout::Keyboard);
+        if (named_buttons("~cross").find('~')!=std::string::npos) fail("Pause keyboard hint did not return");
+        frame(L"pause-keyboard");
 #ifdef OPENUSM_HAS_VULKAN
         if (vulkan_view->has_frozen_world(width,height)) {
             frame(L"pause-cached");
@@ -44597,7 +44652,7 @@ struct App {
                 pad = walk.gamepad.sample(*test_pad);
             } else if (GetForegroundWindow()==window) {
                 walk.gamepad.layout = &bindings;
-                pad = walk.gamepad.poll(controllers,window,GetTickCount64());
+                pad = poll_player_pad(walk.gamepad,GetTickCount64());
             }
             if (pad.confirm_pressed) campaign_key(VK_RETURN);
             return;
@@ -44625,7 +44680,7 @@ struct App {
         if (walk.campaign && (walk.campaign->progress.failed || walk.campaign->progress.complete)) {
             walk.camera.clear_look_input();
             if (GetForegroundWindow() == window) {
-                const auto pad = walk.gamepad.poll(controllers,window,GetTickCount64());
+                const auto pad = poll_player_pad(walk.gamepad,GetTickCount64());
                 if (pad.confirm_pressed) campaign_key(VK_RETURN);
                 if (pad.physical_pressed & XINPUT_GAMEPAD_B) campaign_key('N');
                 if (pad.physical_pressed & XINPUT_GAMEPAD_DPAD_LEFT) campaign_key(VK_LEFT);
@@ -44708,7 +44763,7 @@ struct App {
         } else if (focused) {
             const bool connected = controllers.connected();
             walk.gamepad.layout = &bindings;
-            pad = walk.gamepad.poll(controllers,window,now);
+            pad = poll_player_pad(walk.gamepad,now);
             if (connected != controllers.connected()) title();
             apply_city_gamepad(pad,static_cast<float>(elapsed));
         }
@@ -47500,6 +47555,12 @@ struct App {
         }
         shadow_planes = planes;
         shadow_planes_valid = cull;
+        // Traffic visibility is independent of the renderer's culling toggle.
+        // Preserve the last gameplay camera across comic panel overlays.
+        if (city && regions.empty() && insets.empty()) {
+            population_planes=cull ? planes : frustum_planes(frame.camera);
+            population_planes_valid=true;
+        }
         culled_batches = 0;
         const auto shadows = plan_city_shadows(options.shadow_detail >= 3);
         for (const auto& item : shadows.projected) {
@@ -49363,6 +49424,17 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
     }
     if (!app) return DefWindowProcW(window, message, wparam, lparam);
+    if (message==WM_KEYDOWN || message==WM_SYSKEYDOWN || message==WM_LBUTTONDOWN ||
+        message==WM_RBUTTONDOWN || message==WM_MBUTTONDOWN || message==WM_XBUTTONDOWN || message==WM_MOUSEWHEEL)
+        app->show_prompts(openusm::pad::PromptLayout::Keyboard);
+    if (message==WM_MOUSEMOVE && !app->mouse_captured) {
+        const POINT point{GET_X_LPARAM(lparam),GET_Y_LPARAM(lparam)};
+        const auto& last=app->prompt_cursor;
+        if (!last || std::abs(point.x-last->x)+std::abs(point.y-last->y)>3) {
+            if (last) app->show_prompts(openusm::pad::PromptLayout::Keyboard);
+            app->prompt_cursor=point;
+        }
+    }
     switch (message) {
     case WM_EXITSIZEMOVE:
         if (RECT now{}; GetClientRect(window,&now) && (static_cast<UINT>(now.right) != app->sized_from[0] ||

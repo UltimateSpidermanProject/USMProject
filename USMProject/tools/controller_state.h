@@ -37,10 +37,12 @@ public:
 
 // Physical buttons use the XInput bit layout. User bindings are applied later,
 // only to gameplay actions. Positive stick Y always means up.
+enum class PromptLayout { Keyboard, Xbox, PlayStation, Nintendo };
 struct State {
     std::uint16_t buttons = 0;
     std::uint8_t lt = 0, rt = 0;
     std::int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+    PromptLayout layout = PromptLayout::Xbox;
 };
 struct DirectSample {
     std::uint16_t vendor = 0, product = 0;
@@ -59,6 +61,8 @@ inline State map_direct(const DirectSample& s) {
     };
     const auto down = [&](unsigned i) { return (s.buttons & (1u << i)) != 0; };
     State result;
+    if (s.vendor==0x054c) result.layout=PromptLayout::PlayStation;
+    if (s.vendor==0x057e) result.layout=PromptLayout::Nintendo;
     result.lx = axis(0);
     result.ly = axis(1,true);
     // USB/Bluetooth HID layouts. The right stick is often Z/Rz, even
@@ -131,6 +135,13 @@ class Selection {
 public:
     std::optional<std::uint32_t> active;
     State before{}, current{};
+    // An idle connected device (or a held button after a keyboard event)
+    // must not take ownership of prompts. score>=2 means a fresh input.
+    PromptLayout prompts(PromptLayout last) const {
+        if (!active) return PromptLayout::Keyboard;
+        if (score>=2) return current.layout;
+        return last==current.layout ? last : PromptLayout::Keyboard;
+    }
     void begin() { chosen.reset(); score = -1; }
     void offer(std::uint32_t id, History& history, State state) {
         if (!history.last) {

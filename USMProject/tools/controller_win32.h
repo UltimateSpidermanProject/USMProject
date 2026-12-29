@@ -19,6 +19,7 @@ public:
     void rescan();
     bool connected() const { return selection.active.has_value(); }
     const State& current() const { return selection.current; }
+    PromptLayout prompts(PromptLayout last) const { return selection.prompts(last); }
     std::optional<DWORD> rumble_slot() const;
 };
 
