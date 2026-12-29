@@ -1,4 +1,4 @@
-# openusm
+# USMProject
 
 The program: an engine written from scratch, the game that uses it, tools and tests. No game data and no
 decompiled code.

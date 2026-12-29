@@ -6,9 +6,13 @@ param(
     [string]$Compiler,    # csc.exe; otherwise it is looked for
     [string]$References,  # folder with the assemblies of .NET Framework 4.7.2 or later; otherwise those of Windows
     [string]$Work,
-    [switch]$Test
+    [switch]$Test,
+    [switch]$Sign
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\..\scripts\publisher.ps1"
+if ($Sign) { $publisher = Get-PublisherConfig }
+
 $repo=Split-Path -Parent $PSScriptRoot
 if(!$Compiler){
     $where="${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -34,7 +38,7 @@ foreach($dir in @($env:TMP,$env:LOCALAPPDATA,$env:APPDATA,$output)){
 if(!(Test-Path -LiteralPath $Compiler -PathType Leaf)){throw "The compiler was not found: $Compiler"}
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$root="$repo\openusm\mods_examples"
+$root="$repo\USMProject\mods_examples"
 $examples=Get-ChildItem -LiteralPath $root -Directory | Where-Object {
     $_.Name -notlike '_*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'mod.json') -PathType Leaf)
 } | Sort-Object Name
@@ -65,13 +69,22 @@ foreach($assembly in 'mscorlib','System','System.Core','System.Windows.Forms','S
     if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing: $file"}
     $options+="/reference:$file"
 }
+$options+="$repo\launcher\ProjectPaths.cs"
 $options+=@(Get-ChildItem -LiteralPath $src -Recurse -Filter '*.cs' -File | Sort-Object FullName | ForEach-Object {$_.FullName})
-& $Compiler @options
-if($LASTEXITCODE -ne 0){throw "The compiler ended with code $LASTEXITCODE"}
+$versionSource = New-ProductVersionSource
+try {
+    $options += $versionSource
+    & $Compiler @options
+    if($LASTEXITCODE -ne 0){throw "The compiler ended with code $LASTEXITCODE"}
+    if ($Sign) { Set-PublisherSignature -Path $exe @publisher }
+} finally {
+    [IO.File]::Delete($versionSource)
+}
 Copy-Item -LiteralPath "$PSScriptRoot\LICENSE" -Destination $output -Force
 $anim="$repo\build\windows\usm_anim.dll"
 if(Test-Path -LiteralPath $anim){
     Copy-Item -LiteralPath $anim -Destination $output -Force
+    if ($Sign) { Set-PublisherSignature -Path "$output\usm_anim.dll" @publisher }
     $licenses=Join-Path (Split-Path -Parent $anim) 'licenses'
     if(Test-Path -LiteralPath $licenses){Copy-Item -LiteralPath $licenses -Destination $output -Recurse -Force}
 }

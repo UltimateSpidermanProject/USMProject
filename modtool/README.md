@@ -92,17 +92,17 @@ In **Examples**, choose a mod and click **Install**. **See JSON** displays its m
 
 | Example and manifest | Where to check it |
 |---|---|
-| [Midnight](../openusm/mods_examples/example_skin/mod.json) | Select the suit variant with blue and gold stripes. |
-| [Jointed Mannequin](../openusm/mods_examples/example_rigged_model/mod.json) | Try the character model under **Costumes**. Return to the base suit to undo the change. |
-| [Box Mailbox](../openusm/mods_examples/example_model/mod.json) | Replaces the city's `mailboxa000` object. |
-| [Street Grid](../openusm/mods_examples/example_texture/mod.json) | Look for a turquoise grid on the road. |
-| [Diamond and Skyline](../openusm/mods_examples/example_interface/mod.json) | Check the health indicator and the nighttime loading background in Remaster. |
-| [Scoreboard Letters](../openusm/mods_examples/example_font/mod.json) | Check the vowels and the letters in MODS. |
-| [Cinema Pass](../openusm/mods_examples/example_collection/mod.json) | Changes the Extras header in Remaster. The extras are already enabled. |
-| [Confirm Click](../openusm/mods_examples/example_sound/mod.json) | Listen for the sound when you confirm a menu option. |
-| [Silent Menu](../openusm/mods_examples/example_music/mod.json) | Replace `sample.wav` with [your own 16-bit PCM audio](../docs/MODS.md#custom-music) to hear your music. |
-| [Menu Wording](../openusm/mods_examples/example_text/mod.json) | Look for two changed options in the Spanish menu. |
-| [Day Sky A](../openusm/mods_examples/example_conflict_a/mod.json) and [Day Sky B](../openusm/mods_examples/example_conflict_b/mod.json) | Enable both and check the conflict over the daytime sky. Reverse their order in Library. The later of the two rows takes priority for that resource. |
+| [Midnight](../USMProject/mods_examples/example_skin/mod.json) | Select the suit variant with blue and gold stripes. |
+| [Jointed Mannequin](../USMProject/mods_examples/example_rigged_model/mod.json) | Try the character model under **Costumes**. Return to the base suit to undo the change. |
+| [Box Mailbox](../USMProject/mods_examples/example_model/mod.json) | Replaces the city's `mailboxa000` object. |
+| [Street Grid](../USMProject/mods_examples/example_texture/mod.json) | Look for a turquoise grid on the road. |
+| [Diamond and Skyline](../USMProject/mods_examples/example_interface/mod.json) | Check the health indicator and the nighttime loading background in Remaster. |
+| [Scoreboard Letters](../USMProject/mods_examples/example_font/mod.json) | Check the vowels and the letters in MODS. |
+| [Cinema Pass](../USMProject/mods_examples/example_collection/mod.json) | Changes the Extras header in Remaster. The extras are already enabled. |
+| [Confirm Click](../USMProject/mods_examples/example_sound/mod.json) | Listen for the sound when you confirm a menu option. |
+| [Silent Menu](../USMProject/mods_examples/example_music/mod.json) | Replace `sample.wav` with [your own 16-bit PCM audio](../docs/MODS.md#custom-music) to hear your music. |
+| [Menu Wording](../USMProject/mods_examples/example_text/mod.json) | Look for two changed options in the Spanish menu. |
+| [Day Sky A](../USMProject/mods_examples/example_conflict_a/mod.json) and [Day Sky B](../USMProject/mods_examples/example_conflict_b/mod.json) | Enable both and check the conflict over the daytime sky. Reverse their order in Library. The later of the two rows takes priority for that resource. |
 
 To add your own character variant, use `"mode": "add"` together with the `character` field. The [character costume guide](../docs/MODS.md#character-costumes) explains how this differs from a direct replacement.
 
@@ -158,13 +158,15 @@ Paths are relative to the executable's location. `<USMProject>` is the folder co
 
 | Purpose | Folder or file |
 | --- | --- |
-| Library | `<USMProject>\openusm\mods` |
-| Mod list read by the game | `%LOCALAPPDATA%\OpenUSM\mods.json` |
-| This app's language, theme and game folder | `%LOCALAPPDATA%\OpenUSM\modtool.json` |
+| Library | `<USMProject>\USMProject\mods` |
+| Mod list read by the game | `%LOCALAPPDATA%\USMProject\mods.json` |
+| This app's language, theme and game folder | `%LOCALAPPDATA%\USMProject\modtool.json` |
 | Original game, read-only | `<USMProject>\pc\Ultimate Spider-Man` or the folder selected in Settings |
 | Profiles | `<USMProject>\modtool\Perfiles` |
 | Backups and removed mods | `<USMProject>\modtool\Respaldos` |
 | ZIP archives and exported assets | `<USMProject>\modtool\Exportaciones` |
+
+If you already have a profile or mod library from a previous release, USMProject keeps using its existing folder until you move it. When both folders exist, the new path takes priority. Close the game and manager before moving any files.
 
 **Remove from the library** moves a disabled mod's entire folder into `Respaldos\Retirados`. Click **Restore mod** on the toolbar to open **Settings › Backups**. Select a removed mod and click **Put it back in the library**. It returns disabled if its ID is available. The editor and profile saver back up the previous version before replacing it.
 
@@ -180,7 +182,7 @@ The ZIP importer accepts a single manifest at the archive root or inside one fol
 powershell -ExecutionPolicy Bypass -File modtool\build.ps1 -Test
 ```
 
-The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into `modtool\bin`, alongside `usm_anim.dll` if you've already built the game. Animation playback requires this library. The examples from `openusm\mods_examples` are embedded in the executable. Rebuild the tool when they change.
+The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into `modtool\bin`, alongside `usm_anim.dll` if you've already built the game. Animation playback requires this library. The examples from `USMProject\mods_examples` are embedded in the executable. Rebuild the tool when they change.
 
 `-Test` runs `USMProjectMods.exe --self-test` without opening any windows. It uses a separate library and profile in `build\modtool` and writes the result to `build\modtool\test.log`. To capture every page, use `--captures --size 1280x780 --scale 1.5 --lang en --theme dark --out FOLDER`. **Do not publish screenshots from the viewer** because they contain game material.
 

@@ -1,4 +1,4 @@
-// Conservative texture editing shared by host tools and OpenUSM.
+// Conservative texture editing shared by host tools and USMProject.
 // SOURCE_CODE: uses the serialized-vector reader, never the heuristic scanner.
 // No I/O or retail runtime dependency. A successful plan is NOT proof that a
 // modified asset has been exercised in the original game.
@@ -46,7 +46,7 @@ struct PcPackTexturePatch {
     std::string* reason = nullptr);
 
 // Full byte comparison: same file size and identical bytes outside the planned
-// image interval. Also validates the modified DDS with the OpenUSM reader.
+// image interval. Also validates the modified DDS with the USMProject reader.
 // Returns the actual changed-byte count (zero is reported, never a visual pass).
 [[nodiscard]] Result<std::size_t> verify_pcpack_texture_patch(
     const std::uint8_t* original, std::size_t original_size,

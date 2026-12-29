@@ -25,7 +25,7 @@
 - **Free roam and missions.** Swing through New York as Spider-Man, play as Venom and take on story missions.
 - **Classic presentation.** Play with the original lighting, menus and HUD.
 - **Native mod support.** Toggle suits, sounds and texture packs in the game. Use the desktop mod manager to [import TexMod packages](modtool/README.md#importing-texmod-textures), change load order and check conflicts.
-- **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of twelve examples](openusm/mods_examples/README.md).
+- **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of twelve examples](USMProject/mods_examples/README.md).
 
 ## Original vs. Remaster on the main branch
 
@@ -54,7 +54,7 @@ The portable launcher checks for stable releases and downloads updates in the ba
 
 ## [Modding wiki](docs/modding/README.md)
 
-Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. The [twelve examples](openusm/mods_examples/README.md) stay separate from your active library.
+Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. The [twelve examples](USMProject/mods_examples/README.md) stay separate from your active library.
 
 [![USMProject Mods showing the installed mod library, conflicts and a texture preview](docs/media/mod-manager.png)](docs/modding/README.md)
 
@@ -72,7 +72,7 @@ Use the [online asset catalog](https://ultimatespidermanproject.github.io/moddin
 | [remaster](https://github.com/UltimateSpidermanProject/USMProject/tree/remaster) | Both editions for graphics and interface work |
 | [dev](https://github.com/UltimateSpidermanProject/USMProject/tree/dev) | Integration branch for upcoming changes |
 
-The [engine](openusm/engine/) uses C++17. See [Building and testing](docs/BUILDING.md) and [Contributing](CONTRIBUTING.md) for the Windows and Linux workflows.
+The [engine](USMProject/engine/) uses C++17. See [Building and testing](docs/BUILDING.md) and [Contributing](CONTRIBUTING.md) for the Windows and Linux workflows.
 </details>
 
 ---

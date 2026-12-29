@@ -157,7 +157,7 @@ function Invoke-Logged([string]$Program, [string[]]$Arguments) {
 }
 
 function Clear-ObjectDirectories {
-  foreach ($folder in "$build\obj-win", "$build\obj-win-nmake") {
+  foreach ($folder in "$build\obj-win", "$build\obj-win-nmake", "$build\obj-usmproject", "$build\obj-usmproject-nmake") {
     if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
   }
 }
@@ -176,11 +176,16 @@ if ($work -notmatch '^[A-Za-z]:[\w \\.+-]*$' -or $work -match '[^\x20-\x7e]' -or
   if ($drive -ne $last) { Clear-ObjectDirectories }
   [IO.File]::WriteAllText($kept, $drive)
   & subst.exe $drive $work
-  if (-not [IO.Directory]::Exists("$drive\openusm")) { Stop-Build 'Could not map this folder. Move the project to a short path such as C:\Games\USMProject.' }
+  if (-not [IO.Directory]::Exists("$drive\USMProject")) { Stop-Build 'Could not map this folder. Move the project to a short path such as C:\Games\USMProject.' }
   $work = $drive
 }
 try {
 $obj = "$work\build\obj-win"
+# CMake records the source directory in its cache. Leave old caches untouched.
+if ((Test-Path -LiteralPath "$obj\CMakeCache.txt") -and
+    (Select-String -LiteralPath "$obj\CMakeCache.txt" -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=.*/openusm$' -Quiet)) {
+  $obj = "$work\build\obj-usmproject"
+}
 if (Get-Process asset_viewer_win32, USMProjectMods, OpenUSMMods -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($OpenUsmRoot, 'OrdinalIgnoreCase') }) {
   Stop-Build 'Close the game and mod manager running from this folder and try again.'
 }
@@ -226,7 +231,7 @@ $options = @('-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_TRY_COMPILE_CONFIGURATION=Re
 $targets = if ($What -eq 'all') { @() } else { @('--target', 'asset_viewer_win32', 'usm_anim', 'pack_texture', 'pack_model') }
 $built = $false
 for ($attempt = 1; $tools.Ninja -and $attempt -le 2; $attempt++) {
-  $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)") + $options
+  $configure = @('-S', "$work\USMProject", '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($tools.Ninja)") + $options
   # CMake can report success with an incomplete pair of Ninja files. Also
   # handle a file becoming unavailable between this check and Ninja opening it.
   if (Invoke-Logged $tools.Cmake $configure) {
@@ -251,10 +256,10 @@ if (-not $built) {
     Stop-Build 'Ninja is unavailable or its files cannot be read. Install NMake with the Visual C++ build tools or use the portable Windows ZIP.'
   }
   Write-BuildWarning 'Ninja unavailable or its build files could not be read. Switching to Microsoft NMake. This build may take longer.'
-  $obj = "$work\build\obj-win-nmake"
+  $obj = "$obj-nmake"
   # A localized /showIncludes prefix can leave NMake's .obj.d files empty.
   # Let CMake track headers so that changes trigger incremental builds.
-  $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'NMake Makefiles', '-DCMAKE_DEPENDS_USE_COMPILER=OFF') + $options
+  $configure = @('-S', "$work\USMProject", '-B', $obj, '-G', 'NMake Makefiles', '-DCMAKE_DEPENDS_USE_COMPILER=OFF') + $options
   if (Invoke-Logged $tools.Cmake $configure) { Stop-Build 'Could not configure the project with NMake.' }
   Write-BuildMessage '[2/4] Building the game with NMake. The last file can take several minutes to compile.'
   if (Invoke-Logged $tools.Cmake (@('--build', $obj) + $targets)) { Stop-Build 'Could not build the game with NMake.' }

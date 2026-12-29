@@ -237,7 +237,7 @@ def main():
         parser.add_argument("--" + arg, required=True, type=Path)
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="openusm-classic-compile-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="usmproject-classic-compile-") as scratch:
         work = Path(scratch)
         asset = Glb(args.glb)
         reference = Glb(args.rig)
@@ -264,7 +264,7 @@ def main():
         run(args.model_tool, "replace-pcmesh", args.pack, "--row", 0, "--pcmesh", pcm, "--out", geometry_pack)
         textures = json.loads(run(args.texture_tool, "list", args.pack))["textures"]
         texture, = [row for row in textures if row["name_hash"] == "0x02eb5fd4" and row["replaceable_v1"]]
-        output = Path(tempfile.mkdtemp(prefix="openusm-classic-model-"))
+        output = Path(tempfile.mkdtemp(prefix="usmproject-classic-model-"))
         packed = output / args.pack.name
         run(args.texture_tool, "replace", geometry_pack, "--row", texture["vector_index"],
             "--dds", atlas.with_suffix(".DDS"), "--out", packed)

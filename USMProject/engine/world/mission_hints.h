@@ -7,7 +7,7 @@
 // venom_feed_hint, city_goals_hint, targeting_hint_dialog, ...) is a CHUCK
 // script function of a mission script, and every one of them shows its text
 // through the two retail text boxes (VERIFIED, PCPACK bytecode read with
-// openusm/tools/script_report; natives VERIFIED, PC_EXE):
+// USMProject/tools/script_report; natives VERIFIED, PC_EXE):
 //
 //  * the MISSION TEXT box (text_box_small, widget [0x937B18]+0x20):
 //    set_mission_text_box_flavor(num) 0x673640 -> 0x60D560 stores the flavor

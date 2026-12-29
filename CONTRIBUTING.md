@@ -7,7 +7,7 @@ Use the issue forms to report a problem or suggest a change. A useful report inc
 Start from the current default branch. This branch omits the optional Remaster files. Keep unrelated changes separate and describe how to reproduce the problem before and after your change.
 
 - Use C++17 in the engine. Keep the engine independent of Windows APIs.
-- For shared changes, test both editions. `openusm/remaster_files.txt` lists Remaster-specific sources.
+- For shared changes, test both editions. `USMProject/remaster_files.txt` lists Remaster-specific sources.
 - Record the basis for a behavior change. Use `VERIFIED` for observed behavior, `INFERENCE` for a deduction, `UNKNOWN` for an unresolved detail, and `NATIVE` for a new implementation choice.
 - Keep the interface translations and persistent mod IDs compatible with existing installations.
 - When changing the site, check the homepage, comparison slider and [modding wiki](docs/modding/README.md) at desktop and phone widths.

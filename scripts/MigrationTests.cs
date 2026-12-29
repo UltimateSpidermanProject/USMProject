@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 
+// This namespace must match the archived installer sources.
 namespace OpenUSM {
 internal static class Game {
     internal static readonly string Home=AppDomain.CurrentDomain.BaseDirectory;
@@ -39,9 +40,9 @@ internal sealed class Process : System.Diagnostics.Process {
             throw new InvalidOperationException("Unexpected installer arguments.");
         var launcher=Assembly.Load(File.ReadAllBytes(info.FileName));
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Static;
-        var home=launcher.GetType("OpenUSM.Game",true).GetField("Home",flags).GetValue(null);
+        var home=launcher.GetType("USMProject.Game",true).GetField("Home",flags).GetValue(null);
         if(!Game.Home.Equals(home))throw new InvalidOperationException("Wrong migration root.");
-        var finish=launcher.GetType("OpenUSM.MovieMigration",true).GetMethod("Finish",flags);
+        var finish=launcher.GetType("USMProject.MovieMigration",true).GetMethod("Finish",flags);
         finish.Invoke(null,null);
         finish.Invoke(null,null); // a second startup must be harmless
         Finished=true;
@@ -83,7 +84,7 @@ internal static class MigrationTests {
         Version=args[3];
         bool conflict=args[1]=="conflict",rollback=args[1]=="rollback" || conflict;
         var personal=new[]{"Mods.cmd","game_folder.txt",".launcher/appearance.txt",
-            "modtool/Perfiles/player.txt","openusm/mods/player.txt","build/windows/other.dat"};
+            "modtool/Perfiles/player.txt","openusm/mods/player.txt","USMProject/mods/player.txt","build/windows/other.dat"};
         foreach(var file in personal)Seed(file,"keep "+file);
         Seed(".launcher/automatic-updates.txt","off");
         Seed("USMProject.edition",UpdatePackage.Edition);

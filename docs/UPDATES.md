@@ -41,7 +41,7 @@ If a Windows source build stops at `rules.ninja`, open the updated launcher in t
 
 The launcher carries both files inside the verified update. After installation it can repair them offline, even with automatic downloads disabled. It leaves custom scripts, Git checkouts and standalone portable installations alone. If a script is locked or read-only, close the other build or restore write access and open the launcher again.
 
-Repair only changes the two build scripts. It skips older source trees that lack `openusm/tools/movie_win32.h`. To move those builds to the x64 player, download a fresh source snapshot, update your Git checkout or use the [portable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest).
+Repair only changes the two build scripts. It skips older source trees that lack `USMProject/tools/movie_win32.h`. To move those builds to the x64 player, download a fresh source snapshot, update your Git checkout or use the [portable release](https://github.com/UltimateSpidermanProject/USMProject/releases/latest).
 
 ## Antivirus warnings
 
@@ -66,6 +66,10 @@ The project's signed `.update` manifest authenticates an update to the launcher.
 For Authenticode builds, install the Windows SDK and configure the code-signing certificate in the publishing account's **Current User → Personal** store. Set `USMPROJECT_SIGNING_THUMBPRINT` to its 40-character thumbprint and `USMPROJECT_TIMESTAMP_URL` to the provider's HTTPS RFC 3161 endpoint before packaging. Keep the private key out of the source tree and release assets.
 
 The package script signs staged project executables and `usm_anim.dll` with SHA-256 and verifies the publisher and timestamp with [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool). FFmpeg libraries keep their upstream bytes. The signed update manifest covers the entire ZIP. Missing or invalid settings during a signing attempt stop packaging. If neither variable is set, packaging warns and continues without adding publisher signatures.
+
+To require publisher signatures, pass `-RequireSignature` to `scripts/package_windows.ps1`. The same certificate signs `USMProject.exe`, `USMProjectMods.exe` and the project binaries. For a standalone build use `launcher/build.ps1 -Sign` or `modtool/build.ps1 -Sign`. These options stop with an error if the certificate or timestamp settings are missing. Only distribute files from a successful run.
+
+[SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) depends on the publisher and the downloaded file. A new, correctly signed binary may still trigger a warning.
 
 ## Publishing a stable version
 

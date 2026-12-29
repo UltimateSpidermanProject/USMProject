@@ -127,6 +127,9 @@ namespace UsmModTool
             Safe.New(Path.Combine(oldFolder,"USMProject.exe"),Array.Empty<byte>());
             Safe.New(Path.Combine(oldFolder,"game_folder.txt"),Json.Utf8.GetBytes("PC"));
             var oldBuild=new Workspace(oldFolder,oldFolder);
+            Pass(oldBuild.Mods==Path.Combine(oldFolder,@"USMProject\mods") &&
+                oldBuild.StateFile==Path.Combine(oldFolder,@"local\USMProject\mods.json"),"New installation paths");
+            Directory.CreateDirectory(Path.Combine(root,@"openusm\mods"));
             Pass(oldBuild.HasRemaster && oldBuild.PlayCommand().FileName==Path.Combine(oldFolder,"USMProject.exe"),
                 "Legacy portable folders use the launcher when Play.cmd is absent");
             var classic=Path.Combine(install,"classic");
@@ -135,6 +138,8 @@ namespace UsmModTool
             Pass(!original.HasRemaster && original.Library.Edition=="original" && original.PlayCommand().Arguments=="--play-original","paquete solo Original");
             Safe.New(Path.Combine(root,@"local\OpenUSM\mods.json"),Json.Utf8.GetBytes("{\"editing\":true,\"worn\":[\"example.skin\"],\"enabled\":[],\"order\":[]}"));
             var ws=new Workspace(repo,root);
+            Pass(ws.Mods==Path.Combine(root,@"openusm\mods") &&
+                ws.StateFile==Path.Combine(root,@"local\OpenUSM\mods.json"),"Existing library and profile");
             var lib=ws.Library;
             Pass(lib.All.Count==0 && ws.Samples.Count>=9 && ws.Samples.Values.All(m=>m.Info.Example && !m.Info.Enabled),"biblioteca limpia y "+ws.Samples.Count+" ejemplos embebidos");
             const string a="example.conflicto_a",b="example.conflicto_b";
@@ -202,7 +207,8 @@ namespace UsmModTool
             var initialOrder=lib.All.Select(m=>m.Id).ToArray();
             var linked=Safe.Read(ws.StateFile);
             Reject(()=>preset.Save(ws),"nombre de perfil repetido");
-            Reject(()=>new ModPreset(preset.Original.Replace("openusm_profile","unknown")),"perfil de otra aplicación");
+            Pass(new ModPreset(preset.Original.Replace("usmproject_profile","openusm_profile")).Order.SequenceEqual(preset.Order),"Existing profile import");
+            Reject(()=>new ModPreset(preset.Original.Replace("usmproject_profile","unknown")),"perfil de otra aplicación");
             foreach(var mod in lib.All) mod.Enabled=false;
             lib.All.Reverse();
             lib.Edition="original";

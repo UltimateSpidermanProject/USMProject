@@ -34,7 +34,7 @@ try {
             if ($LASTEXITCODE) { throw "Could not compile package tests for $edition." }
             # Loading bytes keeps the DLL unlocked for cleanup even on a failing assertion.
             $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$scratch\$dll"))
-            $tests = $assembly.GetType('OpenUSM.UpdateTests', $true)
+            $tests = $assembly.GetType('USMProject.UpdateTests', $true)
             $tests::Run($key, $scratch, $edition)
             $readers += $tests
         }

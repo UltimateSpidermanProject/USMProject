@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# openusm - a dependency-clean native reimplementation of the Ultimate Spider-Man
+# USMProject - a dependency-clean native reimplementation of the Ultimate Spider-Man
 # (2005) engine.
 #
 # INDEPENDENCE CONTRACT -- read before adding anything.
@@ -19,16 +19,19 @@
 # ---------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.16)
 
-project(openusm
-        VERSION 0.0.1
+set(version_file "${CMAKE_CURRENT_SOURCE_DIR}/../launcher/version.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_file}")
+file(STRINGS "${version_file}" project_version LIMIT_COUNT 1)
+project(USMProject
+        VERSION "${project_version}"
         DESCRIPTION "Native reimplementation of the Ultimate Spider-Man (2005) engine"
         LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # Options
 # ---------------------------------------------------------------------------
-option(OPENUSM_BUILD_TESTS "Build the openusm test suite" ON)
-option(OPENUSM_BUILD_TOOLS "Build the openusm host tools" ON)
+option(OPENUSM_BUILD_TESTS "Build the USMProject test suite" ON)
+option(OPENUSM_BUILD_TOOLS "Build the USMProject host tools" ON)
 option(OPENUSM_WERROR      "Treat warnings as errors" OFF)
 option(OPENUSM_VULKAN      "Build the optional Vulkan backend for the Windows viewer" OFF)
 
@@ -82,14 +85,14 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# openusm_core -- the engine library.
+# USMProject_core -- the engine library.
 #
 # Deliberately small. It holds the logging, Result<T,E>, StringHash, byte reader,
 # aligned buffer and filesystem abstraction, plus the extracted format parsers.
 # It also holds the first renderer-independent pieces extracted from the viewer:
 # the fork-join helpers and the software panel canvas used by menus and the HUD.
 # ---------------------------------------------------------------------------
-add_library(openusm_core STATIC
+add_library(USMProject_core STATIC
   engine/mods/mod_manifest.cpp # MODS: format
   engine/mods/mod_library.cpp # MODS: order and settings
   engine/mods/mod_conflicts.cpp # MODS: priority
@@ -267,20 +270,20 @@ add_library(openusm_core STATIC
   engine/render/material_surface.cpp
 )
 
-target_include_directories(openusm_core PUBLIC
+target_include_directories(USMProject_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/engine>
-  $<INSTALL_INTERFACE:include/openusm>
+  $<INSTALL_INTERFACE:include/USMProject>
 )
 
-target_compile_options(openusm_core PRIVATE ${OPENUSM_WARNINGS})
+target_compile_options(USMProject_core PRIVATE ${OPENUSM_WARNINGS})
 
 # 32-bit GCC defaults to x87 floating point. Collision, skinning and the panel
 # canvas are float-heavy, and SSE2 also matches the rounding of 64-bit builds.
 if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  target_compile_options(openusm_core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-msse2;-mfpmath=sse>")
+  target_compile_options(USMProject_core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-msse2;-mfpmath=sse>")
 endif()
 
-set_target_properties(openusm_core PROPERTIES
+set_target_properties(USMProject_core PROPERTIES
   POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON
@@ -288,16 +291,16 @@ set_target_properties(openusm_core PROPERTIES
 
 # engine/core/parallel uses std::thread outside Windows.
 if(UNIX)
-  target_link_libraries(openusm_core PUBLIC pthread)
+  target_link_libraries(USMProject_core PUBLIC pthread)
 endif()
 
 # std::filesystem needs an explicit link with GCC 8 and with some MinGW runtimes.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
-  target_link_libraries(openusm_core PUBLIC stdc++fs)
+  target_link_libraries(USMProject_core PUBLIC stdc++fs)
 endif()
 
 # ---------------------------------------------------------------------------
-# openusm_tests -- the test suite.
+# USMProject_tests -- the test suite.
 #
 # The harness is hand-written (tests/test_harness.h) rather than googletest,
 # because USM_src_code-main/third_party/googletest is absent and this tree must
@@ -306,7 +309,7 @@ endif()
 if(OPENUSM_BUILD_TESTS)
   enable_testing()
 
-  add_executable(openusm_tests
+  add_executable(USMProject_tests
     tests/test_main.cpp
     tests/test_mods.cpp # MODS: data-only library
     tests/test_core.cpp
@@ -455,21 +458,21 @@ if(OPENUSM_BUILD_TESTS)
   # The enumeration tests use only the bundled Vulkan types, without a loader or GPU.
   set_source_files_properties(tests/test_vulkan_devices.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan")
-  target_include_directories(openusm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(openusm_tests PRIVATE openusm_core)
+  target_include_directories(USMProject_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(USMProject_tests PRIVATE USMProject_core)
   if(MSVC)  # game folders with accents: the tests read their path from the environment as UTF-8
-    target_sources(openusm_tests PRIVATE tests/utf8.manifest)
+    target_sources(USMProject_tests PRIVATE tests/utf8.manifest)
   endif()
   include(tests/mods_fixtures.cmake) # MODS: embed synthetic test data
-  target_compile_options(openusm_tests PRIVATE ${OPENUSM_WARNINGS})
+  target_compile_options(USMProject_tests PRIVATE ${OPENUSM_WARNINGS})
 
-  add_test(NAME openusm_tests COMMAND openusm_tests)
-  set_tests_properties(openusm_tests PROPERTIES
+  add_test(NAME USMProject_tests COMMAND USMProject_tests)
+  set_tests_properties(USMProject_tests PROPERTIES
     FAIL_REGULAR_EXPRESSION "\\[ FAIL \\]")
 endif()
 
 # ---------------------------------------------------------------------------
-# openusm_tools -- host-side command line tools.
+# USMProject tools -- host-side command line tools.
 # ---------------------------------------------------------------------------
 if(OPENUSM_BUILD_TOOLS)
   # Shared asset editing: copies only, original DDS header/layout preserved.
@@ -477,7 +480,7 @@ if(OPENUSM_BUILD_TOOLS)
   add_executable(pack_model tools/pack_model.cpp)
   get_filename_component(OPENUSM_REPOSITORY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
   foreach(tool IN ITEMS pack_model pack_texture)
-    target_link_libraries(${tool} PRIVATE openusm_core)
+    target_link_libraries(${tool} PRIVATE USMProject_core)
     target_compile_options(${tool} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
     target_compile_definitions(${tool} PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:OPENUSM_REPOSITORY_ROOT=\"${OPENUSM_REPOSITORY_ROOT}\">")
@@ -485,67 +488,67 @@ if(OPENUSM_BUILD_TOOLS)
 
   # mash_dump: inspect a retail mash asset against the extracted parser.
   add_executable(mash_dump tools/mash_dump.cpp)
-  target_link_libraries(mash_dump PRIVATE openusm_core)
+  target_link_libraries(mash_dump PRIVATE USMProject_core)
   target_compile_options(mash_dump PRIVATE ${OPENUSM_WARNINGS})
 
   # pack_ls: list the retail asset inventory by extension and size. Reads only.
   # Read-only: lists the library calls and literals of a retail mission script.
   add_executable(script_report tools/script_report.cpp)
-  target_link_libraries(script_report PRIVATE openusm_core)
+  target_link_libraries(script_report PRIVATE USMProject_core)
   target_compile_options(script_report PRIVATE ${OPENUSM_WARNINGS})
 
   add_executable(pack_ls tools/pack_ls.cpp)
-  target_link_libraries(pack_ls PRIVATE openusm_core)
+  target_link_libraries(pack_ls PRIVATE USMProject_core)
   target_compile_options(pack_ls PRIVATE ${OPENUSM_WARNINGS})
 
-  # pack_verify: walk real .PCPACK files through the openusm resource layer and
+  # pack_verify: walk real .PCPACK files through the USMProject resource layer and
   # print the figures the P1 evidence artefacts claim. Its whole purpose is the
   # cross-check: the count it derives from the corpus is compared with the
   # committed numbers, and it prints the ones it actually found so a mismatch is
   # visible rather than asserted. Read-only; writes nothing.
   add_executable(pack_verify tools/pack_verify.cpp)
-  target_link_libraries(pack_verify PRIVATE openusm_core)
+  target_link_libraries(pack_verify PRIVATE USMProject_core)
   target_compile_options(pack_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # directory_verify: enumerate actual serialized generic and TL vectors.
   # This format reader does not choose a runtime resource or cross-pack winner.
   add_executable(directory_verify tools/directory_verify.cpp)
-  target_link_libraries(directory_verify PRIVATE openusm_core)
+  target_link_libraries(directory_verify PRIVATE USMProject_core)
   target_compile_options(directory_verify PRIVATE ${OPENUSM_WARNINGS})
 
   add_executable(pcanim_verify tools/pcanim_verify.cpp)
-  target_link_libraries(pcanim_verify PRIVATE openusm_core)
+  target_link_libraries(pcanim_verify PRIVATE USMProject_core)
   target_compile_options(pcanim_verify PRIVATE ${OPENUSM_WARNINGS})
 
   add_executable(pcanim_preview_verify tools/pcanim_preview_verify.cpp)
-  target_link_libraries(pcanim_preview_verify PRIVATE openusm_core)
+  target_link_libraries(pcanim_preview_verify PRIVATE USMProject_core)
   target_compile_options(pcanim_preview_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # index_verify: prove the P2.2 name index answers exactly what the P2.1 linear
   # scan answered, over the real corpus, and measure the cost of each. Read-only.
   add_executable(index_verify tools/index_verify.cpp)
-  target_link_libraries(index_verify PRIVATE openusm_core)
+  target_link_libraries(index_verify PRIVATE USMProject_core)
   target_compile_options(index_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # registry_verify: register all real packs and prove that every entry is
   # addressable by an explicit ResourceId, that resolve() agrees with the pack's
   # own directory, and that read() returns the same bytes. Read-only.
   add_executable(registry_verify tools/registry_verify.cpp)
-  target_link_libraries(registry_verify PRIVATE openusm_core)
+  target_link_libraries(registry_verify PRIVATE USMProject_core)
   target_compile_options(registry_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # keytype_verify: correlate the 70-row RESOURCE_KEY_TYPE table against the real
   # PC corpus and the real PCPACK directory types, and report what is MAPPED,
   # UNMAPPED, AMBIGUOUS or UNKNOWN. Read-only.
   add_executable(keytype_verify tools/keytype_verify.cpp)
-  target_link_libraries(keytype_verify PRIVATE openusm_core)
+  target_link_libraries(keytype_verify PRIVATE USMProject_core)
   target_compile_options(keytype_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # texture_verify: the P2.6 end-to-end pipeline over the real corpus --
   # name -> retail hash -> candidates -> payload -> bounded DDS parse.
   # Read-only.
   add_executable(texture_verify tools/texture_verify.cpp)
-  target_link_libraries(texture_verify PRIVATE openusm_core)
+  target_link_libraries(texture_verify PRIVATE USMProject_core)
   target_compile_options(texture_verify PRIVATE ${OPENUSM_WARNINGS})
 
   # Diagnostic Windows D3D9 viewer: explicit pack/row/mesh inputs only.
@@ -558,7 +561,7 @@ if(OPENUSM_BUILD_TOOLS)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()
     target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
-    target_link_libraries(asset_viewer_win32 PRIVATE openusm_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid)
+    target_link_libraries(asset_viewer_win32 PRIVATE USMProject_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
     include(cmake/movie_win32.cmake)
     target_link_libraries(asset_viewer_win32 PRIVATE usm_movie)
@@ -594,7 +597,7 @@ if(OPENUSM_BUILD_TOOLS)
       # Without the shader compiler, the shaders that come already translated
       # serve as long as nobody changed them (scripts/shaders.sh makes them).
       # They start with the SHA-256 of the list "file hash" of what they use.
-      function(openusm_ready_shader folder name header)
+      function(usmproject_ready_shader folder name header)
         set(list)
         foreach(source ${ARGN})
           file(SHA256 "${source}" hash)
@@ -611,16 +614,16 @@ if(OPENUSM_BUILD_TOOLS)
         endif()
         configure_file("${ready}" "${header}" COPYONLY)
       endfunction()
-      add_library(openusm_volk STATIC "${OPENUSM_VOLK_DIR}/volk.c")
-      target_include_directories(openusm_volk SYSTEM PUBLIC "${OPENUSM_VOLK_DIR}" "${OPENUSM_VULKAN_HEADERS}")
-      target_compile_definitions(openusm_volk PRIVATE VK_USE_PLATFORM_WIN32_KHR NOMINMAX=)
+      add_library(USMProject_volk STATIC "${OPENUSM_VOLK_DIR}/volk.c")
+      target_include_directories(USMProject_volk SYSTEM PUBLIC "${OPENUSM_VOLK_DIR}" "${OPENUSM_VULKAN_HEADERS}")
+      target_compile_definitions(USMProject_volk PRIVATE VK_USE_PLATFORM_WIN32_KHR NOMINMAX=)
       set(shader_headers)
       foreach(stage vert frag)
         set(source "${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/viewport.${stage}")
         set(header "${CMAKE_CURRENT_BINARY_DIR}/viewport_${stage}.h")
         list(APPEND shader_headers "${header}")
         if(NOT OPENUSM_GLSLANG)
-          openusm_ready_shader(compiled "viewport_${stage}" "${header}" "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/comic.glsl")
+          usmproject_ready_shader(compiled "viewport_${stage}" "${header}" "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/comic.glsl")
           continue()
         endif()
         add_custom_command(OUTPUT "${header}"
@@ -648,7 +651,7 @@ if(OPENUSM_BUILD_TOOLS)
         set(header "${CMAKE_CURRENT_BINARY_DIR}/${name}.h")
         list(APPEND shader_headers "${header}")
         if(NOT OPENUSM_GLSLANG)
-          openusm_ready_shader(compiled_remaster "${name}" "${header}" "${source}" "${folder}/lighting_passes.glsl" "${folder}/common.glsl"
+          usmproject_ready_shader(compiled_remaster "${name}" "${header}" "${source}" "${folder}/lighting_passes.glsl" "${folder}/common.glsl"
             "${folder}/material.glsl" "${folder}/seen.glsl" "${folder}/beams.glsl" "${folder}/../comic.glsl")
           continue()
         endif()
@@ -661,7 +664,7 @@ if(OPENUSM_BUILD_TOOLS)
       target_sources(asset_viewer_win32 PRIVATE tools/vulkan_viewport.cpp ${shader_headers})
       target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_HAS_VULKAN)
       target_include_directories(asset_viewer_win32 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-      target_link_libraries(asset_viewer_win32 PRIVATE openusm_volk)
+      target_link_libraries(asset_viewer_win32 PRIVATE USMProject_volk)
     endif()
   endif()
 endif()
@@ -674,7 +677,7 @@ include(GNUInstallDirs)
 # Ninja matches /showIncludes byte-for-byte. A localized MSVC can emit UTF-8
 # while CMake decodes the probe with the Windows OEM code page.
 if(MSVC AND CMAKE_GENERATOR MATCHES "^Ninja" AND CMAKE_CL_SHOWINCLUDES_PREFIX MATCHES "[^ -~]")
-  set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/openusm-includes")
+  set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/USMProject-includes")
   file(MAKE_DIRECTORY "${probe_dir}")
   file(WRITE "${probe_dir}/include_probe.h" "\n")
   file(WRITE "${probe_dir}/probe.cpp" "#include \"include_probe.h\"\n")
@@ -693,9 +696,9 @@ configure_file(../modtool/LICENSE "${license_dir}/Mod-manager-MIT.txt" COPYONLY)
 configure_file(third_party/volk/LICENSE.txt "${license_dir}/Volk-MIT.txt" COPYONLY)
 configure_file(third_party/vulkan/LICENSE-Apache-2.0.txt "${license_dir}/Vulkan-Apache-2.0.txt" COPYONLY)
 configure_file(../THIRD_PARTY_NOTICES.md "${license_dir}/THIRD_PARTY_NOTICES.md" COPYONLY)
-install(DIRECTORY "${license_dir}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/openusm")
+install(DIRECTORY "${license_dir}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/USMProject")
 
-install(TARGETS openusm_core
+install(TARGETS USMProject_core
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
@@ -704,11 +707,11 @@ if(OPENUSM_BUILD_TOOLS)
           RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
-# Installed under include/openusm/ so that `#include "core/log.h"` and
+# Installed under include/USMProject/ so that `#include "core/log.h"` and
 # `#include "format/generic_mash.h"` resolve for consumers exactly as they do
 # here -- the include prefix is part of the library's interface.
 install(DIRECTORY engine/
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openusm
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/USMProject
         FILES_MATCHING PATTERN "*.h")
 
 # ---------------------------------------------------------------------------
@@ -726,13 +729,13 @@ message(STATUS "  Vulkan viewer: ${OPENUSM_VULKAN} (optional Vulkan headers, Vol
 message(STATUS "")
 
 # PC amalgapak metadata: independent of serialized PCPACK vector parsing.
-target_sources(openusm_core PRIVATE engine/format/amalgapak.cpp)
+target_sources(USMProject_core PRIVATE engine/format/amalgapak.cpp)
 if(OPENUSM_BUILD_TESTS)
-  target_sources(openusm_tests PRIVATE tests/test_amalgapak.cpp)
+  target_sources(USMProject_tests PRIVATE tests/test_amalgapak.cpp)
 endif()
 if(OPENUSM_BUILD_TOOLS)
   add_executable(amalgapak_verify tools/amalgapak_verify.cpp)
-  target_link_libraries(amalgapak_verify PRIVATE openusm_core)
+  target_link_libraries(amalgapak_verify PRIVATE USMProject_core)
   target_compile_options(amalgapak_verify PRIVATE ${OPENUSM_WARNINGS})
 endif()
 
@@ -741,7 +744,7 @@ set(OPENUSM_MODTOOL_ANIM "${CMAKE_CURRENT_SOURCE_DIR}/../modtool/src/Anim/usm_an
 if(WIN32 AND OPENUSM_BUILD_TOOLS AND EXISTS "${OPENUSM_MODTOOL_ANIM}")
   add_library(usm_anim SHARED "${OPENUSM_MODTOOL_ANIM}")
   set_target_properties(usm_anim PROPERTIES PREFIX "")
-  target_link_libraries(usm_anim PRIVATE openusm_core)
+  target_link_libraries(usm_anim PRIVATE USMProject_core)
   if(MINGW)
     target_link_options(usm_anim PRIVATE -static)
   endif()

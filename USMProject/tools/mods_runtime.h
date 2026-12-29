@@ -10,6 +10,14 @@
 namespace openusm::mods {
 using Image=format::DdsImage;
 namespace pathfs=std::filesystem;
+// All game settings and saves must use the same profile as the launcher and manager.
+inline pathfs::path profile_directory(const pathfs::path& base) {
+    const auto current = base / "USMProject";
+    const auto legacy = base / "OpenUSM";
+    std::error_code ec;
+    if (pathfs::exists(current, ec) || ec) return current;
+    return pathfs::is_directory(legacy, ec) ? legacy : current;
+}
 using Bytes=std::vector<std::uint8_t>;
 struct Bundle {
     Library library;

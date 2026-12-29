@@ -26,7 +26,7 @@ winding convention. Geometry is grouped by section. The OBJ serves as an
 editing reference. It omits the rig, skin weights, runtime materials, LODs
 and morph targets. The user confirmed that the exported OBJ of the main mesh
 looks correct. An animated replacement still relies on the donor PCMESH and
-skeleton for those data. See the [mesh reader](../openusm/engine/format/pcmesh_decode.h).
+skeleton for those data. See the [mesh reader](../USMProject/engine/format/pcmesh_decode.h).
 
 USMM DECOMPILER locates the meshes in the TL2 vector and selects the PCSKEL
 by its TL11 identity. The classic, black, Arachno-Man and Wrestling suits
@@ -154,7 +154,7 @@ A 512 × 256 DXT1 DDS combines the four textures. The UVs are adjusted
 to fit the atlas. [`PCPACK_DIRECTORY`, `SOURCE_CODE`, `DIFFERENTIAL`]
 
 ```powershell
-python openusm/tools/compile_classic_model.py --pack $pack --glb $cjGlb --rig $rigGlb `
+python USMProject/tools/compile_classic_model.py --pack $pack --glb $cjGlb --rig $rigGlb `
     --model-tool $modelTool --texture-tool $textureTool --texconv $texconv
 ```
 

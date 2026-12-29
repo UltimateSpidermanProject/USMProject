@@ -3,7 +3,7 @@
 <header><div class="wrap top"><a href="../index.html" class="brand" aria-label="USMProject home"><span>USM</span>Project <small>MODDING</small></a>
 <nav aria-label="Modding"><a href="index.html">Asset browser</a><a href="guide.html">First mod</a><a href="shaders.html">Shaders</a><a href="guide.html#guides">Reference</a><a class="home" href="../index.html">Project home</a></nav></div></header>
 <main class="wrap" id="content" tabindex="-1"><article class="paper">
-<a href="guide.html#guides">← All guides</a><h1 id="openusm-mods">USMProject Mods</h1>
+<a href="guide.html#guides">← All guides</a><h1 id="usmproject-mods">USMProject Mods</h1>
 <details class="contents"><summary>On this page</summary><ul><li><a href="#the-window">The window</a></li><li><a href="#getting-started">Getting started</a></li><li><a href="#importing-texmod-textures">Importing TexMod textures</a></li><li><a href="#shortcuts">Shortcuts</a></li><li><a href="#choosing-an-example">Choosing an example</a></li><li><a href="#mod-profiles">Mod profiles</a></li><li><a href="#load-order-and-conflicts">Load order and conflicts</a></li><li><a href="#creating-and-editing-mods">Creating and editing mods</a></li><li><a href="#original-game-viewer">Original game viewer</a></li><li><a href="#data-and-recovery">Data and recovery</a></li><li><a href="#building-and-testing">Building and testing</a></li><li><a href="#interface-code">Interface code</a></li><li><a href="#credits">Credits</a></li></ul></details>
 <p>To choose an image for a texture mod, open the <a href="index.html">asset browser</a>, choose the source pack and check <strong>Shaders &amp; materials</strong>. See <a href="shaders.html">Texture shaders and alpha</a> for the channel layout, shared materials and differences between Original and Remaster.</p>
 <p>USMProject Mods brings the USMProject mod library, profiles, conflict resolution, mod creation and viewers for models, animations and textures into one window.</p>
@@ -311,15 +311,15 @@
 <tbody>
 <tr>
 <td>Library</td>
-<td><code>&lt;USMProject&gt;\openusm\mods</code></td>
+<td><code>&lt;USMProject&gt;\USMProject\mods</code></td>
 </tr>
 <tr>
 <td>Mod list read by the game</td>
-<td><code>%LOCALAPPDATA%\OpenUSM\mods.json</code></td>
+<td><code>%LOCALAPPDATA%\USMProject\mods.json</code></td>
 </tr>
 <tr>
 <td>This app's language, theme and game folder</td>
-<td><code>%LOCALAPPDATA%\OpenUSM\modtool.json</code></td>
+<td><code>%LOCALAPPDATA%\USMProject\modtool.json</code></td>
 </tr>
 <tr>
 <td>Original game, read-only</td>
@@ -339,6 +339,7 @@
 </tr>
 </tbody>
 </table>
+<p>If you already have a profile or mod library from a previous release, USMProject keeps using its existing folder until you move it. When both folders exist, the new path takes priority. Close the game and manager before moving any files.
 <p><strong>Remove from the library</strong> moves a disabled mod's entire folder into <code>Respaldos\Retirados</code>. Click <strong>Restore mod</strong> on the toolbar to open <strong>Settings › Backups</strong>. Select a removed mod and click <strong>Put it back in the library</strong>. It returns disabled if its ID is available. The editor and profile saver back up the previous version before replacing it.</p>
 <p><strong>Export ZIP</strong> includes the manifest and declared files. Use <strong>Back up everything</strong> on the toolbar or <strong>Back up now</strong> under <strong>Settings › Backups</strong> to create a ZIP for each mod and copy the mod list if it exists. The preview and standard documents <code>LEEME.txt</code>, <code>README.md</code>, <code>README.txt</code> and <code>LICENSE.txt</code> are included when present. Keep your other working files separately. To restore a package, remove it first if its ID is still installed, then import its ZIP. To restore the profile, close the game and copy the backed-up <code>mods.json</code> to the profile path.</p>
 <p>The ZIP importer accepts a single manifest at the archive root or inside one folder. It limits input to 1024 files, 384 MiB total and 256 MiB per file, with lower limits for some types. It rejects absolute paths, reserved names, paths outside the folder, links, duplicates and undeclared ZIP entries other than TXT or Markdown documents. Only use packages from trusted sources.</p>
@@ -346,7 +347,7 @@
 <p><code>BUILD.bat</code> in the repository root builds the game and the tool. To build and test only the tool, run</p>
 <pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File modtool\build.ps1 -Test
 </code></pre>
-<p>The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into <code>modtool\bin</code>, alongside <code>usm_anim.dll</code> if you've already built the game. Animation playback requires this library. The examples from <code>openusm\mods_examples</code> are embedded in the executable. Rebuild the tool when they change.</p>
+<p>The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into <code>modtool\bin</code>, alongside <code>usm_anim.dll</code> if you've already built the game. Animation playback requires this library. The examples from <code>USMProject\mods_examples</code> are embedded in the executable. Rebuild the tool when they change.</p>
 <p><code>-Test</code> runs <code>USMProjectMods.exe --self-test</code> without opening any windows. It uses a separate library and profile in <code>build\modtool</code> and writes the result to <code>build\modtool\test.log</code>. To capture every page, use <code>--captures --size 1280x780 --scale 1.5 --lang en --theme dark --out FOLDER</code>. <strong>Do not publish screenshots from the viewer</strong> because they contain game material.</p>
 <h2 id="interface-code">Interface code</h2>
 <table>

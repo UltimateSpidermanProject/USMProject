@@ -24,7 +24,7 @@ A texture replacement supplies new pixels to an existing material. The material 
 
 ## Make a road replacement
 
-Save this as `mod.json` in a new folder under `openusm/mods`. Put your own RGBA image beside it as `road.png`.
+Save this as `mod.json` in a new folder under `USMProject/mods`. Put your own RGBA image beside it as `road.png`.
 
 ```json
 {

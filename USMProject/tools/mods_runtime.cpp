@@ -355,7 +355,7 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
     if (!n || n>=32768) { disabled=true; return; }
     folder=root.empty() ? fs::path(path).parent_path()/"mods" : fs::absolute(root).lexically_normal();
     const auto len=GetEnvironmentVariableW(L"LOCALAPPDATA",path,32768);
-    if (len && len<32768) storage=fs::path(path)/"OpenUSM";
+    if (len && len<32768) storage=profile_directory(fs::path(path));
     if (disabled) return;
     bool recover=previous_crash(storage);
     if (recover && !hidden) {

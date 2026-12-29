@@ -41,6 +41,7 @@ CMakeFiles/
 *.spv
 
 # Installed mods and data of the mod manager
+/USMProject/mods/
 /openusm/mods/
 /game_folder.txt
 /modtool/Respaldos/

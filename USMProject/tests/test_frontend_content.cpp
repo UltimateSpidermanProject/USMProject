@@ -78,7 +78,7 @@ OPENUSM_TEST(InputBindings, default_table_is_the_retail_0x88d648_records) {
 OPENUSM_TEST(InputBindings, viewer_keys_are_a_named_preset) {
     using A = in::Action;
     in::Bindings b;
-    b.apply(in::Preset::OpenUsm);
+    b.apply(in::Preset::USMProject);
     for (const auto& [action, dik] : {std::pair{A::Punch, 0x21}, {A::Kick, 0x22}, {A::StickToWalls, 0x2E},
                                       {A::ThrowWeb, 0x12}, {A::BlackButton, 0x10}})
         CHECK_TRUE(b.bound(action, 1, static_cast<std::uint16_t>(dik)));
@@ -95,7 +95,7 @@ OPENUSM_TEST(InputBindings, viewer_keys_are_a_named_preset) {
 OPENUSM_TEST(InputBindings, a_mapping_saved_under_the_old_defaults_survives) {
     using A = in::Action;
     in::Bindings old;
-    old.apply(in::Preset::OpenUsm);
+    old.apply(in::Preset::USMProject);
     CHECK_TRUE(old.assign(A::Jump, 1, {1, 0x22, false}) == in::AssignResult::Assigned);  // G: Kick 1st is now empty
     CHECK_TRUE(old.slot(A::Kick, 0).empty());
     in::Bindings loaded;  // factory table = retail
@@ -172,7 +172,7 @@ OPENUSM_TEST(InputBindings, the_pad_has_a_button_for_every_action_and_they_can_c
     CHECK_TRUE(loaded == b);
     // A key in the third column does not take the pad's button away.
     in::Bindings keys;
-    keys.apply(in::Preset::OpenUsm);
+    keys.apply(in::Preset::USMProject);
     CHECK_EQ(keys.slot(A::BlackButton, 2).device, 1);
     CHECK_EQ(label(keys, A::BlackButton), std::string("B"));
     // A file from before: its pad slots were never read.

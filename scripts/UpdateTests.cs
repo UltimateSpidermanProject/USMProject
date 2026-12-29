@@ -8,7 +8,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace OpenUSM {
+namespace USMProject {
 internal static class Game {
     internal static readonly string Home=AppDomain.CurrentDomain.BaseDirectory;
     internal static void Save(string path,string text){File.WriteAllText(path,text);}
@@ -97,7 +97,7 @@ public sealed class UpdateTests {
         Func<string,string> local=path=>Path.Combine(home,legacy?
             path.Replace("USMProject.exe","OpenUSM.exe").Replace("USMProjectMods.exe","OpenUSMMods.exe")
                 .Replace("USMProject.txt","OpenUSM.txt"):path);
-        var personal=new[]{"game_folder.txt","openusm/mods/custom/a.dll","modtool/Perfiles/me.txt",
+        var personal=new[]{"game_folder.txt","openusm/mods/custom/a.dll","USMProject/mods/custom/a.dll","modtool/Perfiles/me.txt",
                            ".launcher/appearance.txt","build/windows/local.dll","Mods.cmd"};
         foreach(var name in paths.Concat(personal)){
             Directory.CreateDirectory(Path.GetDirectoryName(local(name)));
@@ -234,7 +234,7 @@ public sealed class UpdateTests {
                 "build/windows/../outside.dll","build/windows/a\\b.dll","build/windows/a.dll.",
                 "build/windows/A~1.dll","build/windows/OpenUSM.Game.exe","build/windows/binkw32.dll",
                 "build/windows/"+new string('a',121)+".dll","build/windows/a.cmd","modtool/Perfiles/mine.exe",
-                ".launcher/updates/release.zip","openusm/mods/mod.dll","game_folder.txt","C:/test.dll"})
+                ".launcher/updates/release.zip","USMProject/mods/mod.dll","game_folder.txt","C:/test.dll"})
             RejectArchive("invalid-path-"+iPath++,Archive(paths.Concat(new[]{path})));
         RejectArchive("duplicate",Archive(paths.Concat(new[]{Marker})));
         RejectArchive("empty",Archive(paths,empty:"USMProject.exe"));

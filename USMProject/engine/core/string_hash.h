@@ -35,7 +35,7 @@ using StringHash = std::uint32_t;
 // several common 32-bit hashes, so callers must use the sentinel, not 0.
 inline constexpr StringHash kInvalidStringHash = 0u;
 
-// FNV-1a, 32-bit. openusm-internal: it is NOT the retail function, which is
+// FNV-1a, 32-bit. usmproject-internal: it is NOT the retail function, which is
 // in core/retail_string_hash.h.
 [[nodiscard]] StringHash hash_string_view(std::string_view text) noexcept;
 

@@ -11,7 +11,7 @@
 <li><strong>Alias.</strong> Use <code>FE_MM_ACCEPT</code> when the caller asks for that alias. The game can use the same wave for several different requests. A shared wave alone does not tell you which request to change.</li>
 <li><strong>Pause.</strong> Original tries a separate pause cue first. With the reference files it falls back to the main menu wave. The <a href="index.html#q=FE_PS_ACCEPT"><code>FE_PS_ACCEPT</code></a> alias also points to that wave. An alias replacement only affects requests under its own name.</li></ul>
 <h2 id="install">2. Create your folder</h2>
-<p>Inside <code>openusm/mods</code> create a folder named <code>my_click</code>. Place a 16-bit PCM WAV called <code>click.wav</code> and a UTF-8 file called <code>mod.json</code> directly inside it. Mono and stereo work at 8–96 kHz. Use a short recording you own, or copy <code>sample.wav</code> from the supplied <code>example_sound</code> example and rename the copy.</p>
+<p>Inside <code>USMProject/mods</code> create a folder named <code>my_click</code>. Place a 16-bit PCM WAV called <code>click.wav</code> and a UTF-8 file called <code>mod.json</code> directly inside it. Mono and stereo work at 8–96 kHz. Use a short recording you own, or copy <code>sample.wav</code> from the supplied <code>example_sound</code> example and rename the copy.</p>
 <pre>{
   "format": 1,
   "id": "workshop.click",

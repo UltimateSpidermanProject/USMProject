@@ -14,7 +14,7 @@ Area transitions, reloading and stability remain untested.
 
 ## Compatibility requirements
 
-`pack_texture` links only to `openusm_core` and uses `parse_pcpack_directory`.
+`pack_texture` links only to `USMProject_core` and uses `parse_pcpack_directory`.
 In fixed-size mode, the output PCPACK retains its original length, directory,
 entry order, resource identities, offsets, DDS headers and every byte outside
 the selected image. Only the compressed mipmap data of a DXT1, DXT3 or DXT5
@@ -36,8 +36,8 @@ Build the tools as part of the normal project. The build requires neither
 the reference source corpus nor the retail executable.
 
 ```text
-cmake -S openusm -B <build> -DOPENUSM_BUILD_TOOLS=ON
-cmake --build <build> --target pack_texture pack_model openusm_tests
+cmake -S USMProject -B <build> -DOPENUSM_BUILD_TOOLS=ON
+cmake --build <build> --target pack_texture pack_model USMProject_tests
 ```
 
 The tested Windows i686 binary uses MinGW with the `win32` thread model
@@ -122,8 +122,8 @@ run independently of the retail executable.
 ## Reproducing the validation
 
 ```text
-python openusm/tests/test_pack_texture_cli.py --tool <pack_texture>
-python openusm/tests/test_pack_texture_cli.py --tool <pack_texture> --corpus <PC_PACK_ROOT> --sample <PCPACK> --row <N>
+python USMProject/tests/test_pack_texture_cli.py --tool <pack_texture>
+python USMProject/tests/test_pack_texture_cli.py --tool <pack_texture> --corpus <PC_PACK_ROOT> --sample <PCPACK> --row <N>
 ```
 
 The first command uses synthetic fixtures. It tests the software and cannot

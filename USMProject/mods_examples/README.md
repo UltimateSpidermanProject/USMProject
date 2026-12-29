@@ -1,6 +1,6 @@
 # Example mods
 
-These twelve standalone packs ship as examples. Open `Mods.cmd` to use an example, or copy its complete folder into `openusm/mods/` and enable the mod in the game. Each pack has its own `mod.json` and instructions. The `_source/` directory contains tools for maintainers.
+These twelve standalone packs ship as examples. Open `Mods.cmd` to use an example, or copy its complete folder into `USMProject/mods/` and enable the mod in the game. Each pack has its own `mod.json` and instructions. The `_source/` directory contains tools for maintainers.
 
 | Example | What to try |
 | --- | --- |

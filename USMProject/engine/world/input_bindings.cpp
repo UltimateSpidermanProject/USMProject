@@ -145,7 +145,7 @@ std::optional<std::uint16_t> Bindings::pad_button(Action action) const noexcept 
 
 void Bindings::apply(Preset preset) noexcept {
     reset();
-    if (preset != Preset::OpenUsm) return;
+    if (preset != Preset::USMProject) return;
     assign(Action::StickToWalls, 0, key(0x2E));  // C
     assign(Action::Punch, 0, key(0x21));         // F
     assign(Action::ThrowWeb, 1, key(0x12));      // E

@@ -160,7 +160,7 @@ int run_all(std::string_view filter, unsigned shard, unsigned shards) {
 
 }  // namespace openusm_test
 
-// Usage: openusm_tests [filter] [--shard i/n]   (i is 1-based)
+// Usage: USMProject_tests [filter] [--shard i/n]   (i is 1-based)
 int main(int argc, char** argv) {
     set_log_level(openusm::LogLevel::Warning);
     std::string_view filter;

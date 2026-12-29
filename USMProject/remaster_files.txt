@@ -1,4 +1,4 @@
-# Files that only the Remaster edition uses, relative to openusm/.
+# Files that only the Remaster edition uses, relative to USMProject/.
 # The original branch omits them. CMakeLists.txt detects this and builds the
 # Original edition alone. A folder ends in "/" and "*" is any name.
 tools/remaster_*

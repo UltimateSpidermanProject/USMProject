@@ -7164,7 +7164,7 @@ struct Frontend {
 
     // N18: retail layout (MemoryUnitManager 0x7B11C0 / reset_container
     // 0x579790): <root>\Save\Save0..Save2. NATIVE: the root is the viewer's
-    // user-data dir (%LOCALAPPDATA%\OpenUSM), not My Documents\Activision,
+    // user-data dir (%LOCALAPPDATA%\USMProject), not My Documents\Activision,
     // so a retail install's saves are never overwritten.
     auto file(std::size_t slot) const {
         return storage / openusm::world::save::kContainerName / openusm::world::save::slot_file_name(static_cast<int>(slot));
@@ -7493,7 +7493,7 @@ Frontend load_frontend(const std::filesystem::path& root, openusm::world::GameLa
     }
     std::array<wchar_t,32768> app_data{};
     const auto count = GetEnvironmentVariableW(L"LOCALAPPDATA",app_data.data(),static_cast<DWORD>(app_data.size()));
-    if (count && count < app_data.size()) front.storage = std::filesystem::path(app_data.data()) / L"OpenUSM";
+    if (count && count < app_data.size()) front.storage = openusm::mods::profile_directory(app_data.data());
     front.labels.texts.emplace_back();
     front.load_profiles();
     return front;
@@ -27353,7 +27353,7 @@ struct App {
                 save_graphics_settings();
             }
             bindings.apply(row.action == FrontAction::ControlsDefault ? openusm::world::input::Preset::Retail
-                                                                      : openusm::world::input::Preset::OpenUsm);
+                                                                      : openusm::world::input::Preset::USMProject);
             front.binding_notice.clear();
             save_bindings();
             break;
@@ -29353,7 +29353,7 @@ struct App {
         const auto kept = options;
         const auto selected = front.selected, first = front.first;
         settings_probe = std::filesystem::temp_directory_path() /
-            (L"openusm-camera-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".txt");
+            (L"usmproject-camera-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".txt");
         std::ofstream(settings_probe) << "version 1\nmouse_sensitivity 35\n";
         options.invert_x = options.invert_y = false;
         load_graphics_settings();
@@ -29485,7 +29485,7 @@ struct App {
             if (!bindings.bound(in::Action::Punch,1,0x21) || !bindings.bound(in::Action::Kick,1,0x22) ||
                 !bindings.bound(in::Action::BlackButton,1,0x10) || !bindings.bound(in::Action::StickToWalls,1,0x2E) ||
                 !bindings.bound(in::Action::ThrowWeb,1,0x12)) fail("The USMProject keys preset did not apply");
-            frame(L"controls-openusm-preset");
+            frame(L"controls-usmproject-preset");
             choose_preset(FrontAction::ControlsDefault);
             if (!(bindings == in::Bindings{})) fail("Revert to default did not restore the retail table");
             frontend->selected = 0;
@@ -29992,7 +29992,7 @@ struct App {
                 std::filesystem::remove_all(dir,ignored);  // N18: Save\\Save0 (retail file) inside
             }
         } fixture{std::filesystem::temp_directory_path() /
-                  (L"openusm-profile-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))};
+                  (L"usmproject-profile-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))};
         if (!std::filesystem::create_directory(fixture.dir)) fail("Could not isolate frontend profiles");
         frontend->storage = fixture.dir;
         frontend->profiles = {};
@@ -36136,7 +36136,7 @@ struct App {
     // N18 regression: progression raises gv_combat_level and the swing speed,
     // the combo table and the swing drag follow, and the levels survive a save
     // and a load from the pause menu and from the main menu. Every file is
-    // written under a temp storage; the user's %LOCALAPPDATA%\OpenUSM saves
+    // written under a temp storage; the user's %LOCALAPPDATA%\USMProject saves
     // are never opened for writing.
     void verify_save_round_trip(const std::wstring& capture_file) {
         namespace progression = openusm::world::progression;
@@ -36146,7 +36146,7 @@ struct App {
         const auto previous_storage = front.storage;
         const auto previous_profiles = front.profiles;
         front.storage = std::filesystem::temp_directory_path()/
-            ("openusm-save-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+            ("usmproject-save-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
         struct Restore {
             Frontend& front;
             std::filesystem::path storage;
@@ -36161,7 +36161,7 @@ struct App {
         } restore{front,previous_storage,previous_profiles};
         front.profiles = {};
         front.slot_essentials = {};
-        if (front.storage.string().find("openusm-save-") == std::string::npos) fail("Save test storage is not isolated");
+        if (front.storage.string().find("usmproject-save-") == std::string::npos) fail("Save test storage is not isolated");
         // The first Spider-Man chapter past the level-2 combo unlock
         // (convert_to_progression_step > 9, handle_combo_unlocking).
         const float boundary = convert_to_progression_step(openusm::world::combat::kComboUnlockStoryForLevel2);
@@ -36393,7 +36393,7 @@ struct App {
         const auto previous_storage = front.storage;
         const auto previous_profiles = front.profiles;
         front.storage = std::filesystem::temp_directory_path()/
-            ("openusm-campaign-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+            ("usmproject-campaign-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
         front.profiles = {};
         front.profiles[0] = {"CAMP",2};
         struct TestProfiles {

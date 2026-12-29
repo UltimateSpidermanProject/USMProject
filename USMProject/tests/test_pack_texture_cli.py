@@ -112,7 +112,7 @@ def roundtrip(run, source, row, work):
     assert edited_bytes[offset + 128:offset + size] == diagnostic.read_bytes()[128:]
     for pack, name in [(source, "original.bmp"), (modified, "magenta.bmp")]:
         run.call("preview", pack, "--row", row, "--out", work / name)
-    # Independent visible positive control against the output of the OpenUSM
+    # Independent visible positive control against the output of the USMProject
     # decoder: EVERY pixel is opaque magenta, not just "DDS parsing succeeded".
     bmp = (work / "magenta.bmp").read_bytes()
     assert bmp[:2] == b"BM"
@@ -220,7 +220,7 @@ def main():
     args = parser.parse_args()
     if args.sample and not args.corpus:
         parser.error("--sample requires --corpus")
-    work = Path(tempfile.mkdtemp(prefix="openusm-texture-check-"))
+    work = Path(tempfile.mkdtemp(prefix="usmproject-texture-check-"))
     (work / "roundtrip").mkdir()
     run = Runner(args.tool.resolve())
     report = {"synthetic": synthetic(run, work)}

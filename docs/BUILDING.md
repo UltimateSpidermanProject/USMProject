@@ -35,7 +35,7 @@ If the tools are missing, it offers two ways:
   SHA-256 of the installer against the published one. That installer then downloads the components from Microsoft: about 2 GB.
 - **By hand**: [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), ticking *Desktop development with C++*.
 
-The Vulkan headers and Volk are in `openusm/third_party`, and the shaders come already translated.
+The Vulkan headers and Volk are in `USMProject/third_party`, and the shaders come already translated.
 
 ## Movie libraries
 
@@ -85,7 +85,7 @@ sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 glslang-tools
 WSL is installed once with `wsl --install -d Ubuntu-22.04`. Use `-Distro Ubuntu-22.04` if that is not your default distribution. If PowerShell
 refuses to run a script, start it with `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 ...`.
 
-`openusm/tools/asset_viewer_win32.cpp` is one very large file: it alone can take several minutes and a few GB of memory.
+`USMProject/tools/asset_viewer_win32.cpp` is one very large file: it alone can take several minutes and a few GB of memory.
 
 ## Where the game is
 

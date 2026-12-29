@@ -10,7 +10,7 @@
 //         res = (c + 33 * res) mod 2^32
 //
 // It is deliberately a SEPARATE module from engine/core/string_hash.h, which
-// provides an openusm-internal FNV-1a. That FNV-1a is NOT the retail hash and
+// provides an usmproject-internal FNV-1a. That FNV-1a is NOT the retail hash and
 // its header now says so in terms. Keeping the two apart matters: a resource
 // system that silently hashed with FNV-1a would produce keys that match nothing
 // in a retail pack, and the failure would be invisible until a lookup missed.
@@ -22,7 +22,7 @@
 // Provenance: the retail to_hash / to_hash2 pair in src/string_hash.h, which
 // the decompiled tree attributes to retail 0x00501BE0. Only the ALGORITHM and
 // its constants are carried over. No retail address, Var<T>, CDECL_CALL or
-// VALIDATE_* appears here or anywhere else in openusm/.
+// VALIDATE_* appears here or anywhere else in USMProject/.
 // ---------------------------------------------------------------------------
 #pragma once
 

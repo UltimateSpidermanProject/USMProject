@@ -417,7 +417,7 @@ public:
 
     // Mission end. INFERENCE: retail mission scripts finish with
     // RAISE_EVENT MISSION_END (success) or MISSION_END_FAIL; the listener is
-    // another script (the string is not in USM.exe) that OpenUSM does not
+    // another script (the string is not in USM.exe) that USMProject does not
     // run, so the world records the raise itself.
     enum class End : std::uint8_t { None, Success, Failure };
     [[nodiscard]] End mission_end() const noexcept { return end_; }

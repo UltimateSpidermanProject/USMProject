@@ -55,7 +55,7 @@ function(usm_movie_sdk)
 endfunction()
 
 add_library(usm_movie STATIC tools/movie_win32.cpp)
-target_link_libraries(usm_movie PUBLIC openusm_core PRIVATE winmm)
+target_link_libraries(usm_movie PUBLIC USMProject_core PRIVATE winmm)
 target_compile_options(usm_movie PRIVATE ${OPENUSM_WARNINGS})
 usm_movie_sdk()
 

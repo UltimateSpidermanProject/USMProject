@@ -30,14 +30,14 @@ except ImportError:
 
 LIMIT = 8 * 1024 * 1024
 FOLDERS = ('pc', 'ps2', 'docs/raw', 'USM_src_code-main', 'USM_src_code-fork', 'usm-debug-menu-master',
-           'openusm/mods', 'actividades', 'Logos de hardware')
+           'USMProject/mods', 'openusm/mods', 'actividades', 'Logos de hardware')
 GAME = ('.pcpack', '.pak', '.wbk', '.bik', '.iso', '.p2s', '.dds', '.pcanim', '.pcmesh', '.pcskel', '.usm', '.asi',
         '.xbpack', '.gcpack', '.ps2pack', '.dmp', '.mdmp')
 PROGRAMS = ('.exe', '.dll', '.lib', '.obj', '.o', '.a', '.so', '.pdb', '.exp', '.ilk', '.pyc', '.spv')
 LEFTOVERS = ('.log', '.bak', '.orig', '.rej', '.tmp', '.bmp', '.zip', '.7z', '.rar', '.mp4', '.gif', '.jpg', '.jpeg', '.pdf')
 # Only example assets, the manager icon and selected website screenshots are allowed.
 BINARY = re.compile(
-    r'^(?:openusm/mods_examples/[^/]+/[^/]+\.(?:png|wav|glb|ttf)|modtool/src/icon\.ico|docs/media/mod-manager\.png|'
+    r'^(?:USMProject/mods_examples/[^/]+/[^/]+\.(?:png|wav|glb|ttf)|modtool/src/icon\.ico|docs/media/mod-manager\.png|'
     r'docs/media/screenshots/(?=[a-z0-9-]{1,48}\.jpg\Z)[a-z0-9]+(?:-[a-z0-9]+)*\.jpg)\Z')
 # Formats that only the game (or a program) has. They are looked for in the whole of every binary file.
 MAGIC = ((b'\x0e\0\0\0M\x02\0\0', 'a pack of the game'), (b'WAVEBK1', 'a sound bank of the game'), (b'DDS |\0\0\0', 'a DDS texture'),
@@ -56,8 +56,8 @@ BLOB = re.compile(r'[A-Za-z0-9+/=]{400,}|(?:\\x[0-9a-fA-F]{2}){64,}')
 CODE = ('.c', '.cpp', '.h', '.hpp', '.inl', '.inc', '.glsl', '.vert', '.frag', '.comp', '.cs', '.py', '.sh', '.ps1', '.bat', '.cmd', '.json', '.txt', '.cmake')
 # Long tables that a person looked at, and what they are. Anything new has to be looked at too.
 REVIEWED = (
-    (re.compile(r'^openusm/tools/shaders/compiled(_remaster)?/'), 'our own shaders, translated by scripts/shaders.sh'),
-    (re.compile(r'^openusm/engine/format/pcanim_residual_table\.inc$'),
+    (re.compile(r'^USMProject/tools/shaders/compiled(_remaster)?/'), 'our own shaders, translated by scripts/shaders.sh'),
+    (re.compile(r'^USMProject/engine/format/pcanim_residual_table\.inc$'),
      'code tables needed to read the animations. The numbers come from the original program: see THIRD_PARTY_NOTICES.md'),
 )
 TEXT = (
@@ -153,15 +153,15 @@ def check(root, names=(), everything=False):
         folders.update('/'.join(parts[:i + 1]) for i in range(len(parts)))
     words = [re.compile(r'(?i)(?<![a-z0-9])' + re.escape(w)) for w in names if w]
     listed = set()
-    lister = os.path.join(root, 'openusm', 'remaster_files.txt')
+    lister = os.path.join(root, 'USMProject', 'remaster_files.txt')
     if os.path.isfile(lister):
         with io.open(lister, encoding='utf-8') as f:
-            listed = set('openusm/' + line.strip() for line in f if line.strip() and not line.startswith('#'))
+            listed = set('USMProject/' + line.strip() for line in f if line.strip() and not line.startswith('#'))
 
     def is_remaster(name):
         return any(fnmatch.fnmatchcase(name, e + '*' if e.endswith('/') else e) for e in listed)
 
-    has_remaster = 'openusm/tools/remaster_viewer.inl' in known
+    has_remaster = 'USMProject/tools/remaster_viewer.inl' in known
     if listed:
         for entry in sorted(listed):
             present = entry in known or entry.rstrip('/') in folders or ('*' in entry and any(fnmatch.fnmatchcase(n, entry) for n in known))
@@ -188,8 +188,8 @@ def check(root, names=(), everything=False):
             problems.append((name, 0, 'compiled file'))
         elif ext in LEFTOVERS and not allowed_binary:
             problems.append((name, 0, 'leftover or capture'))
-        if listed and low.startswith('openusm/') and REMASTER.search(name[len('openusm/'):]) and not is_remaster(name):
-            problems.append((name, 0, 'belongs to the Remaster but is not in openusm/remaster_files.txt'))
+        if listed and name.startswith('USMProject/') and REMASTER.search(name[len('USMProject/'):]) and not is_remaster(name):
+            problems.append((name, 0, 'belongs to the Remaster but is not in USMProject/remaster_files.txt'))
         size = os.path.getsize(path)
         if size > LIMIT:
             problems.append((name, 0, 'too big: %d bytes' % size))
@@ -263,7 +263,7 @@ def selfcheck():
         ('pc/a.txt', b'x', 'never published'), ('x/A.PCPACK', b'x', 'file of the game'), ('x/binkw32.txt', b'x', 'file of the game'),
         ('x/a.exe', b'MZ', 'compiled'), ('x/a.log', b'x', 'leftover'), ('x/a.dat', b'MZ\x90\0\xff', 'Windows program'),
         ('x/pack.dat', b'\xffzz\x0e\0\0\0M\x02\0\0zz', 'pack of the game'), ('x/bank.txt', b'\xffWAVEBK11', 'sound bank'),
-        ('openusm/mods_examples/a/b.png', b'DDS |\0\0\0', 'DDS texture'), ('openusm/mods_examples/a/c.png', b'RIFF', 'extension'),
+        ('USMProject/mods_examples/a/b.png', b'DDS |\0\0\0', 'DDS texture'), ('USMProject/mods_examples/a/c.png', b'RIFF', 'extension'),
         ('docs/media/scene.jpg', jpeg, 'leftover'),
         ('docs/media/screenshots/scene_1.jpg', jpeg, 'leftover'),
         ('docs/media/screenshots/scene-2.jpg', jpeg[:-2], 'extension'),
@@ -279,7 +279,7 @@ def selfcheck():
         ('x/w.txt', b'by zzprivate', 'private word'), ('x/c.txt', b'a\r\nb\r\n', 'CRLF'),
         ('x/asm.md', b'  4599c0:\tpush   ebp\n' * (ASM_RUN + 1), 'disassembly'),
         ('x/l.md', b'[a](nothing.md)', 'broken link'),
-        ('openusm/tools/remaster_new.inl', b'x', 'not in openusm/remaster_files.txt'),
+        ('USMProject/tools/remaster_new.inl', b'x', 'not in USMProject/remaster_files.txt'),
     )
     good = 0
     with tempfile.TemporaryDirectory() as root:
@@ -291,7 +291,7 @@ def selfcheck():
                 f.write(data)
         put('README.md', b'[a](x/ok.md) `[no](link.md)`\n')
         put('x/ok.md', b'  4599c0:\tpush   ebp\n' * ASM_RUN)
-        put('openusm/remaster_files.txt', b'tools/remaster_viewer.inl\n')
+        put('USMProject/remaster_files.txt', b'tools/remaster_viewer.inl\n')
         put('docs/media/screenshots/scene-1.jpg', jpeg)
         clean = check(root, ['zzprivate'], True)[0]
         print('clean tree: %s' % ('pass' if not clean else 'FAIL %r' % clean))
@@ -309,9 +309,9 @@ def selfcheck():
             with open(os.path.join(game, 'two.bin'), 'wb') as f:
                 f.write(b'zz' + unique[::-1] + b'zz')
             put('x/renamed.txt', unique)
-            put('openusm/mods_examples/a/d.png', unique[::-1])
+            put('USMProject/mods_examples/a/d.png', unique[::-1])
             found = compare(root, files_of(root, True), [game])[0]
-            for name, expected in (('x/renamed.txt', 'is a file of the game'), ('openusm/mods_examples/a/d.png', 'inside a file')):
+            for name, expected in (('x/renamed.txt', 'is a file of the game'), ('USMProject/mods_examples/a/d.png', 'inside a file')):
                 hit = any(p[0] == name and expected in p[2] for p in found)
                 print('%-34s %s' % (name, 'found' if hit else 'NOT FOUND'))
                 good += hit

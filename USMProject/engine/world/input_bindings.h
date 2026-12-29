@@ -80,10 +80,10 @@ inline constexpr std::uint16_t kDikSysRq = 0xB7;  // refused like a reserved key
 
 enum class AssignResult { Assigned, Reserved };
 
-// Named layouts of the controls screen. Retail is 0x88D648. OpenUsm is NATIVE:
+// Named layouts of the controls screen. Retail is 0x88D648. USMProject is NATIVE:
 // the viewer's own keys (F punch, G kick, C walls, E web swing, Q web attack),
 // which were its defaults before the retail table was.
-enum class Preset { Retail, OpenUsm };
+enum class Preset { Retail, USMProject };
 
 // NATIVE: an XInput pad named by the codes its buttons have for retail, which
 // reads DirectInput: buttons 1..10 are A B X Y LB RB BACK START L3 R3 and both

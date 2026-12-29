@@ -9,7 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OpenUSM {
+namespace USMProject {
 // A release is one signed version of the launcher, engine, manager and notices.
 // The ZIP digest authenticates the target catalog. Only the current launcher's
 // embedded catalog can establish ownership of an existing file.

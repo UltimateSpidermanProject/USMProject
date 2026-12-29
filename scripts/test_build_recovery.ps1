@@ -29,7 +29,7 @@ function Invoke-FixtureBuild([Diagnostics.ProcessStartInfo]$StartInfo, [string]$
 foreach ($scenario in $Only) {
     # Exercise Windows PowerShell quoting when building and staging in a path with spaces.
     $root = Join-Path $run "$scenario path"
-    foreach ($dir in 'scripts','openusm','modtool','launcher') {
+    foreach ($dir in 'scripts','USMProject','modtool','launcher') {
         [void][IO.Directory]::CreateDirectory((Join-Path $root $dir))
     }
     Copy-Item -LiteralPath $source,$game -Destination "$root\scripts"
@@ -56,14 +56,14 @@ add_executable(pack_texture main.cpp)
 add_library(usm_anim SHARED anim.cpp)
 add_library(movie_runtime SHARED anim.cpp)
 add_dependencies(asset_viewer_win32 movie_runtime)
-'@ | Set-Content -LiteralPath "$root\openusm\CMakeLists.txt" -Encoding Ascii
+'@ | Set-Content -LiteralPath "$root\USMProject\CMakeLists.txt" -Encoding Ascii
     if ($scenario -eq 'configure') {
-        Add-Content -LiteralPath "$root\openusm\CMakeLists.txt" -Value 'message(FATAL_ERROR "USMPROJECT_EXPECTED_CONFIGURE_FAILURE")' -Encoding Ascii
+        Add-Content -LiteralPath "$root\USMProject\CMakeLists.txt" -Value 'message(FATAL_ERROR "USMPROJECT_EXPECTED_CONFIGURE_FAILURE")' -Encoding Ascii
     }
     $cpp = if ($scenario -eq 'compiler') { '#error USMPROJECT_EXPECTED_COMPILER_FAILURE' } else { @('#include "fixture.h"', 'int main() { return RESULT; }') }
-    Set-Content -LiteralPath "$root\openusm\fixture.h" -Value '#define RESULT 0' -Encoding Ascii
-    Set-Content -LiteralPath "$root\openusm\main.cpp" -Value $cpp -Encoding Ascii
-    Set-Content -LiteralPath "$root\openusm\anim.cpp" -Value '__declspec(dllexport) int anim() { return 0; }' -Encoding Ascii
+    Set-Content -LiteralPath "$root\USMProject\fixture.h" -Value '#define RESULT 0' -Encoding Ascii
+    Set-Content -LiteralPath "$root\USMProject\main.cpp" -Value $cpp -Encoding Ascii
+    Set-Content -LiteralPath "$root\USMProject\anim.cpp" -Value '__declspec(dllexport) int anim() { return 0; }' -Encoding Ascii
     $legacy = "$root\build\windows\movie_bridge32.exe"
     if ($scenario -eq 'healthy') {
         [void][IO.Directory]::CreateDirectory("$root\build\windows")
@@ -137,7 +137,7 @@ exit $LASTEXITCODE
         if (!$fallback -or $generator -ne 'NMake Makefiles') { throw "Expected NMake, got $generator" }
         Write-Output 'PASS two missing rules.ninja files recovered through NMake and staged all outputs'
         # Make sure a localized compiler still tracks changed headers after recovery.
-        Set-Content -LiteralPath "$root\openusm\fixture.h" -Value '#error USMPROJECT_HEADER_REBUILD' -Encoding Ascii
+        Set-Content -LiteralPath "$root\USMProject\fixture.h" -Value '#error USMPROJECT_HEADER_REBUILD' -Encoding Ascii
         $rebuild = Invoke-FixtureBuild $start "$root\rebuild.txt"
         if ($rebuild -eq 0 -or [IO.File]::ReadAllText("$root\build\build.log") -notmatch 'USMPROJECT_HEADER_REBUILD') {
             throw "NMake missed the changed header in $root"

@@ -10,7 +10,7 @@ This is a source-available license. The [Open Source Definition](https://opensou
 | --- | --- |
 | Original USMProject code and documentation released under the project license | [Noncommercial License 1.0](../LICENSE) |
 | Desktop mod manager source in `modtool/` | [MIT](../modtool/LICENSE), including its existing commercial permissions |
-| Vulkan headers and Volk | [Apache-2.0](../openusm/third_party/vulkan/LICENSE-Apache-2.0.txt) and the MIT notice in [volk.h](../openusm/third_party/volk/volk.h), respectively |
+| Vulkan headers and Volk | [Apache-2.0](../USMProject/third_party/vulkan/LICENSE-Apache-2.0.txt) and the MIT notice in [volk.h](../USMProject/third_party/volk/volk.h), respectively |
 | Game data, original artwork, music, characters, trademarks and other third-party material | No permission from this project. Players supply their own PC installation. |
 | Historical research and third-party excerpts | The original rights continue to apply. Keep the private research collection separate from releases. |
 
@@ -20,7 +20,7 @@ The manager's native animation library, `usm_anim.dll`, links the engine. The ma
 
 The former reader was listed as a port from [USM_src_code](https://github.com/UltimateSpider-Man/USM_src_code), a project published under [GPL version 3](https://github.com/UltimateSpider-Man/USM_src_code/blob/main/LICENSE). Its README discourages commercial use. Sections 4, 5 and 10 of the license permit charging for copies and restrict additional conditions. A noncommercial condition cannot be added to material covered by that license.
 
-The current implementation of `generic_mash`, `generic_mash_header` and `mash_info_struct` in `openusm/engine/format/` was written from an interface and behavior specification, existing tests, and the project's buffer and result types. The replacement author did not inspect the six former implementation and header files. The specification used declaration metadata, caller expectations and test cases. Some historical tests and comments refer to the external project. This is an engineering record, not a determination of copyright clearance.
+The current implementation of `generic_mash`, `generic_mash_header` and `mash_info_struct` in `USMProject/engine/format/` was written from an interface and behavior specification, existing tests, and the project's buffer and result types. The replacement author did not inspect the six former implementation and header files. The specification used declaration metadata, caller expectations and test cases. Some historical tests and comments refer to the external project. This is an engineering record, not a determination of copyright clearance.
 
 The public API and binary layout are retained for compatibility. The replacement checks input extents, alignment, offsets, class selection and storage lifetime. The existing reader tests cover those behaviors. They do not establish that all other engine modules are free of third-party material.
 

@@ -169,7 +169,7 @@ OPENUSM_TEST(SaveGame, file_layout_and_round_trip) {
 
 OPENUSM_TEST(SaveGame, file_round_trip_through_disk) {
     // Writes only to the system temp directory, never into the repository.
-    const auto dir = std::filesystem::temp_directory_path() / "openusm-n18-save-test" / std::string(kContainerName);
+    const auto dir = std::filesystem::temp_directory_path() / "usmproject-n18-save-test" / std::string(kContainerName);
     std::error_code error;
     std::filesystem::create_directories(dir, error);
     CHECK_FALSE(static_cast<bool>(error));

@@ -2,7 +2,7 @@
 // openusm - test harness
 //
 // Written from scratch on purpose. USM_src_code-main/third_party/googletest is
-// absent, and openusm/ must never depend on the decompiled tree -- including
+// absent, and USMProject/ must never depend on the decompiled tree -- including
 // for its test framework. A failure aborts the current test case (by throwing)
 // and the remaining cases still run, so one break does not hide the rest.
 // ---------------------------------------------------------------------------

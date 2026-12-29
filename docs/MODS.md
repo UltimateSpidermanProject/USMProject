@@ -6,7 +6,7 @@ Use the [Asset browser](modding/index.html) to look up resource names, IDs and p
 
 ## Your first five minutes
 
-1. In USMProject Mods, open **Examples** and click **Install** on `example_text`. You can also copy that folder from `openusm/mods_examples` into `openusm/mods`. A standalone viewer launched without the launcher looks for `mods` beside its executable. Check that you have `mods/example_text/mod.json`. Leave `_source` outside the active library.
+1. In USMProject Mods, open **Examples** and click **Install** on `example_text`. You can also copy that folder from `USMProject/mods_examples` into `USMProject/mods`. A standalone viewer launched without the launcher looks for `mods` beside its executable. Check that you have `mods/example_text/mod.json`. Leave `_source` outside the active library.
 2. Open **Mods** from the main menu. You can also press **M** on the main menu or while paused. On a controller, press **Y** while paused.
 3. Select a mod with **Up** or **Down** and press **Space** to toggle it. In Remaster, press **Down** on the last mod to enter the **2 × 6 action grid** below the list. **Left** or **Right** also moves focus from the list to the actions. Navigate the grid with the arrow keys or D-pad and press **Enter** or **A** to run the selected action. A vertical move past the outer edge returns to the selected mod. You can also click a row or button.
 4. Press **R** to apply your changes. **Escape** closes the menu and discards any unapplied edits. With the English text example active, look for **KEEP PLAYING** and **NEW ADVENTURE**. The Spanish version displays “SEGUIR JUGANDO” and “NUEVA AVENTURA”.
@@ -161,9 +161,11 @@ $env:TEMP = $env:TMP = $testDir
 
 ## USMProject Mods
 
-Run **Mods.cmd** to open the manager and **USMProject.exe** to open the launcher. If you downloaded the source code, run [BUILD.bat](BUILDING.md#on-windows-buildbat) first. Both use the library in `openusm/mods` and the profile in `%LOCALAPPDATA%\OpenUSM`.
+Run **Mods.cmd** to open the manager and **USMProject.exe** to open the launcher. If you downloaded the source code, run [BUILD.bat](BUILDING.md#on-windows-buildbat) first. Both use the library in `USMProject/mods` and the profile in `%LOCALAPPDATA%\USMProject`.
 
-The examples are embedded in the manager and available in `openusm/mods_examples`. Collector's Edition extras work with every example disabled. To try a package, install it from **Examples**, enable it in **Library** and click **Save**. If you install and enable both conflict examples, the later row takes priority. Open **Conflicts** to check the result after reordering them.
+If you already have a profile or mod library from a previous release, USMProject keeps using its existing folder until you move it. When both folders exist, the new path takes priority. Close the game and manager before moving any files.
+
+The examples are embedded in the manager and available in `USMProject/mods_examples`. Collector's Edition extras work with every example disabled. To try a package, install it from **Examples**, enable it in **Library** and click **Save**. If you install and enable both conflict examples, the later row takes priority. Open **Conflicts** to check the result after reordering them.
 
 ## Sound aliases and direct requests
 
