@@ -160,6 +160,8 @@ sealed partial class MenuWindow:Form {
     }
     static string T(TextId key){return Words.Get(key);}
     async void Inspect(string input,bool full,TextId? launch){
+        // Snapshot Shift before validation runs asynchronously. This applies to one session only.
+        bool safeGraphics=launch.HasValue && (ModifierKeys & Keys.Shift)!=0;
         if(starting)return;
         if(checkTask!=null)checkTask.Cancel();
         var c=checkTask=new CancellationTokenSource();
@@ -178,6 +180,7 @@ sealed partial class MenuWindow:Form {
                     Game.Save(Game.Config,copy.Root);
                 if(launch!=null){
                     var info=Game.StartInfo(copy,launch==TextId.Remaster);
+                    if(safeGraphics)info.EnvironmentVariables["USMPROJECT_SAFE_GRAPHICS"]="1";
                     starting=true;
                     Game.Running=Process.Start(info);
                     if(Game.Running==null)throw new InvalidOperationException(T(TextId.LaunchError));

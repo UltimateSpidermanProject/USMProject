@@ -303,6 +303,23 @@ OPENUSM_TEST(Pedestrians, a_rotated_camera_protects_nearby_pedestrians_but_not_d
     for (const auto& ped : distant.all()) if (ped.active) CHECK_TRUE(ped.position[2] > kHiddenDistance);
 }
 
+OPENUSM_TEST(Pedestrians, visible_walker_is_not_recycled_at_the_normal_sector_edge) {
+    Rand rand;
+    const auto graph=street();
+    auto env=surroundings(graph,rand);
+    env.visible=[](const Vec&) {return true;};
+    Population people;
+    people.create(env.rand);
+    people.place(0,{0,0,10},0,env);
+    Hero hero{{0,0,70},0,true,true};
+    Zones zones;
+    for (int i=0;i<12;++i) people.advance(1.0f/60,hero,zones,env);
+    CHECK_TRUE(people.at(0).active);
+    hero.position[2]=100;
+    for (int i=0;i<12;++i) people.advance(1.0f/60,hero,zones,env);
+    CHECK_FALSE(people.at(0).active);
+}
+
 OPENUSM_TEST(Pedestrians, looking_back_keeps_a_visible_walker_until_the_camera_turns_away) {
     Rand rand;
     const auto graph = street();

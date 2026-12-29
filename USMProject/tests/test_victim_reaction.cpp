@@ -44,6 +44,17 @@ vr::Vitals thug(float hp = 15.0f, float subdual = 0.0f) {
 
 }  // namespace
 
+OPENUSM_TEST(VictimReaction, stalled_reaction_requires_continuous_stationary_playback) {
+    vr::ReactionStall stall;
+    for (int i=0;i<200;++i) CHECK_FALSE(stall.update(true,true,1.0f/30));
+    CHECK_FALSE(stall.update(true,false,0.4f));
+    CHECK_FALSE(stall.update(false,false,1.0f));
+    CHECK_FALSE(stall.update(true,false,0.4f));
+    CHECK_FALSE(stall.update(true,true,0.2f));
+    CHECK_FALSE(stall.update(true,false,0.3f));
+    CHECK_TRUE(stall.update(true,false,0.25f));
+}
+
 OPENUSM_TEST(VictimReaction, vitals_drain_and_freeze) {
     auto v = thug(15.0f, 7.0f);
     vr::regenerate(v, 1.0f);

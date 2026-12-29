@@ -172,6 +172,15 @@ struct FrameEvents {
     bool got_up = false;          // left unconscious
 };
 
+struct ReactionStall {
+    float seconds=0;
+    bool update(bool eligible, bool advanced, float dt) noexcept {
+        if (!eligible || advanced) seconds=0;
+        else if (dt>0) seconds+=dt;
+        return seconds>=0.5f;
+    }
+};
+
 class VictimAi {
 public:
     float unconscious_time = kDefaultUnconsciousTime;

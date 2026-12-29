@@ -13,3 +13,9 @@ The header shows the build, UTC time, edition, renderer, memory, logical CPU cou
 Frame samples record recent FPS and the longest gap between displayed frames since the last sample, in milliseconds. Gaps above 50 ms can include loading screens and window changes. They do not identify the cause on their own.
 
 When Windows delivers an exception to the engine, the report may include the module name and offset. An exit of `0xC0000005` indicates an invalid memory access. `0xC0000374` indicates heap corruption. Neither identifies the faulty component by itself. A power failure, system hang or forced shutdown can leave an incomplete report.
+
+## Test a graphics startup failure
+
+Hold **Shift** while clicking **Play** for the edition you want in the launcher. This session uses basic Vulkan rendering, one sample per pixel and synchronized presentation. Your saved graphics preferences stay intact. Launch normally to switch back.
+
+Compare the two reports for the same edition and game files. The compatibility run should contain `Vulkan: compatibility=1`. Include both reports and your GPU driver version when reporting a crash. If the crash happens before Vulkan starts, the last startup message is particularly useful.

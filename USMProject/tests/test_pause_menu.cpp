@@ -259,6 +259,20 @@ OPENUSM_TEST(PauseMenu, exit_mission_asks_first_with_no_way_focused) {
     CHECK_TRUE(menu.group(Group::Dialog).reverse);
 }
 
+OPENUSM_TEST(PauseMenu, story_break_needs_explicit_confirmation) {
+    Context ctx;
+    ctx.story_ready=true;
+    auto menu=opened(ctx);
+    for (int i=0;i<8;++i) menu.input(Button::Down,ctx);
+    CHECK_TRUE(menu.take_commands().empty());
+    menu.input(Button::Cross,ctx);
+    CHECK_FALSE(menu.dialog());
+    CHECK_TRUE(has(menu.take_commands(), Command::ContinueStory));
+    ctx.hero_switch_blocked=true;
+    menu.input(Button::Cross,ctx);
+    CHECK_TRUE(menu.take_commands().empty());
+}
+
 OPENUSM_TEST(PauseMenu, exit_outside_a_mission_and_hero_switch) {
     Context ctx;
     auto menu = opened(ctx);

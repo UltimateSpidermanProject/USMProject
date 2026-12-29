@@ -1049,7 +1049,8 @@
             for (std::size_t i = 0; i < texts.size(); ++i) {
                 if (!texts[i].visible) continue;
                 rm::Row row;
-                row.label = remaster_text(texts[i].label);
+                row.label = i==8 && context.story_ready ? remaster_sink.text(front.story_label) :
+                    remaster_text(texts[i].label);
                 row.enabled = texts[i].color != pause_ui::kDisabled;
                 row.id = static_cast<int>(i);
                 if (static_cast<int>(i) == menu.selected()) page_view.selected = page_view.rows.size();

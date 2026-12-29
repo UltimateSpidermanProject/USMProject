@@ -10,6 +10,13 @@ namespace openusm::world {
 // Every chapter is SCRIPT-DRIVEN: its own CHUCK script (world/mission_world)
 // creates the entities, triggers, objectives and dialog and ends the chapter
 // with RAISE_EVENT MISSION_END / MISSION_END_FAIL.
+// CITY_ARENA progression steps without a playable story chapter. These are
+// the city breaks, not the cuts or combat phases of the same encounter.
+constexpr int city_break_after(std::string_view script) noexcept {
+    return script=="s02_workout" ? 35 : script=="v02_wolverine" ? 40 :
+           script=="s05_opening_igc" ? 34 : 0;
+}
+
 struct CampaignChapter {
     const char* script;
     const char* title;
