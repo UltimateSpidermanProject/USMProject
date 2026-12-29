@@ -66,3 +66,7 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 | M in the main menu or the pause | Mods (Y on a controller, in the pause) |
 | F5, F6 | Apply the changes of the installed mods, unless you assigned those keys |
 | Mouse wheel on the map | Zoom |
+
+## Between story missions
+
+After S02, V02 and the S05 opening scene, you can explore the city. When you are free to move and outside a city event, open **Pause** and choose **Continue Story** to play the next chapter. It temporarily occupies the **Switch Hero** slot. Direct continuations within a fight still load automatically.

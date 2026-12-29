@@ -30,6 +30,7 @@ namespace openusm::render {
 namespace {
 
 void check(VkResult result, const char* operation) {
+    if (result != VK_SUCCESS) usm_report::line("Vulkan failure: %s result=%d",operation,static_cast<int>(result));
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation)+" (VkResult "+std::to_string(result)+")");
 }
@@ -308,7 +309,9 @@ struct VulkanViewport::State {
     std::shared_ptr<Scenery> prepare_scenery(const SceneryModel& model);
     void record_scenery_uploads();
 
-    void init(HWND hwnd);
+    HWND output_window{};
+    bool safe_graphics=false, popup_mode=false;
+    void init(HWND hwnd,bool allow_enhanced,bool safe);
     ~State();
     void reset_swapchain();
     bool resize(std::uint32_t width, std::uint32_t height);
@@ -395,7 +398,10 @@ static VkImageMemoryBarrier texture_transition(VkImage image, VkImageLayout old_
 #include "vulkan_original.inl"
 #endif
 
-void VulkanViewport::State::init(HWND hwnd) {
+void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
+    output_window=hwnd;
+    safe_graphics=safe;
+    usm_report::line("Vulkan: compatibility=%d request_enhanced=%d",safe,allow_enhanced);
     check(volkInitialize(),"Load Vulkan runtime");
     auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
     app.pApplicationName = "USMProject";
@@ -509,7 +515,8 @@ void VulkanViewport::State::init(HWND hwnd) {
     auto wanted_structures = info<VkPhysicalDeviceAccelerationStructureFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR);
     auto wanted_rays = info<VkPhysicalDeviceRayQueryFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR);
     bool can_enhance = false, can_trace = false;
-    if (OPENUSM_REMASTER && app.apiVersion >= VK_API_VERSION_1_2 && properties.apiVersion >= VK_API_VERSION_1_2) {
+    const auto basic_extensions=device_extensions.size();
+    if (OPENUSM_REMASTER && allow_enhanced && !safe && app.apiVersion >= VK_API_VERSION_1_2 && properties.apiVersion >= VK_API_VERSION_1_2) {
         std::uint32_t extension_count = 0;
         check(vkEnumerateDeviceExtensionProperties(physical,nullptr,&extension_count,nullptr),"Count device extensions");
         std::vector<VkExtensionProperties> extensions(extension_count);
@@ -571,7 +578,21 @@ void VulkanViewport::State::init(HWND hwnd) {
     device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());
     device_info.ppEnabledExtensionNames = device_extensions.data();
     usm_report::line("Vulkan: creating logical device");
-    check(vkCreateDevice(physical,&device_info,nullptr,&device),"Create Vulkan device");
+    auto status=vkCreateDevice(physical,&device_info,nullptr,&device);
+    // Some drivers enumerate optional features but reject the combined device.
+    // Retry only a failed initialization, never a running or lost device.
+    if (can_enhance && (status==VK_ERROR_FEATURE_NOT_PRESENT || status==VK_ERROR_EXTENSION_NOT_PRESENT ||
+                        status==VK_ERROR_INITIALIZATION_FAILED)) {
+        usm_report::line("Vulkan: extended device failed (%d), retrying base graphics",static_cast<int>(status));
+        can_enhance=can_trace=false;
+        device_info.pNext=nullptr;
+        device_info.pEnabledFeatures=&plain;
+        device_info.enabledExtensionCount=static_cast<std::uint32_t>(basic_extensions);
+        device_info.ppEnabledExtensionNames=device_extensions.data();
+        device=VK_NULL_HANDLE;
+        status=vkCreateDevice(physical,&device_info,nullptr,&device);
+    }
+    check(status,"Create Vulkan device");
     volkLoadDevice(device);
     dedicated_requirements = app.apiVersion >= VK_API_VERSION_1_1 &&
                              properties.apiVersion >= VK_API_VERSION_1_1 && vkGetImageMemoryRequirements2;
@@ -1023,7 +1044,8 @@ void VulkanViewport::State::reset_swapchain() {
 }
 
 bool VulkanViewport::State::resize(std::uint32_t width, std::uint32_t height) {
-    const bool same_picture = swapchain && requested.width == width && requested.height == height;
+    const bool popup=(GetWindowLongW(output_window,GWL_STYLE)&WS_POPUP)!=0;
+    const bool same_picture = swapchain && popup==popup_mode && requested.width == width && requested.height == height;
     if (same_picture && !recheck_surface) return true;
     VkSurfaceCapabilitiesKHR caps{};
     check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical,surface,&caps),"Query surface limits");
@@ -1038,6 +1060,7 @@ bool VulkanViewport::State::resize(std::uint32_t width, std::uint32_t height) {
         caps.currentTransform == swap_transform) return true;
     check(vkDeviceWaitIdle(device),"Wait for Vulkan resize");
     reset_swapchain();
+    popup_mode=popup;
     requested = {width,height};
     surface_extent = next_extent;
     swap_transform = caps.currentTransform;
@@ -1114,9 +1137,18 @@ bool VulkanViewport::State::resize(std::uint32_t width, std::uint32_t height) {
     check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,nullptr),"Count present modes");
     std::vector<VkPresentModeKHR> modes(count);
     check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical,surface,&count,modes.data()),"Read present modes");
-    immediate_available = std::find(modes.begin(),modes.end(),VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end();
-    immediate_active = !vsync && immediate_available;
-    if (immediate_active) create.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    modes.resize(count);
+    const bool mailbox=std::find(modes.begin(),modes.end(),VK_PRESENT_MODE_MAILBOX_KHR)!=modes.end();
+    const bool immediate=std::find(modes.begin(),modes.end(),VK_PRESENT_MODE_IMMEDIATE_KHR)!=modes.end();
+    // A borderless surface can be promoted to independent flip by Windows.
+    // Keep whole frames available to the compositor and capture clients.
+    immediate_available=!safe_graphics && (mailbox || (!popup && immediate));
+    immediate_active=!vsync && immediate_available;
+    if (immediate_active)
+        create.presentMode=mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
+    usm_report::line("Presentation: mode=%s borderless=%d transfer_src=%d extent=%ux%u",
+        !immediate_active?"FIFO":mailbox?"MAILBOX":"IMMEDIATE",popup,
+        (create.imageUsage&VK_IMAGE_USAGE_TRANSFER_SRC_BIT)!=0,surface_extent.width,surface_extent.height);
     create.clipped = VK_FALSE;  // keep pixels covered by other desktop windows
     auto fullscreen = info<VkSurfaceFullScreenExclusiveInfoEXT>(VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT);
     fullscreen.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
@@ -1727,6 +1759,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     const auto overlay_bytes = frame.has_overlay ? sizeof(frame.overlay) : 0;
     const auto marker_bytes = frame.marker.size()*sizeof(Vertex);
     const auto effects_bytes = frame.effects.size()*sizeof(Vertex);
+    if (!frame.freeze_world) frozen_valid=false;
     const bool use_frozen = frame.freeze_world && (can_capture || hdr);
     const bool refresh_frozen = use_frozen && !frozen_valid;
     if (refresh_frozen && !frozen_world.handle) {
@@ -2412,7 +2445,9 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     return true;
 }
 
-VulkanViewport::VulkanViewport(HWND window) : state_(std::make_unique<State>()) { state_->init(window); }
+VulkanViewport::VulkanViewport(HWND window,bool enhanced,bool safe) : state_(std::make_unique<State>()) {
+    state_->init(window,enhanced,safe);
+}
 VulkanViewport::~VulkanViewport() = default;
 
 void VulkanViewport::set_scene(const std::vector<std::uint32_t>& indices,
@@ -2440,6 +2475,7 @@ std::shared_ptr<VulkanViewport::Geometry> VulkanViewport::prepare_geometry(
 }
 
 void VulkanViewport::set_graphics(unsigned samples, bool vsync) {
+    if (state_->safe_graphics) {samples=1;vsync=true;}
     if (samples == state_->requested_samples && vsync == state_->vsync) return;
     state_->requested_samples = samples;
     state_->vsync = vsync;

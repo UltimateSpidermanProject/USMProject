@@ -97,17 +97,13 @@ bool VictimAi::hit(als::StateMachine& m, const Hit& h) {
         write_hit_params(m);
         return true;
     }
+    // A rejected request must not take ownership of a locked animation.
+    // Otherwise an inactive layer (category zero) can never finish the hit.
+    if (!m.is_interruptable()) return false;
     hit_ = h;
     state_ = AiState::HitReact;
     time_ = 0.0f;
-    // INFERENCE: +0x30 clears with a new category; activate sets it (and drops
-    // the category) only when the layer cannot be taken.
-    entered_ = !m.is_interruptable();
-    if (entered_) {
-        hit_.category = 0;
-        write_hit_params(m);
-        return false;
-    }
+    entered_ = false;
     m.request_category_transition(h.category);
     write_hit_params(m);
     return true;

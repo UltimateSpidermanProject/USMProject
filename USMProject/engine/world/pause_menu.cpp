@@ -428,7 +428,10 @@ void PauseMenu::root_cross(const Context& context) {
         else commands_.push_back(Command::ExitGame);
         break;
     case 8:
-        if (!context.hero_switch_blocked)
+        if (context.story_ready && !context.in_mission && !context.hero_switch_blocked) {
+            sounds_.push_back(Sound::PsAccept);
+            commands_.push_back(Command::ContinueStory);
+        } else if (!context.hero_switch_blocked)
             open_dialog(context.hero == 1 ? kBodySpideyToVenom : kBodyVenomToSpidey, true);
         break;
     case 9:  // the blank slot resumes (OnTriangle) unless the viewer offered recovery

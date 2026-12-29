@@ -523,6 +523,7 @@ struct Options {
     std::int32_t swing_speed = 0;
     std::vector<std::uint8_t> game_vars;  // the profile's script_gv block, for free roam
     bool city_credits = false;  // N22: the free roam opens on the "credits" mission
+    int city_break=0;
     std::optional<openusm::world::vitals::Vec3> city_start;  // where the hero comes back to the city
     openusm::world::DistrictVersions district_versions;  // U20: the city as the story left it
     unsigned msaa = 1;
@@ -4114,7 +4115,8 @@ struct CityFighter {
     std::size_t actor_slot = ActorClipSet::Idle;
     const openusm::format::PcanimPreview* actor_previous = nullptr;
     const openusm::format::PcanimPreview* actor_presented = nullptr;
-    ULONGLONG actor_since = 0;
+    float actor_elapsed = 0;
+    bool actor_started = false;
     float actor_previous_frame = 0, actor_presented_frame = 0;
     bool was_hidden = false;  // the feeding had him inside of Venom
     std::optional<Vec> actor_head;
@@ -4192,6 +4194,7 @@ struct CityFighter {
         std::shared_ptr<VictimAls> source;
         std::optional<openusm::world::als::AnimationLogicSystem> machine;
         openusm::world::victim::VictimAi ai;
+        openusm::world::victim::ReactionStall stall;
         openusm::world::victim::VictimMotion motion;
         openusm::world::victim::Vitals vitals;
         openusm::format::WebSuitState suit;
@@ -4217,6 +4220,7 @@ struct CityFighter {
 
         void clear() {
             ai.reset();
+            stall={};
             motion.reset();
             machine.reset();
             showing = driving = resumed = ragdoll = hidden = false;
@@ -5466,6 +5470,13 @@ struct CityWalk {
     // progression_mission_failed (back to the open city), run next frame.
     bool quit_requested = false;
     bool credits = false;  // N22: the "credits" mission runs (step_city_credits)
+    struct WorkoutOutfit {
+        CityFighter hero;
+        HudPanel gauge;
+        openusm::world::JumpProfile jump{};
+        std::shared_ptr<const openusm::mods::Bundle> materials;
+    };
+    std::unique_ptr<WorkoutOutfit> school_outfit, return_outfit;
     bool workout_suited = false;
     bool web_attack_held = false;
     float web_hold_time = 0;  // game_button +0x1C of the web slot (0x871BD4: held at 0.2 s)
@@ -7077,6 +7088,8 @@ std::optional<int> unlock_quad_number(std::string_view name, std::size_t at) {
 struct Frontend {
     HudPanel panel, pause_panel, labels;
     std::string_view recovery_label;
+    std::string story_label="Continue Story";
+    int city_break=0;
     std::array<HudFont,5> fonts;
     std::map<unsigned,std::string> localized;
     openusm::format::PcMissionTable mission_table;
@@ -7372,11 +7385,11 @@ void load_front_language(Frontend& front, const std::filesystem::path& root, ope
     // The new rescue button has no PC string id. Use the same label in both menus.
     using Language = openusm::world::GameLanguage;
     switch (language) {
-    case Language::Spanish: front.recovery_label = "Volver al Daily Bugle"; break;
-    case Language::French: front.recovery_label = "Retour au Daily Bugle"; break;
-    case Language::German: front.recovery_label = "Zum Daily Bugle"; break;
-    case Language::Italian: front.recovery_label = "Torna al Daily Bugle"; break;
-    default: front.recovery_label = "Return to Daily Bugle"; break;
+    case Language::Spanish: front.story_label="Continuar historia"; front.recovery_label = "Volver al Daily Bugle"; break;
+    case Language::French: front.story_label="Continuer l'histoire"; front.recovery_label = "Retour au Daily Bugle"; break;
+    case Language::German: front.story_label="Story fortsetzen"; front.recovery_label = "Zum Daily Bugle"; break;
+    case Language::Italian: front.story_label="Continua la storia"; front.recovery_label = "Torna al Daily Bugle"; break;
+    default: front.story_label="Continue Story"; front.recovery_label = "Return to Daily Bugle"; break;
     }
     front.message_box.confirm = hud_localized_text(locale,150,false,key);
     // U24: the status page's names, values and explanations (pause_status.h).
@@ -7674,7 +7687,8 @@ void draw_pause_root(HudCanvas& canvas, const Frontend& front, const pause_ui::P
         }
     }
     for (const auto& text : texts)
-        if (text.visible) draw_pause_text(canvas,front,menu,text.name,pause_string(front,text.label),text.color,text.scale);
+        if (text.visible) draw_pause_text(canvas,front,menu,text.name,
+            context.story_ready && &text==&texts[8] ? front.story_label : pause_string(front,text.label),text.color,text.scale);
     if (context.can_recover())
         draw_pause_text(canvas,front,menu,texts.back().name,"DAILY BUGLE",
                         recovery ? pause_ui::kSelected : pause_ui::kUnselected,
@@ -14029,14 +14043,18 @@ std::shared_ptr<RoamView> load_free_roam(CityWalk& walk, const Options& options)
     auto& open = *roam->city;
     if (!options.game_vars.empty() && !open.set_game_variables(options.game_vars))
         std::fprintf(stderr,"ROAM the profile's game variables do not fit\n");
-    // NATIVE: this mode is the city after the story, whatever the profile says.
+    // Only standalone free roam uses the postgame flags. Restore the profile values on save.
     // N22: story 42 (after s13_ending_igc) is the gate of "credits", whose
     // success leaves 24 and gv_story_finished 1.
     for (const auto& [name,value] : {std::pair<const char*,float>{"gv_num_current_story",options.city_credits ? 42.0f : 24.0f},
                                      {"gv_story_finished",options.city_credits ? 0.0f : 1.0f},
                                      {"gv_story_unlocked",1.0f},{"gv_torch_race_000_done",1.0f}}) {
         roam->seeded[name] = open.gv(name);
-        open.set_gv(name,value);
+        if (!options.city_break) open.set_gv(name,value);
+    }
+    if (options.city_break) {
+        open.set_gv("gv_num_current_story",static_cast<float>(options.city_break));
+        open.set_gv("gv_story_finished",0);
     }
     // hidden standalone school probe only, prior to CITY_ARENA's startup.
     if (options.hidden && !options.game_menu && !walk.venom && options.game_vars.empty() &&
@@ -14045,7 +14063,7 @@ std::shared_ptr<RoamView> load_free_roam(CityWalk& walk, const Options& options)
         open.set_gv("gv_story_finished",0);
         open.set_gv(ow::storm::kIntro,0);
         roam->only_event = "lm_storm_races";
-    } else ow::storm::seed_count(open,roam->seeded);  // other free-roam starts
+    } else if (!options.city_break) ow::storm::seed_count(open,roam->seeded);  // other free-roam starts
     auto hours = options.city_hours;
     if (options.city_time_chosen) hours[walk.venom] = options.city_time;
     open.set_gv("gv_current_city_tod",static_cast<float>(hours[0]));
@@ -14096,6 +14114,23 @@ std::shared_ptr<RoamView> load_free_roam(CityWalk& walk, const Options& options)
 }
 
 #include "chapter_prefetch.inl"
+
+// S02 requests Peter as its opening cut ends. Decode on the city loader
+// while GAME is resident, rather than reopening both packs on that first tick.
+std::unique_ptr<CityWalk::WorkoutOutfit> prepare_workout_outfit(const Options& options,
+        const std::filesystem::path& root,const PackImage& game,bool suited) {
+    auto result=std::make_unique<CityWalk::WorkoutOutfit>();
+    result->materials=openusm::mods::snapshot();
+    const auto pack=read_pack_image((root/(suited?L"ULTIMATE_SPIDERMAN.PCPACK":L"PETER_PARKER.PCPACK")).wstring());
+    result->hero=load_city_fighter(root,game,options.texture_mode,false,false,!suited,
+        suited?hero_costume_pack(options):std::wstring{});
+    result->gauge=load_hud_panel(pack,game,suited?"HG_HERO_SPIDERMAN":"HG_HERO_PETER");
+    const auto* actor=suited?"Spidey":"Parker";
+    result->jump=load_jump_profile(pack,actor,options.swing_speed);
+    load_combat_sounds(result->hero,pack,suited?"ULTIMATE_SPIDERMAN":"PETER_PARKER");
+    result->hero.combo_table=load_combo_table(pack,actor);
+    return result;
+}
 
 std::pair<Scene, CityWalk> load_city(const Options& options) {
     using namespace openusm::format;
@@ -14551,6 +14586,10 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
         walk.hero = load_city_fighter(root, game, options.texture_mode, walk.venom, hooded);
     }
     walk.rival = load_city_fighter(root, game, options.texture_mode, !walk.venom,hooded);
+    if (options.campaign_script=="s02_workout") {
+        walk.school_outfit=prepare_workout_outfit(options,root,game,false);
+        walk.return_outfit=prepare_workout_outfit(options,root,game,true);
+    }
     // N01: the hero's hit points are his own entity's damage_interface
     // (value +0x1FC, max +0x204). VERIFIED (pack data): ULTIMATE_SPIDERMAN
     // (and both costumes) 100/100, VENOM and VENOM_SPIDER 200/200. A new game's
@@ -17578,7 +17617,9 @@ struct App {
         load_bindings();
 #ifdef OPENUSM_HAS_VULKAN
         if (options.vulkan) {
-            vulkan_view = std::make_unique<openusm::render::VulkanViewport>(panel.viewport ? panel.viewport : window);
+            const bool safe=std::getenv("USMPROJECT_SAFE_GRAPHICS")!=nullptr;
+            vulkan_view = std::make_unique<openusm::render::VulkanViewport>(panel.viewport ? panel.viewport : window,
+                options.remaster_edition && !safe,safe);
             vulkan_view->set_graphics(options.msaa,options.vsync);
             if (frontend) {
                 // The overlay needs the Vulkan descriptor pool before a mission is loaded.
@@ -18390,6 +18431,8 @@ struct App {
     static void advance_fighter(CityFighter& fighter, Vec move, float seconds,
                                 std::optional<CityMotion> forced = std::nullopt,
                                 std::optional<float> progress = std::nullopt) {
+        // Follow simulation time, including pause and local time dilation.
+        if (fighter.actor_started) fighter.actor_elapsed += seconds;
         const bool moving = move[0] != 0 || move[2] != 0;
         const bool web = fighter.body.web_anchor.has_value();
         // The ALS locomotion mocomp owns the facing (it turns toward the stick
@@ -19329,6 +19372,7 @@ struct App {
     static void release_victim(CityFighter& fighter) {
         auto& v = fighter.victim;
         v.ai.reset();
+        v.stall={};
         v.driving = v.showing = v.hidden = false;
         v.pole.reset();
         v.travel.reset();
@@ -19405,6 +19449,7 @@ struct App {
         if (!machine) return VictimHit::Unhandled;
         auto& base = machine->base();
         const auto starts = [&](CityMotion label) {
+            v.stall={};
             v.pole.reset();
             if (!v.driving) {
                 v.motion.reset();
@@ -19619,8 +19664,21 @@ struct App {
         }
         if (v.ai.active() || (v.driving && v.holder)) fighter.hurt = kVictimHeld;
         if (fighter.als || (!v.showing && !v.ai.active())) return;
+        const auto stalled = [&](bool advanced) {
+            const bool eligible = fighter.static_pose && hostile && fighter.health>0 && fighter.body.grounded &&
+                !v.ai.down() && !v.holder && !v.pole && !v.hidden && !fighter.carried && !fighter.held &&
+                !fighter.interaction_anim && fighter.webbed<=0 && !fighter.web_victim.webbed();
+            if (!v.stall.update(eligible,advanced,seconds)) return false;
+            release_victim(fighter);
+            v.machine.reset();
+            v.motion.reset();
+            v.ragdoll=false;
+            v.shown=v.previous=0;
+            fighter.hurt=0;
+            return true;
+        };
         auto* machine = victim_machine(fighter);
-        if (!machine) return;
+        if (!machine) { stalled(false); return; }
         auto& base = machine->base();
         if (!v.showing) {  // a reaction his machine has no category for
             const auto events = v.ai.frame(base,v.vitals,seconds);
@@ -19647,6 +19705,9 @@ struct App {
         machine->frame_advance(seconds);
         const auto& played = base.clip();
         const auto* state = base.current_state();
+        const auto length=played.valid ? v.source->length(played.anim) : 0.0f;
+        if (stalled(length>0 && (played.anim!=v.shown ||
+            std::min(length,played.time)!=std::min(length,v.last_time)))) return;
         if (played.valid && (played.started || played.anim != v.shown)) {
             if (v.shown) {
                 v.previous = v.shown;
@@ -20037,8 +20098,7 @@ struct App {
                     if (const auto* foot = usable(enemy_foot_clip(fighter,fighter.step_anim))) return foot;
                 return usable(set->get(slot));
             };
-            const auto now = GetTickCount64();
-            const auto elapsed = [&] { return static_cast<float>(now-fighter.actor_since)*0.001f; };
+            const auto elapsed = [&] { return fighter.actor_elapsed; };
             const bool defeated = fighter.actor_hostile && !fighter.health;
             // N07: the clips of the move the enemy's own machine is playing.
             auto layers = defeated || fighter.hurt > 0 || fighter.webbed > 0 ? std::vector<EnemyLayer>{} : enemy_layers(fighter);
@@ -20117,12 +20177,14 @@ struct App {
                 fighter.actor_previous = reaction_prior;
                 fighter.actor_previous_frame = reaction_frame(*reaction_prior,victim.previous,victim.previous_time);
                 fighter.actor_slot = slot;
-                fighter.actor_since = now;
-            } else if (slot != fighter.actor_slot || (!reaction && current != fighter.actor_presented) || !fighter.actor_since) {
+                fighter.actor_elapsed = 0;
+                fighter.actor_started = true;
+            } else if (slot != fighter.actor_slot || (!reaction && current != fighter.actor_presented) || !fighter.actor_started) {
                 fighter.actor_previous = fighter.actor_presented;
                 fighter.actor_previous_frame = fighter.actor_presented_frame;
                 fighter.actor_slot = slot;
-                fighter.actor_since = now;
+                fighter.actor_elapsed = 0;
+                fighter.actor_started = true;
             }
             float pose_seconds = elapsed();
             if (web_pose && slot == web_pose->slot) pose_seconds = web_pose->seconds;
@@ -26005,8 +26067,8 @@ struct App {
                 if (traffic_distance(a,b) < 5) continue;
                 const Vec point{(a[0]+b[0])*0.5f,(a[1]+b[1])*0.5f,(a[2]+b[2])*0.5f};
                 const float range = traffic_distance(hero,point);
-                if (range < 13 || range >= best) continue;
-                if (range < openusm::world::peds::kHiddenDistance && shadow_planes_valid &&
+                if (range < (shadow_planes_valid ? 24.0f : 13.0f) || range >= best) continue;
+                if (range < 65.0f && shadow_planes_valid &&
                     !box_outside({point[0]-3,point[1]-1,point[2]-3,point[0]+3,point[1]+3,point[2]+3},shadow_planes))
                     continue;
                 const bool occupied = std::any_of(walk.traffic.begin(),walk.traffic.end(),[&](const auto& other) {
@@ -26967,6 +27029,7 @@ struct App {
             }
             launch = FrontLaunch::Workout;
         }
+        front.city_break=0;
         front.launch = launch;
         front.launch_credits = credits;
         front.launch_story.reset();
@@ -27090,6 +27153,7 @@ struct App {
         launch_options.city_venom = front.launch == FrontLaunch::FreeVenom;
         launch_options.city_credits = front.launch_credits;
         launch_options.city_start.reset();
+        launch_options.city_break=front.city_break;
         if (const auto story = front.launch_story) {
             if (front.launch == FrontLaunch::FreeVenom) launch_options.city_start = openusm::world::vitals::respawn_point(true,0);
             else if (front.launch == FrontLaunch::FreeSpiderMan)
@@ -27798,7 +27862,7 @@ struct App {
         if (frontend) context.log_messages = frontend->message_log.count();
         // 0x5BAF50: gv_story_finished == 0. The free roam is the city after
         // the story, a chapter is always before its end.
-        context.hero_switch_blocked = city->campaign.has_value();
+        context.hero_switch_blocked = city->campaign.has_value() || options.city_break!=0;
         // A finished chapter is retail's "back in the city after
         // mission_success" (0x5BAF30 false).
         if (city->campaign) {
@@ -27814,6 +27878,10 @@ struct App {
                 !city->credits && !city->feeding && !city->hero.held && !city->hero.interaction_anim &&
                 city->rival_interaction == CityRivalInteraction::None && !city->roam->hero_hidden &&
                 !state.pending_malor && !state.pending_movie && !state.pending_cut && !state.cut_load;
+            if (options.city_break && context.offer_recovery && !open->loading()) {
+                context.story_ready=true;
+                context.hero_switch_blocked=false;
+            }
         }
         return context;
     }
@@ -28304,6 +28372,9 @@ struct App {
         for (const auto command : front.pause_menu.take_commands()) {
             using openusm::world::pause::Command;
             switch (command) {
+            case Command::ContinueStory:
+                resume_city_story();
+                return;
             case Command::ReturnToBugle:
                 return_to_bugle();
                 front_action({{},FrontAction::Resume});
@@ -36608,6 +36679,36 @@ struct App {
                 if (front.page != FrontPage::Loading || front.launch_script != front.story_missions[chapter_index+1].script ||
                     saved_script != front.launch_script)
                     fail("Campaign did not queue the next chapter");
+                if (const auto gap=openusm::world::city_break_after(entry.script)) {
+                    if (front.city_break!=gap || front.launch!=FrontLaunch::FreeSpiderMan)
+                        fail("Missing city break");
+                    front_load_city();
+                    if (!city || !city->roam || city->campaign || city->venom || options.city_break!=gap)
+                        fail("Break did not load the open city");
+                    XINPUT_GAMEPAD idle{};
+                    for (int i=0;i<1200 && (i<120 || !pause_context().story_ready);++i) {
+                        city->accumulator=1.0/60;
+                        city->tick=std::chrono::steady_clock::now();
+                        update_city(&idle);
+                    }
+                    const auto& open=*city->roam->city;
+                    std::printf("CAMPAIGN_BREAK_STATE ready=%d recovery=%d mission=%s loading=%d next=%s profile=%s expected=%s\n",
+                        pause_context().story_ready,pause_context().offer_recovery,open.mission()?open.mission()->script.c_str():"-",
+                        !!open.loading(),front.launch_script.c_str(),front.profiles[0].campaign_script.c_str(),saved_script.c_str());
+                    if (!pause_context().story_ready || front.launch_script!=saved_script ||
+                        front.profiles[0].campaign_script!=saved_script)
+                        fail("City did not preserve the pending chapter");
+                    front_pause();
+                    settle_pause();
+                    for (int i=0;i<8;++i) SendMessageW(window,WM_KEYDOWN,VK_DOWN,0);
+                    if (front.page!=FrontPage::Pause || front.pause_menu.selected()!=8)
+                        fail("Continue Story is inaccessible in pause");
+                    SendMessageW(window,WM_KEYDOWN,VK_RETURN,0);
+                    if (front.launch!=FrontLaunch::Campaign || front.launch_script!=saved_script ||
+                        front.profiles[0].campaign_script!=saved_script || front.city_break)
+                        fail("Continue Story did not restore the pending chapter");
+                    std::printf("CAMPAIGN_BREAK_TEST step=%d resume=%s\n",gap,saved_script.c_str());
+                }
                 if (!selected(chapter_index+1)) {
                     ++chapters;
                     continue;
@@ -37693,24 +37794,23 @@ struct App {
     bool set_workout_outfit(bool suited) {
         auto& walk = *city;
         if (!walk.campaign || walk.workout_suited == suited) return false;
-        const auto root = std::filesystem::absolute(options.city_root).lexically_normal();
-        const auto game = read_pack_image((root / L"GAME.PCPACK").wstring());
-        const auto pack = read_pack_image((root / (suited ? L"ULTIMATE_SPIDERMAN.PCPACK" : L"PETER_PARKER.PCPACK")).wstring());
-        auto hero = load_city_fighter(root,game,options.texture_mode,false,false,!suited,suited ? hero_costume_pack(options) : std::wstring{});
-        auto gauge = load_hud_panel(pack,game,suited ? "HG_HERO_SPIDERMAN" : "HG_HERO_PETER");
-        auto jump = load_jump_profile(pack,suited ? "Spidey" : "Parker",options.swing_speed);
-        load_combat_sounds(hero,pack,suited ? "ULTIMATE_SPIDERMAN" : "PETER_PARKER");
+        auto prepared=std::move(suited ? walk.return_outfit : walk.school_outfit);
+        if (!prepared || prepared->materials!=openusm::mods::snapshot()) {
+            const auto root=std::filesystem::absolute(options.city_root).lexically_normal();
+            const auto game=read_pack_image((root/L"GAME.PCPACK").wstring());
+            prepared=prepare_workout_outfit(options,root,game,suited);
+        }
+        auto& hero=prepared->hero;
         hero.body = walk.hero.body;
         hero.facing = walk.hero.facing;
         hero.was_grounded = hero.body.grounded;
         hero.max_health = walk.hero.max_health;  // N01: MAX_HIT_POINTS is the hero's, not the costume's
         hero.health = std::min(walk.hero.health,hero.max_health);
         walk.hero = std::move(hero);
-        walk.hero_gauge = std::move(gauge);
+        walk.hero_gauge = std::move(prepared->gauge);
         walk.peter_gauge = !suited;
-        walk.jump_profile = jump;
+        walk.jump_profile = prepared->jump;
         walk.swing_params = openusm::world::swing_params_for(suited ? "Spidey" : "Parker");
-        walk.hero.combo_table = load_combo_table(pack,suited ? "Spidey" : "Parker");
         walk.hero.combat_level = openusm::world::combat::combat_level_from_gv(options.gv_combat_level);
         walk.workout_suited = suited;
         std::printf("WORKOUT_OUTFIT suited=%d\n",suited);
@@ -37986,6 +38086,18 @@ struct App {
         return next == story.end() ? nullptr : &*next;
     }
 
+    void resume_city_story() {
+        if (!frontend || !frontend->city_break || !pause_context().story_ready) return;
+        auto& front=*frontend;
+        persist_free_roam();
+        front.pause_menu={};
+        playlist.reset(audio);
+        audio.clear();
+        late_music.reset();
+        audio.pause(false);
+        front_launch(front.active_profile,FrontLaunch::Campaign,false);
+    }
+
     void continue_campaign() {
         auto& front = *frontend;
         const auto* next = next_story_mission(city->campaign->chapter->script);
@@ -38000,7 +38112,13 @@ struct App {
             const auto story = front.chapter_story(city->campaign->chapter->script);
             front.city_versions = openusm::world::district_versions_after(std::move(left),story ? static_cast<int>(*story) : 0);
             front.launch_script = next->script;
-            front_launch(slot,FrontLaunch::Campaign,false);
+            const auto gap=openusm::world::city_break_after(city->campaign->chapter->script);
+            if (gap) {
+                front_launch(slot,FrontLaunch::FreeSpiderMan,false);
+                front.launch_story=static_cast<float>(gap);
+                front.city_break=gap;
+                std::printf("CAMPAIGN_BREAK story=%d next=%s\n",gap,next->script);
+            } else front_launch(slot,FrontLaunch::Campaign,false);
         }
     }
 
@@ -46824,12 +46942,15 @@ struct App {
             front_poll();
             if (remaster_world) {
                 if (!pause_over_world()) return render_frontend(capture_file);
-                remaster_step_world();
+                // The gallery owns its own animation clock. Cache the 3D backdrop
+                // until the user leaves it, even from the live main-menu city.
+                if (!frontend->unlock) remaster_step_world();
             }
             const auto now = GetTickCount64();
             if (frontend->dirty || now-front_canvas_tick >= 33 || gallery_ready()) refresh_front_overlay(now);
             if (scenery_busy || draw_far_level() != scenery_of.level) vulkan_view->invalidate_frozen_world();  // distant districts on their way
-            if (!remaster_world && pause_over_world() && !vulkan_scene_dirty && vulkan_view->has_frozen_world(width,height)) {
+            if ((!remaster_world || (frontend && frontend->unlock)) && pause_over_world() && !vulkan_scene_dirty &&
+                vulkan_view->has_frozen_world(width,height)) {
                 const auto simulated = bench_clock::now();
                 const auto size = overlay_size();
                 const float x = size[0]/static_cast<float>(width), y = size[1]/static_cast<float>(height);
@@ -47690,7 +47811,7 @@ struct App {
                        static_cast<std::uint32_t>(scene.textures.size()+sprite->texture+1),true,false);
         if (city) {
             const bool paused = pause_over_world();
-            frame.freeze_world = paused && !remaster_world;
+            frame.freeze_world = paused && (!remaster_world || (frontend && frontend->unlock));
             if (!paused) prepare_s01_hud();
             const auto size = overlay_size();
             const float x = size[0]/static_cast<float>(width), y = size[1]/static_cast<float>(height);

@@ -8,6 +8,33 @@
 
 namespace openusm::pad {
 
+// DirectInput enumeration can take several frames even with no pads. Scan on
+// first use, then only in response to a device change or a failed operation.
+// Windows can report a burst of changes while a USB/Bluetooth device starts.
+class DirectInputDiscovery {
+    std::optional<std::uint64_t> due{0};
+    unsigned retries = 2;
+public:
+    void changed(std::uint64_t now) {
+        due = now + 250;
+        retries = 2;
+    }
+    void reset_focus() {
+        // Keep pending hardware notifications. Only re-arm a failed scan.
+        if (retries != 2) *this = {};
+    }
+    bool take(std::uint64_t now) {
+        if (!due || now < *due) return false;
+        due.reset();
+        return true;
+    }
+    void failed(std::uint64_t now) {
+        if (due || !retries) return;
+        due = now + (retries == 2 ? 500 : 1500);
+        --retries;
+    }
+};
+
 // Physical buttons use the XInput bit layout. User bindings are applied later,
 // only to gameplay actions. Positive stick Y always means up.
 struct State {

@@ -48,8 +48,8 @@ void WindowsControllers::reset() {
     selection = {};
     if (!devices) return;
     devices->histories = {};
+    devices->retry.fill(0);
     devices->direct.reset();
-    rescan();
 }
 
 std::optional<DWORD> WindowsControllers::rumble_slot() const {

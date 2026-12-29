@@ -466,7 +466,8 @@ void Population::start_lane(Pedestrian& ped, const Environment& env) {
 void Population::populate_corners(const Hero& hero, const Zones& zones, const Environment& env) {
     if (active() >= cap()) return;
     // 0x6BBA10: 5 to 15 m from the hero, any direction.
-    const float angle = unit(env.rand()) * 2.0f * kPi, distance = unit(env.rand()) * 10.0f + 5.0f;
+    const float angle = unit(env.rand()) * 2.0f * kPi;
+    const float distance = unit(env.rand()) * 10.0f + (env.visible ? 17.0f : 5.0f);
     const Vec point{hero.position[0] + std::sin(angle) * distance, hero.position[1],
                     hero.position[2] + std::cos(angle) * distance};
     std::optional<std::pair<std::size_t, std::size_t>> found;
@@ -517,6 +518,7 @@ void Population::seed_corner(std::size_t set, std::size_t index, const Hero& her
         // 0x6CA5D7: not right in front of the hero.
         if (dot(flat_dir(hero.position, point), heading(hero.facing)) >= 0.707f &&
             full2(point, hero.position) <= 35.0f) continue;
+        if (env.visible && flat2(point,hero.position)<16.0f*16.0f) continue;
         const auto close = [&](const Vec& other) { return full2(other, point) < 16.0f; };
         if (std::any_of(pool_.begin(), pool_.end(), [&](const auto& ped) {
                 return ped.active && !ped.lane && ped.cell_set == env.cells[set].id && ped.cell == index && close(ped.position); }) ||
@@ -614,6 +616,18 @@ void Population::seed_lane(std::size_t index, std::size_t budget, const Hero& he
             }
         }
         if (!spot) continue;
+        // On short side streets the retail crossing can be right under a
+        // swinging player. Try the farther end of this same lane instead.
+        if (env.visible && flat2(*spot,p)<16.0f*16.0f) {
+            const auto& far=da>db?a:b;
+            const auto& near_end=da>db?b:a;
+            const auto length=std::sqrt(flat2(a,b));
+            const auto shift=std::min(1.0f,0.25f*length);
+            spot=along(far,flat_dir(far,near_end),shift);
+            if (hero_sees(hero,*spot) || flat2(*spot,p)>kFarSquared)
+                spot=along(near_end,flat_dir(near_end,far),shift);
+            if (flat2(*spot,p)<10.0f*10.0f || flat2(*spot,p)>kFarSquared) continue;
+        }
         const float length = std::sqrt(flat2(a, b));
         const float t = length > 0 ? std::sqrt(flat2(a, *spot)) / length : 0;
         const Vec point{(b[0] - a[0]) * t + a[0], (b[1] - a[1]) * t + a[1], (b[2] - a[2]) * t + a[2]};
@@ -654,10 +668,13 @@ void Population::despawn_check(std::size_t index, const Hero& hero, const Enviro
     const auto& ped = pool_[index];
     if (!ped.active || ped.state == State::held) return;
     const float d = flat2(ped.position, hero.position);
-    if (d > kLostSquared || d > kFarSquared) return remove(index);
+    if (d > kLostSquared) return remove(index);
+    // Keep visible walkers past the usual recycling distance, with a hard
+    // limit so actors cannot outlive the navigation data of their sector.
+    if (!ped.spent && env.visible && env.visible(ped.position)) return;
+    if (d > kFarSquared) return remove(index);
     if (d <= kNearSquared && active() <= cap() && !ped.spent) return;
-    if (dot(Vec{ped.position[0] - hero.position[0], 0, ped.position[2] - hero.position[2]}, heading(hero.facing)) < 0 &&
-        !visible_nearby(hero, ped.position, env))
+    if (dot(Vec{ped.position[0] - hero.position[0], 0, ped.position[2] - hero.position[2]}, heading(hero.facing)) < 0)
         remove(index);
 }
 

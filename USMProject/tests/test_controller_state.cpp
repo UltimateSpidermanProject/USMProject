@@ -5,6 +5,39 @@ namespace {
 using namespace openusm::pad;
 constexpr std::uint16_t a = 0x1000, x = 0x4000;
 
+OPENUSM_TEST(Controller, direct_input_enumerates_once_then_waits_for_device_changes) {
+    DirectInputDiscovery discovery;
+    CHECK_TRUE(discovery.take(0));
+    discovery.reset_focus();
+    for (std::uint64_t ms = 1; ms <= 60000; ++ms) CHECK_FALSE(discovery.take(ms));
+    discovery.changed(60100);
+    discovery.changed(60300);
+    discovery.reset_focus();
+    CHECK_FALSE(discovery.take(60350));
+    CHECK_TRUE(discovery.take(60550));
+    CHECK_FALSE(discovery.take(120000));
+}
+
+OPENUSM_TEST(Controller, direct_input_retries_are_bounded_and_hotplug_rearms_them) {
+    DirectInputDiscovery discovery;
+    CHECK_TRUE(discovery.take(100));
+    discovery.failed(100);
+    discovery.failed(120);
+    CHECK_FALSE(discovery.take(599));
+    CHECK_TRUE(discovery.take(600));
+    discovery.failed(600);
+    CHECK_TRUE(discovery.take(2100));
+    discovery.failed(2100);
+    CHECK_FALSE(discovery.take(60000));
+    discovery.reset_focus();
+    CHECK_TRUE(discovery.take(60001));
+    discovery.changed(61000);
+    CHECK_TRUE(discovery.take(61250));
+    discovery.failed(61250);
+    CHECK_TRUE(discovery.take(61750));
+    CHECK_FALSE(discovery.take(120000));
+}
+
 struct TwoPads {
     Selection choice;
     History first{}, last{};

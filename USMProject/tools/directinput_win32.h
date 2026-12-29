@@ -116,7 +116,8 @@ class DirectInputPads {
     std::unique_ptr<IDirectInput8W,Release> input_;
     std::vector<Device> devices_;
     HWND window_ = nullptr;
-    ULONGLONG next_scan_ = 0;
+    DirectInputDiscovery discovery_;
+    bool open_failed_ = false;
 
     void found(const DIDEVICEINSTANCEW& info) {
         for (auto& device : devices_) {
@@ -126,7 +127,10 @@ class DirectInputPads {
             }
         }
         Device device;
-        if (!device.open(*input_,window_,info)) return;
+        if (!device.open(*input_,window_,info)) {
+            open_failed_ = true;
+            return;
+        }
         // Reserve 0..3 for XInput. Reuse holes only after removal.
         for (const auto& existing : devices_) {
             if (device.id < existing.id) break;
@@ -137,23 +141,29 @@ class DirectInputPads {
     }
     static BOOL CALLBACK enumerate(const DIDEVICEINSTANCEW* info, void* context) {
         try { static_cast<DirectInputPads*>(context)->found(*info); }
-        catch (...) { return DIENUM_STOP; } // No exceptions across the Win32 callback.
+        catch (...) {
+            static_cast<DirectInputPads*>(context)->open_failed_ = true;
+            return DIENUM_STOP;
+        }
         return DIENUM_CONTINUE;
     }
-    void scan() {
+    bool scan() {
         if (!input_) {
             void* api = nullptr;
-            if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,&api,nullptr))) return;
+            if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,&api,nullptr))) return false;
             input_.reset(static_cast<IDirectInput8W*>(api));
         }
+        open_failed_ = false;
         for (auto& device : devices_) device.seen = false;
-        if (FAILED(input_->EnumDevices(DI8DEVCLASS_GAMECTRL,enumerate,this,DIEDFL_ATTACHEDONLY))) return;
+        if (FAILED(input_->EnumDevices(DI8DEVCLASS_GAMECTRL,enumerate,this,DIEDFL_ATTACHEDONLY))) return false;
         devices_.erase(std::remove_if(devices_.begin(),devices_.end(),
             [](const Device& device) { return !device.seen; }),devices_.end());
+        return !open_failed_;
     }
 public:
-    void rescan() { next_scan_ = 0; }
+    void rescan() { discovery_.changed(GetTickCount64()); }
     void reset() {
+        discovery_.reset_focus();
         for (auto& device : devices_) {
             device.history = {};
             device.handle->Unacquire();
@@ -163,19 +173,17 @@ public:
         if (window != window_) {
             devices_.clear();
             window_ = window;
-            rescan();
+            discovery_ = {};
         }
         if (!window_) return;
-        if (now >= next_scan_) {
-            next_scan_ = now + 4000;
-            scan();
-        }
+        if (discovery_.take(now) && !scan()) discovery_.failed(now);
         for (auto it = devices_.begin(); it != devices_.end();) {
             auto& device = *it;
             if (have_xinput && device.xinput) {
                 device.history = {};
             } else if (!device.update()) {
                 it = devices_.erase(it);
+                discovery_.failed(now);
                 continue;
             } else {
                 selector.offer(device.id,device.history,map_direct(device.sample));
