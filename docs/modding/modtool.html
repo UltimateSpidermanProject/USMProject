@@ -4,7 +4,7 @@
 <nav aria-label="Modding"><a href="index.html">Asset browser</a><a href="guide.html">First mod</a><a href="shaders.html">Shaders</a><a href="guide.html#guides">Reference</a><a class="home" href="../index.html">Project home</a></nav></div></header>
 <main class="wrap" id="content" tabindex="-1"><article class="paper">
 <a href="guide.html#guides">← All guides</a><h1 id="openusm-mods">USMProject Mods</h1>
-<details class="contents"><summary>On this page</summary><ul><li><a href="#the-window">The window</a></li><li><a href="#getting-started">Getting started</a></li><li><a href="#shortcuts">Shortcuts</a></li><li><a href="#choosing-an-example">Choosing an example</a></li><li><a href="#mod-profiles">Mod profiles</a></li><li><a href="#load-order-and-conflicts">Load order and conflicts</a></li><li><a href="#creating-and-editing-mods">Creating and editing mods</a></li><li><a href="#original-game-viewer">Original game viewer</a></li><li><a href="#data-and-recovery">Data and recovery</a></li><li><a href="#building-and-testing">Building and testing</a></li><li><a href="#interface-code">Interface code</a></li><li><a href="#credits">Credits</a></li></ul></details>
+<details class="contents"><summary>On this page</summary><ul><li><a href="#the-window">The window</a></li><li><a href="#getting-started">Getting started</a></li><li><a href="#importing-texmod-textures">Importing TexMod textures</a></li><li><a href="#shortcuts">Shortcuts</a></li><li><a href="#choosing-an-example">Choosing an example</a></li><li><a href="#mod-profiles">Mod profiles</a></li><li><a href="#load-order-and-conflicts">Load order and conflicts</a></li><li><a href="#creating-and-editing-mods">Creating and editing mods</a></li><li><a href="#original-game-viewer">Original game viewer</a></li><li><a href="#data-and-recovery">Data and recovery</a></li><li><a href="#building-and-testing">Building and testing</a></li><li><a href="#interface-code">Interface code</a></li><li><a href="#credits">Credits</a></li></ul></details>
 <p>To choose an image for a texture mod, open the <a href="index.html">asset browser</a>, choose the source pack and check <strong>Shaders &amp; materials</strong>. See <a href="shaders.html">Texture shaders and alpha</a> for the channel layout, shared materials and differences between Original and Remaster.</p>
 <p>USMProject Mods brings the USMProject mod library, profiles, conflict resolution, mod creation and viewers for models, animations and textures into one window.</p>
 <p>Run <code>Mods.cmd</code> in the USMProject folder or open <code>modtool\bin\USMProjectMods.exe</code>. You need 64-bit Windows with .NET Framework 4.7.2 or later. Keep <code>USMProjectMods.exe</code>, <code>usm_anim.dll</code> (used by the animation viewer) and <code>LICENSE</code> together.</p>
@@ -25,7 +25,7 @@
 </tr>
 <tr>
 <td><strong>Import a mod</strong></td>
-<td>Add a ZIP archive or a <code>mod.json</code> file.</td>
+<td>Import a ZIP, <code>mod.json</code>, a classic TexMod <code>.tpf</code>, <code>texmod.def</code> or <code>TexMod.log</code>.</td>
 </tr>
 <tr>
 <td><strong>Import folder</strong></td>
@@ -90,12 +90,25 @@
 <h2 id="getting-started">Getting started</h2>
 <ol>
 <li>In <strong>Examples</strong>, choose a mod and click <strong>Install</strong>. The app opens this tab when the library is empty.</li>
-<li>To add your own mod or one you downloaded, use <strong>Import a mod</strong> for a ZIP or <code>mod.json</code>, or <strong>Import folder</strong> for an unpacked mod. You can also drop several files or folders onto the window at once. Each mod needs a unique ID. Dropping a texture, model or sound opens <strong>New mod</strong> with that file.</li>
+<li>To add your own mod or one you downloaded, use <strong>Import a mod</strong> for a ZIP or <code>mod.json</code>, or <strong>Import folder</strong> for an unpacked mod. You can also drop several files or folders onto the window at once. Each mod needs a unique ID. Dropping a texture, model or sound opens <strong>New mod</strong> with that file. For older texture packs, see <a href="#importing-texmod-textures">Importing TexMod textures</a>.</li>
 <li>In <strong>Library</strong>, switch on the mods you want. Search checks the name, author, ID, tags, target, pack and file.</li>
 <li>Clear the search and set the filter to <strong>All</strong> to drag rows into load order. You can also select a mod and press <strong>Alt + ↑</strong> or <strong>Alt + ↓</strong>, or use the arrow buttons below the list. When two enabled mods change the same resource, the one lower in the list wins.</li>
 <li>Choose the edition if the selector is visible, then click <strong>Play</strong>. This saves the list and runs <code>Play.cmd</code> with that edition. Use <strong>Save</strong> to keep your changes without launching the game. If USMProject was already open, restart it to apply all changes.</li>
 <li>Select added suit variants in the game's <strong>Costumes</strong> tab. The mod manager keeps your selection.</li>
 </ol>
+<h2 id="importing-texmod-textures">Importing TexMod textures</h2>
+<p>USMProject Mods converts supported classic TexMod packages into native texture mods for Original and Remaster. You can use the importer's output without installing TexMod. The manager reads texture data, never runs code from the package and leaves the game's PCPACK files unchanged.</p>
+<ol>
+<li>Open <strong>Settings › General</strong>. Under <strong>Original game (read-only)</strong>, click <strong>Change…</strong> and select the PC game's <code>USM.exe</code> or one of its <code>.PCPACK</code> files.</li>
+<li>Choose <strong>Import a mod</strong> (<strong>Ctrl + O</strong>) or drag a <code>.tpf</code> onto the window. For loose textures, open <code>texmod.def</code> or <code>TexMod.log</code> with its images in the same folder. Extract any outer RAR or 7z archive first.</li>
+<li>In <strong>New mod</strong>, review each image, <strong>What it replaces (name or 0x hash)</strong> and <strong>Only in this pack</strong>. If the manager finds no match or several plausible destinations, use <strong>Textures</strong> or the <a href="index.html">asset browser</a> to identify the original. Fill in the resource name or game hash and the pack. Leave the pack blank only if you want to replace every copy of that resource.</li>
+<li>Check <strong>Name</strong>, <strong>Author</strong> and the unique mod ID. For an extra costume, select <strong>New suit for Spider-Man</strong> or <strong>New suit for Venom</strong> under <strong>Is it a suit?</strong>. Keep shared scenery changes in a separate mod so they also work with other outfits.</li>
+<li>Review possible conflicts and click <strong>Create mod</strong>. Enable the new entry in <strong>Library</strong>, check <strong>Conflicts</strong> and click <strong>Save</strong>. In the game, select an added suit under <strong>Pause → Unlockables → Costumes</strong> while playing as that hero.</li>
+</ol>
+<p>Drop several packages to review them in order. Creating a mod opens the next draft. Use the X above the file list to clear the queue and keep the current draft. Hover over the summary to see which installed mods share a target. The Conflicts tab only lists changes that are active together.</p>
+<p><strong>How matching works.</strong> TexMod identifies a texture by its contents. The manager compares that ID with the highest-resolution image (the first mip level) of installed textures. USMProject uses the resource's name or name hash and an optional pack. Pasting a TexMod ID into the target field can point to the wrong resource, even though both IDs look like <code>0x1234ABCD</code>.</p>
+<p><strong>Example.</strong> For a replacement of Spider-Man's body, check <a href="index.html#q=US_BODY_HIGH&amp;type=Textures&amp;pack=ULTIMATE_SPIDERMAN">US_BODY_HIGH in ULTIMATE_SPIDERMAN</a>. Enter <code>US_BODY_HIGH</code> as the target and <code>ULTIMATE_SPIDERMAN</code> as the pack. Omitting <code>preview.png</code> lets the game render the Spider-Man portrait.</p>
+<p><strong>Limits.</strong> The importer reads PNG, JPEG, 24/32-bit BMP or TGA, and supported DDS files (uncompressed RGB or DXT1/3/5). It writes PNG textures. A loose definition must use relative paths within its folder. Each texture may have up to 8,192 pixels per side and 64 MiB per file. A package can map up to 512 textures with a 384 MiB limit on decoded pixels. Missing images, unsupported encodings or differences between game copies can prevent a match or a conversion.</p>
 <h2 id="shortcuts">Shortcuts</h2>
 <table>
 <thead>
@@ -135,7 +148,7 @@
 </tr>
 <tr>
 <td><strong>Ctrl + O</strong></td>
-<td>Import a ZIP or <code>mod.json</code></td>
+<td>Import a mod or open a TexMod package or log</td>
 </tr>
 <tr>
 <td><strong>Ctrl + N</strong></td>
@@ -328,7 +341,7 @@
 </table>
 <p><strong>Remove from the library</strong> moves a disabled mod's entire folder into <code>Respaldos\Retirados</code>. Click <strong>Restore mod</strong> on the toolbar to open <strong>Settings › Backups</strong>. Select a removed mod and click <strong>Put it back in the library</strong>. It returns disabled if its ID is available. The editor and profile saver back up the previous version before replacing it.</p>
 <p><strong>Export ZIP</strong> includes the manifest and declared files. Use <strong>Back up everything</strong> on the toolbar or <strong>Back up now</strong> under <strong>Settings › Backups</strong> to create a ZIP for each mod and copy the mod list if it exists. The preview and standard documents <code>LEEME.txt</code>, <code>README.md</code>, <code>README.txt</code> and <code>LICENSE.txt</code> are included when present. Keep your other working files separately. To restore a package, remove it first if its ID is still installed, then import its ZIP. To restore the profile, close the game and copy the backed-up <code>mods.json</code> to the profile path.</p>
-<p>The importer accepts a single manifest at the ZIP root or inside one folder. It limits input to 1024 files, 384 MiB total and 256 MiB per file, with lower limits for some types. It rejects absolute paths, reserved names, paths outside the folder, links, duplicates and undeclared ZIP entries other than TXT or Markdown documents. Only use packages from trusted sources.</p>
+<p>The ZIP importer accepts a single manifest at the archive root or inside one folder. It limits input to 1024 files, 384 MiB total and 256 MiB per file, with lower limits for some types. It rejects absolute paths, reserved names, paths outside the folder, links, duplicates and undeclared ZIP entries other than TXT or Markdown documents. Only use packages from trusted sources.</p>
 <h2 id="building-and-testing">Building and testing</h2>
 <p><code>BUILD.bat</code> in the repository root builds the game and the tool. To build and test only the tool, run</p>
 <pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File modtool\build.ps1 -Test

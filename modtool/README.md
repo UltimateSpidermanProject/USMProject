@@ -15,7 +15,7 @@ Hover over an icon in the top toolbar to see its name and what it does. From lef
 | Toolbar icons | What they do |
 |---|---|
 | **New mod** | Create a mod from your own files. |
-| **Import a mod** | Add a ZIP archive or a `mod.json` file. |
+| **Import a mod** | Import a ZIP, `mod.json`, a classic TexMod `.tpf`, `texmod.def` or `TexMod.log`. |
 | **Import folder** | Add a folder containing `mod.json`. |
 | **Open mods folder** | Open the installed mods in File Explorer. |
 | **Models**, **Animations**, **Textures** | Inspect original game assets in the read-only viewer. |
@@ -42,11 +42,29 @@ Notifications appear at the bottom and disappear automatically. Error messages s
 ## Getting started
 
 1. In **Examples**, choose a mod and click **Install**. The app opens this tab when the library is empty.
-2. To add your own mod or one you downloaded, use **Import a mod** for a ZIP or `mod.json`, or **Import folder** for an unpacked mod. You can also drop several files or folders onto the window at once. Each mod needs a unique ID. Dropping a texture, model or sound opens **New mod** with that file.
+2. To add your own mod or one you downloaded, use **Import a mod** for a ZIP or `mod.json`, or **Import folder** for an unpacked mod. You can also drop several files or folders onto the window at once. Each mod needs a unique ID. Dropping a texture, model or sound opens **New mod** with that file. For older texture packs, see [Importing TexMod textures](#importing-texmod-textures).
 3. In **Library**, switch on the mods you want. Search checks the name, author, ID, tags, target, pack and file.
 4. Clear the search and set the filter to **All** to drag rows into load order. You can also select a mod and press **Alt + ↑** or **Alt + ↓**, or use the arrow buttons below the list. When two enabled mods change the same resource, the one lower in the list wins.
 5. Choose the edition if the selector is visible, then click **Play**. This saves the list and starts that edition through `USMProject.exe` in the portable package or `Play.cmd` in a source build. Use **Save** to keep your changes without launching the game. If USMProject was already open, restart it to apply all changes.
 6. Select added suit variants in the game's **Costumes** tab. The mod manager keeps your selection.
+
+## Importing TexMod textures
+
+USMProject Mods converts supported classic TexMod packages into native texture mods for Original and Remaster. You can use the importer's output without installing TexMod. The manager reads texture data, never runs code from the package and leaves the game's PCPACK files unchanged.
+
+1. Open **Settings › General**. Under **Original game (read-only)**, click **Change…** and select the PC game's `USM.exe` or one of its `.PCPACK` files.
+2. Choose **Import a mod** (**Ctrl + O**) or drag a `.tpf` onto the window. For loose textures, open `texmod.def` or `TexMod.log` with its images in the same folder. Extract any outer RAR or 7z archive first.
+3. In **New mod**, review each image, **What it replaces (name or 0x hash)** and **Only in this pack**. If the manager finds no match or several plausible destinations, use **Textures** or the [asset browser](../docs/modding/index.html) to identify the original. Fill in the resource name or game hash and the pack. Leave the pack blank only if you want to replace every copy of that resource.
+4. Check **Name**, **Author** and the unique mod ID. For an extra costume, select **New suit for Spider-Man** or **New suit for Venom** under **Is it a suit?**. Keep shared scenery changes in a separate mod so they also work with other outfits.
+5. Review possible conflicts and click **Create mod**. Enable the new entry in **Library**, check **Conflicts** and click **Save**. In the game, select an added suit under **Pause → Unlockables → Costumes** while playing as that hero.
+
+Drop several packages to review them in order. Creating a mod opens the next draft. Use the X above the file list to clear the queue and keep the current draft. Hover over the summary to see which installed mods share a target. The Conflicts tab only lists changes that are active together.
+
+**How matching works.** TexMod identifies a texture by its contents. The manager compares that ID with the highest-resolution image (the first mip level) of installed textures. USMProject uses the resource's name or name hash and an optional pack. Pasting a TexMod ID into the target field can point to the wrong resource, even though both IDs look like `0x1234ABCD`.
+
+**Example.** For a replacement of Spider-Man's body, check [US_BODY_HIGH in ULTIMATE_SPIDERMAN](../docs/modding/index.html#q=US_BODY_HIGH&type=Textures&pack=ULTIMATE_SPIDERMAN). Enter `US_BODY_HIGH` as the target and `ULTIMATE_SPIDERMAN` as the pack. Omitting `preview.png` lets the game render the Spider-Man portrait.
+
+**Limits.** The importer reads PNG, JPEG, 24/32-bit BMP or TGA, and supported DDS files (uncompressed RGB or DXT1/3/5). It writes PNG textures. A loose definition must use relative paths within its folder. Each texture may have up to 8,192 pixels per side and 64 MiB per file. A package can map up to 512 textures with a 384 MiB limit on decoded pixels. Missing images, unsupported encodings or differences between game copies can prevent a match or a conversion.
 
 ## Shortcuts
 
@@ -59,7 +77,7 @@ Notifications appear at the bottom and disappear automatically. Error messages s
 | **Alt + ↑** and **Alt + ↓** | Change the selected mod's priority |
 | **Space**, **Enter** or double-click | Enable or disable the selected mod |
 | **Space** in Animations | Play or pause |
-| **Ctrl + O** | Import a ZIP or `mod.json` |
+| **Ctrl + O** | Import a mod or open a TexMod package or log |
 | **Ctrl + N** | Create a new mod |
 | **Ctrl + 1** through **Ctrl + 9** | Open Library, Examples, Profiles, Conflicts, New mod, Models, Animations, Textures or Settings, in that order |
 | **Esc** | Close a notification or prompt |
@@ -152,7 +170,7 @@ Paths are relative to the executable's location. `<USMProject>` is the folder co
 
 **Export ZIP** includes the manifest and declared files. Use **Back up everything** on the toolbar or **Back up now** under **Settings › Backups** to create a ZIP for each mod and copy the mod list if it exists. The preview and standard documents `LEEME.txt`, `README.md`, `README.txt` and `LICENSE.txt` are included when present. Keep your other working files separately. To restore a package, remove it first if its ID is still installed, then import its ZIP. To restore the profile, close the game and copy the backed-up `mods.json` to the profile path.
 
-The importer accepts a single manifest at the ZIP root or inside one folder. It limits input to 1024 files, 384 MiB total and 256 MiB per file, with lower limits for some types. It rejects absolute paths, reserved names, paths outside the folder, links, duplicates and undeclared ZIP entries other than TXT or Markdown documents. Only use packages from trusted sources.
+The ZIP importer accepts a single manifest at the archive root or inside one folder. It limits input to 1024 files, 384 MiB total and 256 MiB per file, with lower limits for some types. It rejects absolute paths, reserved names, paths outside the folder, links, duplicates and undeclared ZIP entries other than TXT or Markdown documents. Only use packages from trusted sources.
 
 ## Building and testing
 

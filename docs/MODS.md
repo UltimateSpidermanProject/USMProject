@@ -14,6 +14,16 @@ Use the [Asset browser](modding/index.html) to look up resource names, IDs and p
 
 Mods start disabled. The game opens original assets read-only. Mod preferences live in `mods.json` beside `graphics.txt`. Runs with `--hidden` leave those preferences unchanged. To try another library, pass `--mods-dir "D:\my mods"`. To start without loading mods, use `--no-mods`. If USMProject closes unexpectedly with mods active, choose **Start without mods** to check the game for one session or **Start with mods** to load your usual selection. Enter starts without mods. Both options keep your saved preferences.
 
+## TexMod texture packs
+
+To use an existing texture pack, open **USMProject Mods** and select the original PC game under **Settings › General**. Choose **Import a mod** (**Ctrl + O**) or drop a classic `.tpf` file onto the window. You can also open `texmod.def` or `TexMod.log` alongside the referenced images. Extract any outer RAR or 7z archive first.
+
+The manager looks for a matching first mip level in the installed game textures. A TexMod ID describes texture contents. The `target` in `mod.json` identifies a game resource by name or name hash. When a match is missing or ambiguous, check the [asset browser](modding/index.html) and set the target and pack manually. For example, Spider-Man's body uses `US_BODY_HIGH` in `ULTIMATE_SPIDERMAN`. Some packages need manual work or contain unsupported images.
+
+Review the name, author, suit choice and possible conflicts in **New mod**. Click **Create mod**, enable the result in **Library** and click **Save**. Choose added Spider-Man or Venom suits in **Unlockables → Costumes**. The conversion leaves the original PCPACK files intact and runs no code from the package. Both editions can use the resulting native mod without TexMod installed.
+
+See [Importing TexMod textures](../modtool/README.md#importing-texmod-textures) for detailed steps and limits.
+
 ## A complete example
 
 Save this manifest as `mod.json` and place `road.png` in the same folder.
