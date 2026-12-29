@@ -5,6 +5,39 @@ namespace {
 using namespace openusm::pad;
 constexpr std::uint16_t a = 0x1000, x = 0x4000;
 
+OPENUSM_TEST(Controller, hints_follow_input_not_idle_devices_or_stick_noise) {
+    History history;
+    Selection devices;
+    State state;
+    auto layout=PromptLayout::Keyboard;
+    const auto poll=[&] {
+        devices.begin();
+        devices.offer(0,history,state);
+        devices.finish();
+        layout=devices.prompts(layout);
+    };
+    poll();
+    state.lx=3500;
+    poll();
+    CHECK_TRUE(layout==PromptLayout::Keyboard);
+    state.buttons=a;
+    poll();
+    CHECK_TRUE(layout==PromptLayout::Xbox);
+    layout=PromptLayout::Keyboard;
+    poll();
+    CHECK_TRUE(layout==PromptLayout::Keyboard);
+    state.lx=20000;
+    poll();
+    CHECK_TRUE(layout==PromptLayout::Xbox);
+    devices.begin(); devices.finish();
+    CHECK_TRUE(devices.prompts(layout)==PromptLayout::Keyboard);
+    DirectSample sample;
+    sample.vendor=0x054c;
+    CHECK_TRUE(map_direct(sample).layout==PromptLayout::PlayStation);
+    sample.vendor=0x057e;
+    CHECK_TRUE(map_direct(sample).layout==PromptLayout::Nintendo);
+}
+
 OPENUSM_TEST(Controller, direct_input_enumerates_once_then_waits_for_device_changes) {
     DirectInputDiscovery discovery;
     CHECK_TRUE(discovery.take(0));

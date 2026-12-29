@@ -16,7 +16,10 @@ constexpr float kWaitSpacing = 1.5f;     // 0x72B9BA; "too close" is 2.25 = 1.5 
 constexpr float kBumpDamageFloor = 0.0f;
 constexpr float kTurnRate = 6.0f;        // NATIVE: radians per second
 constexpr float kStuckSeconds = 1.0f;    // NATIVE: how long a blocked walk is tried
-constexpr float kNearbyReach = 60.0f;    // farther than any seeded point (50 m, 0x937220)
+// Keep the ambient pool stable during a fast swing. Scripted placements
+// and simulations without a camera retain their original rules.
+constexpr float kSeedMin = 34.0f, kSeedMax = 72.0f;
+constexpr float kNearbyReach = kSeedMax+2.0f;
 constexpr float kNearbyRefresh = 8.0f;
 
 float flat2(const Vec& a, const Vec& b) noexcept {
@@ -59,7 +62,9 @@ bool hero_sees(const Hero& hero, const Vec& point) noexcept {
 // The player can look away from the hero's heading. Protect the foreground
 // while still allowing the normal 40 m lane seeds ahead of the camera.
 bool visible_nearby(const Hero& hero, const Vec& point, const Environment& env) {
-    return env.visible && full2(hero.position, point) < kHiddenDistance * kHiddenDistance && env.visible(point);
+    if (!env.visible) return false;
+    const float d = flat2(hero.position,point);
+    return d < kSeedMin*kSeedMin || d > kSeedMax*kSeedMax || env.visible(point);
 }
 
 // 0x5B9BA0: crossing of two flat segments.
@@ -467,7 +472,7 @@ void Population::populate_corners(const Hero& hero, const Zones& zones, const En
     if (active() >= cap()) return;
     // 0x6BBA10: 5 to 15 m from the hero, any direction.
     const float angle = unit(env.rand()) * 2.0f * kPi;
-    const float distance = unit(env.rand()) * 10.0f + (env.visible ? 17.0f : 5.0f);
+    const float distance = unit(env.rand()) * 10.0f + (env.visible ? 40.0f : 5.0f);
     const Vec point{hero.position[0] + std::sin(angle) * distance, hero.position[1],
                     hero.position[2] + std::cos(angle) * distance};
     std::optional<std::pair<std::size_t, std::size_t>> found;
@@ -518,7 +523,6 @@ void Population::seed_corner(std::size_t set, std::size_t index, const Hero& her
         // 0x6CA5D7: not right in front of the hero.
         if (dot(flat_dir(hero.position, point), heading(hero.facing)) >= 0.707f &&
             full2(point, hero.position) <= 35.0f) continue;
-        if (env.visible && flat2(point,hero.position)<16.0f*16.0f) continue;
         const auto close = [&](const Vec& other) { return full2(other, point) < 16.0f; };
         if (std::any_of(pool_.begin(), pool_.end(), [&](const auto& ped) {
                 return ped.active && !ped.lane && ped.cell_set == env.cells[set].id && ped.cell == index && close(ped.position); }) ||
@@ -589,7 +593,28 @@ void Population::seed_lane(std::size_t index, std::size_t budget, const Hero& he
         const float ca = dot(forward, flat_dir(p, a)), cb = dot(forward, flat_dir(p, b));
         const float da = flat2(a, p), db = flat2(b, p);
         std::optional<Vec> spot;
-        if (ca > 0.5f && cb > 0.5f) {  // 0x5CD2F0: the stretch runs ahead of him
+        if (env.visible) {
+            // Intersect the entire lane segment with rings around the player.
+            // A long sidewalk can cross the ring with both endpoints outside.
+            const auto dir=flat_dir(a,b);
+            const float length=std::sqrt(flat2(a,b));
+            if (length<0.5f || std::max(da,db)<kSeedMin*kSeedMin) continue;
+            const float projection=(p[0]-a[0])*dir[0]+(p[2]-a[2])*dir[2];
+            const float side2=std::max(0.0f,da-projection*projection);
+            if (side2>kSeedMax*kSeedMax) continue;
+            for (const float radius : {47.0f,63.0f,37.0f,70.0f}) {
+                const float offset=std::sqrt(std::max(0.0f,radius*radius-side2));
+                for (const float u : {projection+offset,projection-offset}) {
+                    const float t=std::clamp(u,0.2f,length-0.2f)/length;
+                    const Vec candidate{a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])};
+                    if (visible_nearby(hero,candidate,env) || hero_sees(hero,candidate) ||
+                        zones.contains(candidate,static_cast<int>(ZoneType::no_spawn))) continue;
+                    spot=candidate;
+                    break;
+                }
+                if (spot) break;
+            }
+        } else if (ca > 0.5f && cb > 0.5f) {  // 0x5CD2F0: the stretch runs ahead of him
             if (da >= 2500.0f && db >= 2500.0f) continue;
             const bool straight = ca > 0.9397f && cb > 0.9397f;
             if (straight && da < db && da > 1600.0f && da < 2500.0f) spot = along(a, flat_dir(a, b), 3.0f);
@@ -616,18 +641,6 @@ void Population::seed_lane(std::size_t index, std::size_t budget, const Hero& he
             }
         }
         if (!spot) continue;
-        // On short side streets the retail crossing can be right under a
-        // swinging player. Try the farther end of this same lane instead.
-        if (env.visible && flat2(*spot,p)<16.0f*16.0f) {
-            const auto& far=da>db?a:b;
-            const auto& near_end=da>db?b:a;
-            const auto length=std::sqrt(flat2(a,b));
-            const auto shift=std::min(1.0f,0.25f*length);
-            spot=along(far,flat_dir(far,near_end),shift);
-            if (hero_sees(hero,*spot) || flat2(*spot,p)>kFarSquared)
-                spot=along(near_end,flat_dir(near_end,far),shift);
-            if (flat2(*spot,p)<10.0f*10.0f || flat2(*spot,p)>kFarSquared) continue;
-        }
         const float length = std::sqrt(flat2(a, b));
         const float t = length > 0 ? std::sqrt(flat2(a, *spot)) / length : 0;
         const Vec point{(b[0] - a[0]) * t + a[0], (b[1] - a[1]) * t + a[1], (b[2] - a[2]) * t + a[2]};
@@ -668,10 +681,11 @@ void Population::despawn_check(std::size_t index, const Hero& hero, const Enviro
     const auto& ped = pool_[index];
     if (!ped.active || ped.state == State::held) return;
     const float d = flat2(ped.position, hero.position);
-    if (d > kLostSquared) return remove(index);
+    if (d > (env.visible ? 96.0f*96.0f : kLostSquared)) return remove(index);
     // Keep visible walkers past the usual recycling distance, with a hard
     // limit so actors cannot outlive the navigation data of their sector.
     if (!ped.spent && env.visible && env.visible(ped.position)) return;
+    if (env.visible && d>=kSeedMin*kSeedMin && d<=82.0f*82.0f && !ped.spent && active()<=cap()) return;
     if (d > kFarSquared) return remove(index);
     if (d <= kNearSquared && active() <= cap() && !ped.spent) return;
     if (dot(Vec{ped.position[0] - hero.position[0], 0, ped.position[2] - hero.position[2]}, heading(hero.facing)) < 0)

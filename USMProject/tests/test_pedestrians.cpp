@@ -273,34 +273,28 @@ OPENUSM_TEST(Pedestrians, a_hit_costs_health_and_the_last_one_leaves_him_down) {
     CHECK_TRUE(people.at(1).state == State::subdued && people.at(1).spent);
 }
 
-OPENUSM_TEST(Pedestrians, a_rotated_camera_protects_nearby_pedestrians_but_not_distant_seeds) {
+OPENUSM_TEST(Pedestrians, reject_visible_distant_lane_and_near_offscreen_lane) {
     Rand rand;
     format::PcTrafficGraph graph;
-    // The hero faces +z while the camera sees the side streets.
     for (float x : {-6.0f, 6.0f}) graph.walkways.push_back(lane({{x, 0, -12}, {x, 0, 20}}));
-    auto env = surroundings(graph, rand);
-    bool visible = true;
-    env.visible = [&](const Vec&) { return visible; };
+    auto env=surroundings(graph,rand);
+    env.visible=[](const Vec&) { return false; };
     Population people;
     people.create(env.rand);
     const Hero hero{};
     Zones zones;
-    people.advance(1.0f / 60, hero, zones, env);
-    CHECK_EQ(people.active(), std::size_t{0});
-    visible = false;
-    people.advance(1.0f / 60, hero, zones, env);
-    CHECK_TRUE(people.active() > 0);
-
-    // When the camera looks forward the street can still populate at 40 m.
+    people.advance(1.0f/60,hero,zones,env);
+    CHECK_EQ(people.active(),std::size_t{0});
     format::PcTrafficGraph ahead;
-    for (float x : {-3.0f, 3.0f}) ahead.walkways.push_back(lane({{x, 0, 25}, {x, 0, 55}}));
-    env.graph = &ahead;
-    visible = true;
-    Population distant;
-    distant.create(env.rand);
-    distant.advance(1.0f / 60, hero, zones, env);
-    CHECK_TRUE(distant.active() > 0);
-    for (const auto& ped : distant.all()) if (ped.active) CHECK_TRUE(ped.position[2] > kHiddenDistance);
+    for (float x : {-3.0f, 3.0f}) ahead.walkways.push_back(lane({{x,0,25},{x,0,110}}));
+    env.graph=&ahead;
+    env.visible=[](const Vec&) { return true; };
+    people.advance(1.0f/60,hero,zones,env);
+    CHECK_EQ(people.active(),std::size_t{0});
+    env.visible=[](const Vec& p) { return p[2]<55; };
+    people.advance(1.0f/60,hero,zones,env);
+    CHECK_TRUE(people.active()>0);
+    for (const auto& ped : people.all()) if (ped.active) CHECK_TRUE(ped.position[2]>=55 && ped.position[2]<=72);
 }
 
 OPENUSM_TEST(Pedestrians, visible_walker_is_not_recycled_at_the_normal_sector_edge) {
@@ -315,7 +309,7 @@ OPENUSM_TEST(Pedestrians, visible_walker_is_not_recycled_at_the_normal_sector_ed
     Zones zones;
     for (int i=0;i<12;++i) people.advance(1.0f/60,hero,zones,env);
     CHECK_TRUE(people.at(0).active);
-    hero.position[2]=100;
+    hero.position[2]=120;
     for (int i=0;i<12;++i) people.advance(1.0f/60,hero,zones,env);
     CHECK_FALSE(people.at(0).active);
 }

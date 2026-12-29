@@ -177,6 +177,8 @@ std::wstring sentence(std::wstring text) {
 }
 
 struct Painter::State {
+    using Layout=pad::PromptLayout;
+    Layout layout=Layout::Keyboard;
     ULONG_PTR token = 0;
     unsigned width = 0, height = 0;
     float scale = 1, left = 0, top = 0;
@@ -507,10 +509,71 @@ struct Painter::State {
         x = zone_x+x*zone_scale, y = zone_y+y*zone_scale, w *= zone_scale, h *= zone_scale;
         zones.push_back({left+x*scale,top+y*scale,left+(x+w)*scale,top+(y+h)*scale,id});
     }
+    bool pad_icon(float x, float y, const std::wstring& t, float r) {
+        if (layout==Layout::Keyboard || t.empty()) return false;
+        const bool sony=layout==Layout::PlayStation, nintendo=layout==Layout::Nintendo;
+        const auto face=std::wstring_view(L"ABXY").find(t);
+        const float a=r*0.48f,b=r*0.60f;
+        if (t.size()==1 && face!=std::wstring_view::npos) {
+            constexpr unsigned xbox[]{0x82ED66,0xFF645B,0x5EB6FF,0xFFD442};
+            constexpr unsigned ps[]{0x82C5FF,0xFF787C,0xF59CDB,0x70EDCD};
+            const auto color=sony?ps[face]:nintendo?kPaper:xbox[face];
+            circle(x,y+2,r+2,kBlack);
+            circle(x,y,r,0x10182C);
+            ring(x,y,r,color,2.5f);
+            if (!sony) word(x,y+r*0.43f,nintendo?std::wstring(1,L"BAYX"[face]):t,r*1.2f,{color,700,At::Middle});
+            else if (face==0) lines({{{x-a,y-a},{x+a,y+a}},{{x+a,y-a},{x-a,y+a}}},color,r*0.16f);
+            else if (face==1) ring(x,y,b,color,r*0.15f);
+            else if (face==2) frame(x-a,y-a,2*a,2*a,color,r*0.15f);
+            else lines({{{x,y-b},{x+b,y+a},{x-b,y+a},{x,y-b}}},color,r*0.15f);
+            return true;
+        }
+        if (t==L"LS" || t==L"RS" || t==L"L3" || t==L"R3") {
+            circle(x,y,r,0x0A1024);
+            ring(x,y,r,kIce,2);
+            circle(x,y-0.12f*r,0.74f*r,0x334460);
+            word(x,y+0.25f*r,t.substr(0,1),1.04f*r,{kPaper,700,At::Middle});
+            if (t[1]==L'3') fill({{x-a,y+b},{x+a,y+b},{x,y+r}},kOrange);
+            return true;
+        }
+        if (t==L"LB" || t==L"RB" || t==L"LT" || t==L"RT") {
+            const bool trigger=t[1]==L'T';
+            const auto w=key_width(t,r)*0.48f;
+            const auto h=r*(trigger?1.0f:0.77f);
+            const float d=trigger ? 0.40f*r : 0;
+            const auto path=polygon({{x-w+a,y-h},{x+w-a,y-h},{x+w,y-h+a},{x+w-d,y+h},{x-w+d,y+h},{x-w,y-h+a}});
+            G::SolidBrush dark(rgb(0x10182C));
+            g->FillPath(&dark,path.get());
+            stroke(*path,kIce,2);
+            auto name=t;
+            if (sony) name[1]=trigger?L'2':L'1';
+            if (nintendo) name=trigger?L"Z"+t.substr(0,1):t.substr(0,1);
+            word(x,y+0.36f*r,name,1.02f*r,{kIce,700,At::Middle});
+            return true;
+        }
+        if (t==L"START" || t==L"BACK") {
+            circle(x,y,r,0x10182C);
+            ring(x,y,r,kIce,2);
+            if (t==L"START") for (int i=-1;i<=1;i++) rect(x-a,y+i*0.36f*r-1,2*a,2,kIce);
+            else {frame(x-b,y-b,r*0.85f,r*0.85f,kIce,2);frame(x-0.25f*r,y-0.25f*r,r*0.85f,r*0.85f,kIce,2);}
+            return true;
+        }
+        if (t==L"\u2191\u2193" || t==L"\u2190\u2192" || t==L"\u2193") {
+            const float u=r*0.37f;
+            rect(x-r,y-u,2*r,2*u,0x38486A);
+            rect(x-u,y-r,2*u,2*r,0x38486A);
+            if (t==L"\u2190\u2192") {rect(x-r,y-u,r-u,2*u,kIce);rect(x+u,y-u,r-u,2*u,kIce);}
+            else {if (t.size()==2) rect(x-u,y-r,2*u,r-u,kIce);rect(x-u,y+u,2*u,r-u,kIce);}
+            return true;
+        }
+        return false;
+    }
     float key_width(const std::wstring& t, float r) {
+        if (layout!=Layout::Keyboard && (t==L"START" || t==L"BACK")) return 2*r+6;
         return t.size() <= 1 ? 2*r+6 : text_width(t,r*1.05f,600,true)+r*1.2f;
     }
-    void button(float x, float y, const std::wstring& t, float r = 21) {
+    void button(float x, float y, const std::wstring& t, float r = 21, bool binding=false) {
+        if (!binding && pad_icon(x,y,t,r)) return;
         if (t.size() <= 1) {
             ring(x,y,r+4,kRose,4,0.28f);
             circle(x,y,r,0x0A1024);
@@ -945,6 +1008,7 @@ struct Painter::State {
     }
     void slab(float x, float y, const std::wstring& t, float& w) {
         w = 26+static_cast<float>(t.size())*15;
+        if (pad_icon(x+w/2,y,t,19)) return;
         const Points p{{x+7,y-18},{x+w,y-18},{x+w-7,y+18},{x,y+18}};
         fill(p,0x0B0F1A);
         stroke(*polygon(p),0x5D6A84,1.5f);
@@ -1073,6 +1137,10 @@ struct Painter::State {
 #include "remaster_map_ui.inl"
 
 Painter::Painter() : s_(std::make_unique<State>()) {}
+void Painter::set_prompt_layout(pad::PromptLayout layout) { s_->layout=layout; }
+void Painter::mods_prompts(bool tools) {
+    s_->hints_left({{tools?L"\u2190\u2192":L"\u2191\u2193",L"Elegir"},{L"A",L"Aceptar"},{L"B",L"Volver"}},1028,60);
+}
 Painter::~Painter() = default;
 
 std::string Painter::font_report() const {
@@ -1316,7 +1384,10 @@ void Painter::title(const Menu& v) {
     s.text(114,216,v.small_title,54,{kPaper,500,At::Left,false,1,false,kBlack,6});
     s.text(108,338,v.title,132,ink);
     s.rect(112,890,5,62,kCyan);
-    s.text(140,936,v.prompt,46,{kPaper,700,At::Left,false,1,false,kBlack,5});
+    if (s.layout!=pad::PromptLayout::Keyboard) {
+        s.button(163,919,L"START",23);
+        s.text(208,936,v.prompt,46,{kPaper,700,At::Left,false,1,false,kBlack,5});
+    } else s.text(140,936,v.prompt,46,{kPaper,700,At::Left,false,1,false,kBlack,5});
 }
 
 void Painter::menu(const Menu& v) {
@@ -1430,7 +1501,7 @@ void Painter::options(const Options& v) {
                 else {
                     float r = 18;
                     while (r > 11 && s.key_width(row.keys[c],r) > 134) r -= 1;
-                    s.button(key_x[c],cy,row.keys[c],r);
+                    s.button(key_x[c],cy,row.keys[c],r,true);
                 }
             }
             break;

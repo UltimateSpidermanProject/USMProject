@@ -447,6 +447,10 @@
         }
         static constexpr const char* keys[]={"LEFT / RIGHT   ACTIONS","GAUCHE / DROITE   ACTIONS","LINKS / RECHTS   AKTIONEN",
                                              "IZQ / DER   ACCIONES","SINISTRA / DESTRA   AZIONI"};
+#if OPENUSM_REMASTER
+        if (pad_prompts()) painter->mods_prompts(mods_on_tools);
+        else
+#endif
         if (mods_on_tools) label(mods_say("FLECHAS   CAMBIAR     ENTER / A   ACEPTAR     ESC / B   VOLVER"),19,448,605,0.61f);
         else label(mod::to_latin(keys[static_cast<std::size_t>(options.language)])+"      "+
                    mods_say("ENTER / A   ACEPTAR     ESC / B   VOLVER"),19,448,605,0.61f);

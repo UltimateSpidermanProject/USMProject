@@ -273,6 +273,8 @@
     void remaster_map_panel(std::size_t which, const std::array<float,4>& area, RemasterKey key, const Draw& draw) {
         auto& kept = rmap.panels[which];
         key.add(width).add(height);
+        key.add(static_cast<int>(prompt_layout));
+        rmap.paint->set_prompt_layout(prompt_layout);
         if (kept.key == key.s) return;
         kept.key = key.s;
         auto& paint = *rmap.paint;

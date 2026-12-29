@@ -66,6 +66,8 @@
             remaster_small = std::make_unique<openusm::remaster::Painter>();
             std::printf("REMASTER_UI fonts=%s\n",remaster_painter->font_report().c_str());
         }
+        remaster_painter->set_prompt_layout(prompt_layout);
+        remaster_small->set_prompt_layout(prompt_layout);
         return *remaster_painter;
     }
     // Pixels per retail layout unit of the widgets kept from the retail HUD.
@@ -302,7 +304,7 @@
                openusm::remaster::Theme::Rival;
     }
     bool remaster_controller() const {
-        return controllers.connected();
+        return pad_prompts();
     }
     RemasterSink* remaster_begin_hud(std::uint64_t now) {
         remaster_paint();
@@ -316,7 +318,14 @@
             sink.buttons.emplace_back(openusm::remaster::latin(control.token),
                 pad ? openusm::remaster::latin(control.pad) : remaster_key_label(action_key(control.action)));
         sink.gamepad = pad;
-        if (!pad) sink.buttons.emplace_back(L"~move",openusm::remaster::latin(move_keys()));
+        if (pad) {
+            sink.buttons.emplace_back(L"~stick_left",L"LS");
+            sink.buttons.emplace_back(L"~stick_right",L"RS");
+            sink.buttons.emplace_back(L"~click_left_stick",L"L3");
+            sink.buttons.emplace_back(L"~click_right_stick",L"R3");
+            sink.buttons.emplace_back(L"~l1",L"LB");
+            sink.buttons.emplace_back(L"~r1",L"RB");
+        } else sink.buttons.emplace_back(L"~move",openusm::remaster::latin(move_keys()));
         sink.accept = pad ? L"A" : L"Enter";
         const bool bar = ui_new(Part::Hero);
         sink.hero_portrait = bar ? remaster_portrait(walk.hero_gauge,false) : nullptr;
@@ -404,6 +413,7 @@
         key.add(L"|");
         if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival);
         key.add(page_view.subtitle).add(page_view.timer).add(page_view.score).add(page_view.alert).add(width).add(height);
+        key.add(static_cast<int>(prompt_layout));
         if (key.s != remaster_hud_key || !remaster_hud_up) {
             auto& paint = remaster_paint();
             paint.begin(width,height);
@@ -750,7 +760,7 @@
     // Draws and uploads only when `key` or the window changed.
     template<class Draw>
     void remaster_show(RemasterKey key, const Draw& draw) {
-        key.add(width).add(height);
+        key.add(width).add(height).add(static_cast<int>(prompt_layout));
         if (key.s == remaster_front_key) return;
         // record actual menu compositions on cache misses only.
         using BenchClock = std::chrono::steady_clock;
@@ -1911,6 +1921,18 @@
         front_key(VK_RETURN);
         expect(frontend->page == FrontPage::Main,"start did not open the main menu");
         frame(L"main");
+        const auto keyboard_key=remaster_front_key;
+        for (const auto layout : {PromptLayout::Xbox,PromptLayout::PlayStation,PromptLayout::Nintendo}) {
+            show_prompts(layout);
+            const auto previous=remaster_front_key;
+            frame(layout==PromptLayout::Xbox ? L"main-xbox" :
+                  layout==PromptLayout::PlayStation ? L"main-ps" : L"main-nintendo");
+            expect(previous!=remaster_front_key,"changing controller did not refresh menu icons");
+        }
+        show_prompts(PromptLayout::Keyboard);
+        frame(L"main-keyboard");
+        expect(!pad_prompts() && !keyboard_key.empty(),"keyboard prompt mode did not return");
+        std::puts("CONTROLLER_PROMPTS_TEST xbox=1 playstation=1 nintendo=1 keyboard=1");
         const auto pick = [&](FrontAction action) {
             const auto rows = front_rows();
             const auto row = std::find_if(rows.begin(),rows.end(),[&](const auto& r) { return r.action == action; });

@@ -23,6 +23,7 @@
     // other one `read`, what it takes to read it. `age` is its time on screen.
     struct WaitingTip { openusm::remaster::Tip tip; float read = 0; bool held = false; float age = 0; bool closed = false; };
     std::vector<WaitingTip> remaster_tips;  // the first one is on screen
+    PromptLayout tip_layout=PromptLayout::Keyboard;
     std::wstring remaster_live_tip;         // the text a script is showing now
     std::wstring remaster_gone_tip;         // the last one that left, and when
     float tips_clock = 0, remaster_gone_at = 0;  // seconds of play: no pause, no cut scene
@@ -41,6 +42,7 @@
     std::array<int,2> remaster_draw_card(std::size_t which, const std::array<float,4>& area, const Draw& draw) {
         auto& card = cards[which];
         if (!card.paint) card.paint = std::make_unique<openusm::remaster::Painter>();
+        card.paint->set_prompt_layout(prompt_layout);
         const auto at = card.paint->begin_area(width,height,area[0],area[1],area[2],area[3]);
         draw(*card.paint);
         remaster_place_card(which,card.paint->finish(),static_cast<float>(at[0]),static_cast<float>(at[1]),0,0);
@@ -62,6 +64,7 @@
         key.add(ask->title).add(ask->body).add(ask->left).add(ask->right);
         const auto question = key.s;
         key.add(static_cast<int>(ask->left_selected)).add(width).add(height);
+        key.add(static_cast<int>(prompt_layout));
         if (key.s == card.key) return;
         if (card.key.compare(0,question.size(),question) != 0) card.shown = std::min(card.shown,0.35f);  // another question: it pops again
         card.key = key.s;
@@ -167,8 +170,11 @@
                                            remaster_tips.front().age > kTipSeconds-2)) remaster_drop_tip();
         } else if (remaster_hud_up && !cards[kAskCard].want && !remaster_tips.empty()) {
             auto& first = remaster_tips.front();
+            first.tip.key=pad_prompts() ? L"\u2193" : L"Enter";
             const auto key = first.tip.title+L"\x1f"+first.tip.body+L"\x1f"+std::to_wstring(width)+L"x"+std::to_wstring(height);
-            if (key != tip.key && (tip.shown <= 0 || still)) {
+            if ((key != tip.key && (tip.shown <= 0 || still)) ||
+                (key == tip.key && tip_layout!=prompt_layout)) {
+                tip_layout=prompt_layout;
                 tip.key = key;
                 if (!tip.paint) tip.paint = std::make_unique<openusm::remaster::Painter>();
                 static_cast<void>(remaster_draw_card(kTipCard,tip.paint->area(first.tip),[&](openusm::remaster::Painter& p) { p.tip(first.tip); }));

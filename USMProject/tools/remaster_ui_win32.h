@@ -1,4 +1,5 @@
 #pragma once
+#include "controller_state.h"
 
 // Remastered interface: a visual layer only.
 //
@@ -189,6 +190,8 @@ public:
     Painter& operator=(const Painter&) = delete;
 
     // Starts a transparent window-sized picture.
+    void set_prompt_layout(pad::PromptLayout layout);
+    void mods_prompts(bool tools);
     void begin(unsigned width, unsigned height);
     // Same, but only a layout rectangle of that window. Returns the window
     // pixel of its corner.
