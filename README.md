@@ -11,7 +11,7 @@
   <a href="https://discord.gg/N8xvCjch9Y">Join Discord</a>
 </p>
 
-> **Already on v1.0.5?** Open **Updates → Check now** and choose **Restart and update**. The [signed update](docs/UPDATES.md#moving-from-v105-or-earlier-to-the-x64-movie-player) installs the 64-bit movie player in place. Leave any blocked files in quarantine.
+> **Updating to v1.0.7?** Close the game and mod manager. Select **Updates → Check now**, then **Restart and update**. If you are on v1.0.5 or earlier, install v1.0.6 first and repeat the check. [Update troubleshooting](docs/UPDATES.md#if-windows-reports-that-asset_viewer_win32exe-is-in-use)
 
 [![USMProject Remastered — Watch the Ultimate Spider-Man trailer](docs/media/screenshots/usmproject-trailer-v2.jpg)](https://youtu.be/joiFiHivtjc)
 
@@ -24,7 +24,7 @@
 
 - **Free roam and missions.** Swing through New York as Spider-Man, play as Venom and take on story missions.
 - **Classic presentation.** Play with the original lighting, menus and HUD.
-- **Native mod support.** Toggle suits, sounds and texture packs in the game. Use the desktop mod manager to change load order and check conflicts.
+- **Native mod support.** Toggle suits, sounds and texture packs in the game. Use the desktop mod manager to [import TexMod packages](modtool/README.md#importing-texmod-textures), change load order and check conflicts.
 - **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of twelve examples](openusm/mods_examples/README.md).
 
 ## Original vs. Remaster on the main branch

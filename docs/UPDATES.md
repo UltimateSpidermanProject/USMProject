@@ -4,6 +4,12 @@
 
 Choose `USMProject-Windows-Portable.zip` (Original and Remaster) or `USMProject-Original-Portable.zip` (Original only) on the [latest release page](https://github.com/UltimateSpidermanProject/USMProject/releases/latest). Extract the entire ZIP to a new writable folder outside your PC game installation. Run `USMProject.exe` and select your PC game folder. Open `Mods.cmd` for the mod manager.
 
+### Updating to v1.0.7
+
+Close the game, the mod manager and any extra launcher windows. From v1.0.6, choose **Updates → Check now** and then **Restart and update**. From v1.0.5 or earlier, take the v1.0.6 transition update first, then repeat the check in the restarted launcher. If you have no Updates menu, use the portable ZIP for your edition.
+
+The file-in-use warning is part of the v1.0.7 launcher. An older launcher can still show **Update failed** while installing this version. See [how to release a locked file](#if-windows-reports-that-asset_viewer_win32exe-is-in-use).
+
 ### Moving from v1.0.5 or earlier to the x64 movie player
 
 On v1.0.5, close the game and mod manager, then open **Updates → Check now**. Once v1.0.6 is ready, choose **Restart and update**. The launcher downloads one package for your edition (about 7.2 MB for Windows or 6.7 MB for Original). Keep the existing installation, game data, saves and mods. Leave any quarantined files alone.
