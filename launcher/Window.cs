@@ -14,8 +14,8 @@ using System.Diagnostics;
 namespace USMProject {
 sealed partial class MenuWindow:Form {
     const int W=1120,H=630;
-    int Row {get{return Rows>7?40:43;}}
-    int First {get{return updateMenu?276:Rows>7?155:166;}}
+    int Row {get{return Rows>8?36:Rows>7?40:43;}}
+    int First {get{return updateMenu?276:Rows>8?150:Rows>7?155:166;}}
     const string Brand="USMProject";
     readonly UpdateService updates=new UpdateService();
     readonly LauncherPad pad=new LauncherPad();
@@ -136,6 +136,7 @@ sealed partial class MenuWindow:Form {
         if(copy!=null && copy.Root!=null && !Ready && File.Exists(Game.Report))menu.Add(TextId.Details);
         else if(Ready)menu.Add(TextId.Verify);
         menu.Add(TextId.Updates);
+        menu.Add(TextId.Diagnostics);
         menu.Add(TextId.Exit);
         selected=Disabled(TextId.Original)?menu.IndexOf(TextId.Browse):0;
         hot=-1;languages=false;Invalidate();
@@ -178,7 +179,8 @@ sealed partial class MenuWindow:Form {
                 if(launch!=null){
                     var info=Game.StartInfo(copy,launch==TextId.Remaster);
                     starting=true;
-                    using(var p=Process.Start(info)){if(p==null)throw new InvalidOperationException(T(TextId.LaunchError));}
+                    Game.Running=Process.Start(info);
+                    if(Game.Running==null)throw new InvalidOperationException(T(TextId.LaunchError));
                     Close();return;
                 }
             }
@@ -227,6 +229,12 @@ sealed partial class MenuWindow:Form {
             case TextId.Verify:Inspect(copy.Root,true,null);return;
             case TextId.Original:case TextId.Remaster:Inspect(copy.Root,false,menu[i]);return;
             case TextId.Details:if(File.Exists(Game.Report))Process.Start(new ProcessStartInfo(Game.Report){UseShellExecute=true});return;
+            case TextId.Diagnostics:
+                try{
+                    Directory.CreateDirectory(Game.Diagnostics);
+                    Process.Start(new ProcessStartInfo(Game.Diagnostics){UseShellExecute=true});
+                }catch(Exception error){status=error.GetBaseException().Message;Invalidate();}
+                return;
             case TextId.Exit:Close();return;
         }
     }
@@ -449,15 +457,16 @@ sealed partial class MenuWindow:Form {
             Label(g,examining,69,350,17,White,false,434);
         }else{
             if(updateMenu)DrawUpdateHeader(g);
-            Fill(g,Color.FromArgb(133,accent),54,First,1,Row*(Rows-1)+39);
+            int barHeight=Math.Min(Row-1,39);
+            Fill(g,Color.FromArgb(133,accent),54,First,1,Row*(Rows-1)+barHeight);
             for(int i=0;i<Rows;i++){
                 int y=First+i*Row;
                 bool active=i==selected;
                 bool disabled=!languages && Disabled(menu[i]);
                 if(active){
-                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,39),Selection,SelectionEnd,0f))
-                        g.FillPolygon(bar,new[]{new Point(55,y+1),new Point(449,y+1),new Point(464,y+16),new Point(464,y+39),new Point(55,y+39)});
-                    Fill(g,accent,52,y+1,4,38);
+                    using(var bar=new LinearGradientBrush(new Rectangle(55,y,412,barHeight),Selection,SelectionEnd,0f))
+                        g.FillPolygon(bar,new[]{new Point(55,y+1),new Point(449,y+1),new Point(464,y+16),new Point(464,y+barHeight),new Point(55,y+barHeight)});
+                    Fill(g,accent,52,y+1,4,barHeight-1);
                 }
                 string label=languages?(i==Words.Names.Length?T(TextId.Back):Words.Names[i]):T(menu[i]);
                 Color ink=disabled?Color.FromArgb(139,157,184):active?SelectedInk:White;

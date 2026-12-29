@@ -52,6 +52,12 @@ The portable launcher checks for stable releases and downloads updates in the ba
 
 [Build from source](docs/BUILDING.md) · [File verification](docs/BUILDING.md#launcher-and-file-verification) · [Controls](docs/CONTROLS.md)
 
+## Costumes, music and diagnostics
+
+- While playing as Venom, open **Unlockables → Costumes** and choose **Venom** or **Venom (Spider Emblem)**. Each hero keeps a separate selection.
+- For a personal soundtrack, put your MP3s in `CustomMusic/FreeRoam` and `CustomMusic/Combat` next to the launcher. Restart the game to scan them. [Music options and limits](docs/MODS.md#custom-music)
+- After a crash, open **Diagnostics** in the launcher. Check the date in `LastFailure.txt` before sharing it. For a stutter, choose the latest `USMProject-<process ID>.txt` and mention where it happened. [Reading a report](docs/DIAGNOSTICS.md)
+
 ## [Modding wiki](docs/modding/README.md)
 
 Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. The [twelve examples](USMProject/mods_examples/README.md) stay separate from your active library.

@@ -95,6 +95,21 @@ After editing the texture, press **F5**. After changing a GLB, press **F6** and 
 
 ## Custom music
 
+### Personal MP3 playlists
+
+Start the game once to create two folders beside `USMProject.exe`. Drop your own MP3 files directly into either folder and restart the game. The music volume setting applies to both playlists. No Mod Tool, JSON or WAV conversion is needed.
+
+| Folder | When it plays |
+| --- | --- |
+| `CustomMusic/FreeRoam/` | While exploring the city outside story missions |
+| `CustomMusic/Combat/` | During nearby fights and for six seconds after the last combat action |
+
+Tracks shuffle within each folder. An empty folder leaves the game's music in place for that activity. Remove the MP3s and restart to restore the normal score. Cutscenes keep their own audio.
+
+Use mono or stereo MP3s at 8–96 kHz. Each folder accepts up to 2,048 tracks. Both file size and decoded 16-bit audio are limited to 128 MiB per track (about 12 minutes at 44.1 kHz stereo). The player skips unreadable tracks. Windows N editions may need the Media Feature Pack. The session report logs counts and playback changes without recording song names.
+
+### Replacing a specific track with a mod
+
 Place a 16-bit PCM WAV in your mod folder. The file can be mono or stereo, with a sample rate from 8 to 96 kHz and a maximum size of 64 MiB. A music change uses the music channel, respects its volume setting and matches the track name or alias the game requests. Omit `pack`. This example replaces the main menu track when you put `menu.wav` beside `mod.json`.
 
 ```json

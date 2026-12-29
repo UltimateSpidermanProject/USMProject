@@ -88,9 +88,9 @@
         }
     }
 #include "mods_deferred.inl"
-    void mods_model_refresh(const openusm::mods::Bundle& prior) {
+    void mods_model_refresh(const openusm::mods::Bundle& prior,unsigned suit=0) {
         const auto current_mods=openusm::mods::snapshot();
-        if (prior.packs.empty() && current_mods->packs.empty()) return;
+        if (!suit && prior.packs.empty() && current_mods->packs.empty()) return;
         if (!city && !frontend && !options.pack.empty() && options.row && options.mesh) {
             auto next=load_scene(options);
             apply_scene(std::move(next),std::nullopt,true);
@@ -100,10 +100,11 @@
         auto& player=city->hero;
         const auto file=std::filesystem::path(player.model.parts.front().pack).filename();
         const auto key=openusm::mods::pack_key(file.u8string());
-        if ((!prior.packs.count(key) && !current_mods->packs.count(key)) ||
-            (key!="ultimate_spiderman" && key!="venom")) return;
+        if (!suit && ((!prior.packs.count(key) && !current_mods->packs.count(key)) ||
+            (key!="ultimate_spiderman" && key!="venom" && key!="venom_spider"))) return;
         const auto game_pack=read_pack_image((mods.game/"GAME.PCPACK").wstring());
-        auto fresh=load_city_fighter(mods.game,game_pack,options.texture_mode,player.venom,player.mission_combat);
+        auto fresh=load_city_fighter(mods.game,game_pack,options.texture_mode,player.venom,player.mission_combat,false,
+            suit==2 || (!suit && key=="venom_spider") ? L"VENOM_SPIDER.PCPACK" : L"");
         // Preserve the player controller, mission VM, camera, health and audio.
         const auto swap_appearance=[&] {
             std::swap(player.model,fresh.model);
@@ -592,7 +593,7 @@
         mods_open=false;
         unlock_open();
         auto& gallery=*frontend->unlock;
-        if (gallery.costume_wheel.at.count!=unlock_ui::kCostumeCount+2 || gallery.root_wheel.at.count!=7 ||
+        if (gallery.costume_wheel.at.count!=unlock_ui::kCostumeCount+4 || gallery.root_wheel.at.count!=7 ||
             gallery.state.unlocked(5)!=unlock_ui::kPlatinumCount) fail("Extra entries missing");
         const auto snapshot_page=[&](){
             if (remaster()) remaster_gallery(RemasterKey{},GetTickCount64());

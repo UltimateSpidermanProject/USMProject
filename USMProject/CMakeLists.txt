@@ -554,14 +554,14 @@ if(OPENUSM_BUILD_TOOLS)
   # Diagnostic Windows D3D9 viewer: explicit pack/row/mesh inputs only.
   # No D3DX, no retail process, no material/skeleton policy.
   if(WIN32)
-    add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp
+    add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp tools/player_music.cpp
                    tools/mods_runtime.cpp tools/collector_session.cpp tools/collector_video.cpp # MODS: in-memory resources and collector extras
                    tools/ui_language.cpp tools/controller_win32.cpp)
     if(OPENUSM_REMASTER)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()
-    target_compile_definitions(asset_viewer_win32 PRIVATE OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
-    target_link_libraries(asset_viewer_win32 PRIVATE USMProject_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid)
+    target_compile_definitions(asset_viewer_win32 PRIVATE USMPROJECT_VERSION="${PROJECT_VERSION}" OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
+    target_link_libraries(asset_viewer_win32 PRIVATE USMProject_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid mfuuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")
     include(cmake/movie_win32.cmake)
     target_link_libraries(asset_viewer_win32 PRIVATE usm_movie)

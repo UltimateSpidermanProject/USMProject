@@ -48,6 +48,7 @@
 #include <queue>
 #include <random>
 #include <set>
+#include <unordered_map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -58,6 +59,7 @@
 #include <vector>
 
 #include "game_audio_win32.h"
+#include "player_music.h"
 #include "ui_language.h"
 #include "core/rigid_fit.h"
 #include "movie_win32.h"
@@ -99,6 +101,7 @@
 #include "resource/pack_dependencies.h"
 #include "resource/texture.h"
 #include "core/parallel.h"
+#include "session_report.h"
 #include "render/body_light.h"
 #include "render/canvas.h"
 #include "render/frame.h"
@@ -402,6 +405,7 @@ struct Options {
     // NATIVE, remaster: the suit chosen in the collection, kept between games
     // (retail's lasts until the hero is loaded again). 3 is the usual one.
     unsigned hero_costume = 3;
+    unsigned venom_costume = 0; // automatic, classic, spider emblem
     bool remaster_world = true;  // --no-menu-city: the retail backdrop behind the menus
     bool roam_probe = false;    // --roam-probe: runs the free-roam races (N23)
     bool tour_probe = false;    // --tour-probe: fights a combat tour (U25)
@@ -1571,15 +1575,37 @@ void attach_auto_section_textures(Scene& scene, const PackImage& local,
     const auto& pack = local.path;
     GlbBinder glb_materials(pack); // MODS: pin snapshot for this load
     std::string report;  // trace_asset_once
-    std::map<std::pair<std::wstring, std::uint32_t>, std::optional<std::size_t>> cache;
+    // The pack and its prerequisites stay alive until binding is complete.
+    // Keep failed lookups, including ambiguous names, just like unique_tl1.
+    using Row=openusm::format::TlDirectoryEntry;
+    struct TextureIndex {
+        bool indexed=false;
+        std::unordered_map<std::uint32_t,const Row*> rows;
+        std::unordered_map<std::uint32_t,std::optional<std::size_t>> slots;
+    };
+    std::map<const PackImage*,TextureIndex> cache;
+    const auto texture_row = [&](const PackImage& source,std::uint32_t hash) -> const Row* {
+        if (scene.batches.size()<32) return unique_tl1(source,hash);
+        auto& index=cache[&source];
+        auto& rows=index.rows;
+        if (!index.indexed) {
+            index.indexed=true;
+            for (const auto& row : source.directory.tl_entries) {
+                if (row.tl_type!=1 || !row.payload_size) continue;
+                const auto inserted=rows.emplace(row.name_hash,&row);
+                if (!inserted.second) inserted.first->second=nullptr;
+            }
+        }
+        const auto row=rows.find(hash);
+        return row==rows.end() ? nullptr : row->second;
+    };
     const auto unique_dds = [&](const PackImage& source, std::uint32_t hash)
         -> std::optional<std::size_t> {
-        const auto key = std::make_pair(source.path, hash);
-        if (const auto it = cache.find(key); it != cache.end()) {
-            return it->second;
-        }
-        auto& index = cache[key];
-        const auto* found = unique_tl1(source, hash);
+        auto& slots=cache[&source].slots;
+        auto inserted=slots.try_emplace(hash);
+        auto& index=inserted.first->second;
+        if (!inserted.second) return index;
+        const auto* found = texture_row(source,hash);
         if (!found) return std::nullopt;
         const auto payload = openusm::format::pcpack_payload_view(
             source.bytes.data(), source.bytes.size(), *found);
@@ -1628,7 +1654,7 @@ void attach_auto_section_textures(Scene& scene, const PackImage& local,
         const auto lookup = [&](const PackImage& source) -> std::optional<std::size_t> {
             if (const auto slot = unique_dds(source, hash)) return slot;
             if (!diffuse && !openusm::render::electro::sphere(hash)) return std::nullopt;
-            const auto* row = unique_tl1(source, hash);
+            const auto* row = texture_row(source,hash);
             if (!row) return std::nullopt;
             const auto bytes = openusm::format::pcpack_payload_view(source.bytes.data(), source.bytes.size(), *row);
             if (!bytes) return std::nullopt;
@@ -9159,17 +9185,36 @@ CitySector decode_city_sector(const PackImage& pack, const CitySectorAssets& ass
         float floor_area = 0;
         std::size_t roof_faces = 0, roof_unsupported = 0;
         std::optional<Vec> roof_held_sample, roof_open_sample;
-        for (std::size_t i = 0; i < mesh.meshes.size(); ++i) {
-            const auto& part = mesh.meshes[i];
-            const bool lod = std::any_of(mesh.meshes.begin(), mesh.meshes.end(), [&](const auto& parent) {
-                return &parent != &part && std::any_of(parent.lods.begin(), parent.lods.end(), [&](const auto& link) {
-                    return link.name.hash == part.name.hash && link.name.text() == part.name.text();
-                });
-            });
-            if (lod) continue;
-            // EC, GC and PC hold one quad of open sea, which the ocean pass draws.
-            if (!part.sections.empty() && part.sections.front().vertex_definition_name.text() == "usocean") continue;
-            const auto geometry = city_result(decode_pcmesh_mesh(terrain.data, terrain.size, mesh, i), "District terrain geometry");
+        // Index LOD references once. A self reference alone does not hide its parent.
+        using LodKey=std::pair<std::uint32_t,std::string_view>;
+        std::map<LodKey,std::size_t> owners;
+        for (std::size_t i=0;i<mesh.meshes.size();++i)
+            for (const auto& link:mesh.meshes[i].lods) {
+                auto owner=owners.emplace(LodKey{link.name.hash,link.name.text()},i);
+                if (owner.first->second!=i) owner.first->second=mesh.meshes.size();
+            }
+        // Workers read immutable pack data. Merge in file order so section offsets,
+        // render order and collision data are independent of the worker count.
+        constexpr std::size_t chunk=64;
+        std::array<DecodedPcMesh,chunk> decoded_parts;
+        const auto decode=[&](std::size_t first) {
+            const auto count=std::min(chunk,mesh.meshes.size()-first);
+            openusm::parallel::for_each_index(count,[&](std::size_t slot) {
+                const auto i=first+slot;
+                const auto& part=mesh.meshes[i];
+                const auto owner=owners.find({part.name.hash,part.name.text()});
+                if ((owner!=owners.end() && owner->second!=i) ||
+                    (!part.sections.empty() && part.sections.front().vertex_definition_name.text()=="usocean")) {
+                    decoded_parts[slot]={};
+                    return;
+                }
+                decoded_parts[slot]=city_result(decode_pcmesh_mesh(terrain.data,terrain.size,mesh,i),"District terrain geometry");
+            },8);
+        };
+        static const bool audit_roofs=std::getenv("USMPROJECT_AUDIT_ROOFS")!=nullptr;
+        for (std::size_t i=0;i<mesh.meshes.size();++i) {
+            if (i%chunk==0) decode(i);
+            const auto& geometry=decoded_parts[i%chunk];
             if (geometry.indices.empty()) continue;
             append_decoded_mesh(sector.scene, geometry, mesh, terrain, false);
             const auto sphere = mesh_sphere(geometry);
@@ -9178,7 +9223,7 @@ CitySector decode_city_sector(const PackImage& pack, const CitySectorAssets& ass
             set_sort_spheres(sector.scene,sector.scene.batches.size()-geometry.sections.size(),geometry,[](const Vec& p) { return p; });
             // U08 measurement only: rendered roof floors (`rf_floor`) that the
             // retail collision does not support. They are counted, never added.
-            for (const auto& section : geometry.sections) {
+            if (audit_roofs) for (const auto& section : geometry.sections) {
                 if (section.material_name.text().find("rf_floor") == std::string_view::npos) continue;
                 const auto end = section.first_index+section.index_count;
                 for (auto t = section.first_index; t+2 < end; t += 3) {
@@ -14496,7 +14541,8 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
         };
         walk.web_texture = load_web_texture("spideywebstring");
     }
-    const auto suit_pack = walk.venom || hooded ? std::wstring{} : hero_costume_pack(options);
+    const auto suit_pack = walk.venom && !walk.campaign && options.venom_costume==2
+        ? std::wstring(L"VENOM_SPIDER.PCPACK") : walk.venom || hooded ? std::wstring{} : hero_costume_pack(options);
     try {
         walk.hero = load_city_fighter(root, game, options.texture_mode, walk.venom, hooded, false, suit_pack);
     } catch (const std::exception& error) {
@@ -15184,6 +15230,7 @@ struct App {
     };
     std::unique_ptr<CityLoad> pending_city;
     GameAudio audio;
+    PlayerMusic playlist;
     openusm::world::SwingAudio swing_audio;
     ULONGLONG audio_tick = 0;
     // N34: what the city's own audio has going (update_city_audio).
@@ -18089,6 +18136,7 @@ struct App {
     bool keep_menu_music = false;  // the city behind the menus comes up without cutting their tune
     void reset_city(bool from_finished_cut = false) {
         if (!from_finished_cut) {
+            playlist.reset(audio);
             audio.clear(keep_menu_music);
             if (!keep_menu_music) late_music.reset();
         }
@@ -22543,6 +22591,21 @@ struct App {
         // here they only go silent.
         const bool scene_on = walk.igc || mission_movie;
         audio.set_master(scene_on ? 1.0f : 1-static_cast<float>(city_fade())/255);
+        if (playlist.available()) {
+            const auto engaged=[&](const CityFighter& who) {
+                if (!who.health || who.in_limbo || (who.static_pose && !who.actor_hostile)) return false;
+                const auto& a=walk.hero.body.position;
+                const auto& b=who.body.position;
+                const float x=a[0]-b[0],y=a[1]-b[1],z=a[2]-b[2];
+                return x*x+y*y+z*z<35.0f*35.0f &&
+                    (who.attack>0 || who.hurt>0 || walk.hero.hurt>0 || walk.hero.attack>0);
+            };
+            const bool combat=(rival_slot_filled() && engaged(walk.rival)) ||
+                std::any_of(walk.extra_fighters.begin(),walk.extra_fighters.end(),[&](const auto& f) {
+                    return f.shown && f.actor_hostile && engaged(f);
+                }) || walk.feeding;
+            playlist.update(audio,!walk.campaign,combat,scene_on || !walk.hero.health || (frontend && !frontend->in_game),seconds);
+        }
         listen_city();
         update_city_beds(seconds);
         update_city_cars(!walk.interior_return,seconds);
@@ -26793,7 +26856,7 @@ struct App {
     }
 
     static constexpr float front_first_y = 239;
-    float front_row_height() const { return frontend->page == FrontPage::Main ? 22 : 24; }
+    float front_row_height() const { return frontend->page == FrontPage::Main ? 22.0f : 24.0f; }
     std::size_t front_page_rows() const { return remaster() ? kRemasterRows : frontend->page == FrontPage::Main ? 8 : 7; }
 
     void front_show(FrontPage page) {
@@ -27316,6 +27379,7 @@ struct App {
         case FrontAction::ToMain:
             if (wipe_defer([this] { front_action({"",FrontAction::ToMain}); })) break;
             opening_movie.release();
+            playlist.reset(audio);
             audio.clear();
             late_music.reset();
             audio.pause(false);
@@ -27487,6 +27551,7 @@ struct App {
             << "invert_x " << (options.invert_x ? 1 : 0) << '\n'
             << "invert_y " << (options.invert_y ? 1 : 0) << '\n'
             << "unlock_all " << (options.unlock_all ? 1 : 0) << '\n'
+            << "venom_costume " << options.venom_costume << '\n'
             << "hero_costume " << options.hero_costume << '\n'
             << "subtitles " << (options.subtitles ? 1 : 0) << '\n'
             << "enemy_marks " << (options.enemy_marks ? 1 : 0) << '\n'
@@ -27529,6 +27594,7 @@ struct App {
                 if (!options.language_chosen && static_cast<unsigned>(options.language) != value)
                     choose_language(static_cast<openusm::world::GameLanguage>(value));
             } else if (key == "unlock_all" && value <= 1) options.unlock_all = value == 1;
+            else if (key == "venom_costume" && value <= 2) options.venom_costume = value;
             else if (key == "hero_costume" && value < unlock_ui::kCostumeCount) options.hero_costume = value;
             else if (key == "subtitles" && value <= 1) options.subtitles = value == 1;
             else if (key == "enemy_marks" && value <= 1) options.enemy_marks = value == 1;
@@ -27892,6 +27958,11 @@ struct App {
         unlock_ui::handle_unlockables(ui.state,unlock_ui::progress_from_gv_block(gv),0);
         if (options.unlock_all) unlock_ui::unlock_everything(ui.state);
         mods_outfits(ui); // MODS: append without changing retail flags
+        if (city && city->venom && front.in_game) {
+            for (std::size_t i=0;i<ui.outfits.size();++i)
+                if (ui.outfits[i].hero=="venom" && ui.outfits[i].equipped)
+                    ui.costume_wheel.at.selected=unlock_ui::kCostumeCount+i;
+        }
         std::printf("UNLOCKABLES open chars=%zu costumes=%zu concept=%zu landmarks=%zu covers=%zu ltd=%zu\n",
                     ui.state.unlocked(0),ui.state.unlocked(4),ui.state.unlocked(1),ui.state.unlocked(2),
                     ui.state.unlocked(3),ui.state.unlocked(5));
@@ -28172,6 +28243,7 @@ struct App {
         // NATIVE: a chapter here starts by itself, so it is where a saved game of
         // that story point starts (get_hero_start_point).
         const auto story = city && city->campaign ? frontend->chapter_story(city->campaign->chapter->script) : std::nullopt;
+        playlist.reset(audio);
         audio.clear();
         late_music.reset();
         audio.pause(false);
@@ -28820,10 +28892,12 @@ struct App {
         using clock = std::chrono::steady_clock;
         const auto now = clock::now();
         if (fps_window == clock::time_point{}) fps_window = now;
+        if (usm_report::enabled()) usm_report::frame_time();
         ++fps_frames;
         const auto elapsed = std::chrono::duration<double>(now-fps_window).count();
         if (elapsed >= 0.5) {
             display_fps = static_cast<unsigned>(std::lround(static_cast<double>(fps_frames)/elapsed));
+            usm_report::frames(display_fps,width,height,city && city->venom,frontend && front_overlay());
             fps_frames = 0;
             fps_window = now;
         }
@@ -40415,6 +40489,7 @@ struct App {
         std::wstring pack;
         for (const char c : name) pack += static_cast<wchar_t>(std::toupper(static_cast<unsigned char>(c)));
         const bool venom = pack.rfind(L"VENOM",0) == 0;
+        if (venom && options.venom_costume) pack = options.venom_costume==2 ? L"VENOM_SPIDER" : L"VENOM";
         const auto started = std::chrono::steady_clock::now();
         const auto root = std::filesystem::absolute(options.city_root).lexically_normal();
         const auto game = read_pack_image((root/L"GAME.PCPACK").wstring());
@@ -49588,10 +49663,16 @@ int run(HINSTANCE instance) {
         verify_sprite_corpus(std::filesystem::path(options.sprite_audit));
         return 0;
     }
+    if (!options.city_root.empty() && (!options.hidden || std::getenv("USMPROJECT_REPORT_TEST"))) {
+        usm_report::begin(options.remaster_edition,options.vulkan,openusm::parallel::worker_count());
+        usm_report::line("Loading game data and audio");
+    }
     const auto capture_file = capture_path(options.capture);
     App app;
     app.instance = instance;
     app.options = options;
+    if (!options.city_root.empty() && (!options.hidden || std::getenv("USMPROJECT_TEST_MUSIC")))
+        app.playlist.scan(usm_report::home());
     // Direct city launches do not load the front end's locale table.
     if (!options.game_menu) openusm::ui::set_language(options.language);
     g_button_names = [&app] { return app.button_names(); };
@@ -49697,7 +49778,11 @@ int run(HINSTANCE instance) {
         if (options.game_menu) app.mods.start(options.mods_dir,app.options.remaster_edition?"remaster":"original",options.hidden,options.no_mods); // MODS: saved edition
         if (app.frontend && !options.hidden) app.mods_catalog_start();
         app.configure_ui_art();
+        usm_report::line("Graphics init: picture=%u vsync=%d fps_limit=%u msaa=%u mods=%zu",
+            static_cast<unsigned>(app.options.picture),app.options.vsync,app.options.fps_limit,app.options.msaa,
+            app.mods.draft.entries.size());
         app.initialize();
+        usm_report::line("Renderer initialized");
         app.reset_catalog();
         if (app.frontend && !app.mods.draft.entries.empty()) app.mods_refresh(); // MODS: text and fonts
         app.reset_skins();
@@ -49708,6 +49793,38 @@ int run(HINSTANCE instance) {
             DestroyWindow(window);
             UnregisterClassW(class_name,instance);
             return 0;
+        }
+        if (options.hidden && options.game_menu && std::getenv("USMPROJECT_TEST_MUSIC")) {
+            if (!app.playlist.test(app.audio)) fail("Playlist transition test failed");
+            DestroyWindow(window); UnregisterClassW(class_name,instance); return 0;
+        }
+        if (options.hidden && app.city && app.city->venom && std::getenv("USMPROJECT_TEST_VENOM_SUITS")) {
+            app.frontend=load_frontend(options.city_root,app.options.language);
+            app.frontend->in_game=true;
+            app.unlock_open();
+            auto& gallery=*app.frontend->unlock;
+            gallery.screen=unlock_ui::UnlockScreen::Costumes;
+            const auto position=app.city->hero.body.position;
+            const auto health=app.city->hero.health;
+            for (bool emblem : {true,false}) {
+                auto& at=gallery.costume_wheel.at;
+                const auto it=std::find_if(gallery.outfits.begin(),gallery.outfits.end(),[&](const auto& item){
+                    return item.hero=="venom" && item.id.empty() && item.emblem==emblem;
+                });
+                if (it==gallery.outfits.end()) fail("Missing Venom variant");
+                at.selected=unlock_ui::kCostumeCount+static_cast<std::size_t>(it-gallery.outfits.begin());
+                app.unlock_sync_model();
+                if (!gallery.model || !it->icon()) fail("Missing Venom preview");
+                app.mods_wear(gallery,at.selected);
+                const auto& hero=app.city->hero;
+                const auto* worn=gallery.outfit(at.selected);
+                if (!worn || !worn->equipped || hero.model.parts.empty() ||
+                    hero.body.position!=position || hero.health!=health ||
+                    openusm::mods::pack_key(std::filesystem::path(hero.model.parts.front().pack).filename().u8string())!=
+                    (emblem?"venom_spider":"venom")) fail("Venom outfit did not reach player");
+            }
+            std::puts("VENOM_SUITS_TEST equipped=2 preview=2 health=ok position=ok");
+            DestroyWindow(window); UnregisterClassW(class_name,instance); return 0;
         }
         if (options.mods_test) { // MODS: isolated smoke test
             app.verify_mods(capture_file); // MODS: both editions
@@ -51478,9 +51595,9 @@ int run(HINSTANCE instance) {
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     try {
-        return run(instance);
+        return usm_report::finish(run(instance));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "USMProject: %s\n", e.what());
-        return 2;
+        return usm_report::finish(2);
     }
 }

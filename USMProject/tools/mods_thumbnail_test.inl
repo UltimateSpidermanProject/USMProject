@@ -16,7 +16,7 @@
             if (!frontend->unlock) fail("Missing collection");
             front_key('E');
             auto& ui=*frontend->unlock;
-            if (ui.screen!=unlock_ui::UnlockScreen::Costumes || ui.outfits.size()!=ids.size())
+            if (ui.screen!=unlock_ui::UnlockScreen::Costumes || ui.outfits.size()!=ids.size()+2)
                 fail("Expected three skin mods and a skinned model in Costumes");
             for (std::size_t i=0;i<ids.size();++i)
                 if (ui.outfits[i].id!=ids[i]) fail("Unexpected costume order");

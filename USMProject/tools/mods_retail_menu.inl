@@ -265,7 +265,7 @@
         mods_outfits(gallery);
         std::size_t index=3;  // the suit the added ones are made over (mods_outfits)
         for (std::size_t i=0;i<gallery.outfits.size();++i)
-            if (gallery.outfits[i].hero==hero && gallery.outfits[i].id==(take_off?std::string{}:id)) index=unlock_ui::kCostumeCount+i;
+            if (!gallery.outfits[i].emblem && gallery.outfits[i].hero==hero && gallery.outfits[i].id==(take_off?std::string{}:id)) index=unlock_ui::kCostumeCount+i;
         mods_wear(gallery,index);
         auto told=mods_caps(std::exchange(gallery.notice,{}));
         static const std::string worn="EQUIPADO - ";

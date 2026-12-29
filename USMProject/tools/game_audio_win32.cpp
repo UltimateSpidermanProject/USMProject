@@ -473,10 +473,15 @@ struct GameAudio::State {
 
     // 0x79B7E0: a hardware voice for `voices[index]`, taking a weaker one's.
     bool admit(std::size_t index) {
+        // A single private slot preserves script-visible music and its playback clock.
+        if (voices[index].layer==AudioLayer::Playlist) {
+            voices[index].sounding=true;
+            return true;
+        }
         std::vector<mixing::PoolVoice> used;
         std::vector<std::size_t> owners;
         for (std::size_t i = 0; i < voices.size(); ++i) {
-            if (i == index || !voices[i].sounding || voices[i].done) continue;
+            if (i == index || !voices[i].sounding || voices[i].done || voices[i].layer==AudioLayer::Playlist) continue;
             used.push_back({voices[i].pool,voices[i].wave,voices[i].priority});
             owners.push_back(i);
         }
@@ -544,13 +549,16 @@ struct GameAudio::State {
             active.movie |= voice.group == mixing::Group::Movie;
             active.cinematic |= voice.group == mixing::Group::Cinematic;
         }
+        const bool custom=std::any_of(voices.begin(),voices.end(),[](const Voice& v) {
+            return v.layer==AudioLayer::Playlist && v.sounding && !v.done;
+        });
         for (auto& voice : voices) {
             if (!voice.sounding || voice.done || stopped(voice)) continue;
             const auto& clip = *voice.sample;
             const auto frames = clip.samples.size()/clip.channels;
             const auto rate = static_cast<double>(mixing::voice_rate(
                 static_cast<float>(clip.rate)*voice.pitch*voice.source_pitch))/kRate;
-            const float gain = level(voice,active);
+            const float gain = custom && voice.layer==AudioLayer::Music ? 0.0f : level(voice,active);
             mixing::StereoGain target{gain*(1-std::max(0.0f,voice.pan)),gain*(1+std::min(0.0f,voice.pan))};
             if (voice.spatial) {
                 target = voice.placed ? mixing::spatial_gain(listener,voice.position,voice.range)
@@ -841,7 +849,7 @@ void GameAudio::fade(AudioLayer layer, float seconds, float target) {
     for (auto& voice : state_->voices) {
         if (voice.layer != layer) continue;
         voice.fade_target = std::clamp(target,0.0f,1.0f);
-        if (!(seconds > 0)) {
+        if (!(seconds > 0) || voice.fade == voice.fade_target) {
             voice.fade = voice.fade_target;
             voice.fade_rate = 0;
             voice.done = voice.fade_target <= 0;
@@ -857,6 +865,22 @@ void GameAudio::fade_in(AudioLayer layer, float seconds) {
             if (voice.layer == layer) voice.fade = 0;
     }
     fade(layer,seconds,1);
+}
+bool GameAudio::play_playlist(std::shared_ptr<const WavePcm> pcm) {
+    if (!ready() || !pcm || !pcm->rate || !pcm->channels || pcm->samples.empty()) return false;
+    Voice v;
+    v.layer=AudioLayer::Playlist;
+    v.fade=0;
+    v.fade_rate=1.0f/0.30f;
+    v.group=mixing::Group::Music;
+    v.pool=mixing::Pool::StreamedMusic;
+    v.priority=true;
+    v.sample=std::move(pcm);
+    v.retries=mixing::kRetryFrames;
+    stop(AudioLayer::Playlist);
+    const Lock hold(state_->mutex);
+    state_->voices.push_back(std::move(v));
+    return true;
 }
 #include "mods_music_refresh.inl" // MODS: keep the music clock
 void GameAudio::clear(bool keep_music) {
