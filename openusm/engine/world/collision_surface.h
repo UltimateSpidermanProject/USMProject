@@ -103,6 +103,11 @@ public:
         return triangles_ ? *triangles_ : empty;
     }
 
+    // Keep the resident grid when a query must ignore moving and scripted solids.
+    [[nodiscard]] CollisionSurface static_geometry() const noexcept {
+        return {triangles(),grid_};
+    }
+
     // Floor samples only. Camera, ceilings and other scene
     // contacts retain the static surface even during a race.
     template<class Visit>

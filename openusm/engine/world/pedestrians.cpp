@@ -56,6 +56,12 @@ bool hero_sees(const Hero& hero, const Vec& point) noexcept {
     return length > 1e-5f && dot(to, heading(hero.facing)) / length > kHiddenCosine;
 }
 
+// The player can look away from the hero's heading. Protect the foreground
+// while still allowing the normal 40 m lane seeds ahead of the camera.
+bool visible_nearby(const Hero& hero, const Vec& point, const Environment& env) {
+    return env.visible && full2(hero.position, point) < kHiddenDistance * kHiddenDistance && env.visible(point);
+}
+
 // 0x5B9BA0: crossing of two flat segments.
 std::optional<Vec> cross_point(const Vec& a, const Vec& b, const Vec& c, const Vec& d) noexcept {
     const float rx = b[0] - a[0], rz = b[2] - a[2], sx = d[0] - c[0], sz = d[2] - c[2];
@@ -514,7 +520,7 @@ void Population::seed_corner(std::size_t set, std::size_t index, const Hero& her
         const auto close = [&](const Vec& other) { return full2(other, point) < 16.0f; };
         if (std::any_of(pool_.begin(), pool_.end(), [&](const auto& ped) {
                 return ped.active && !ped.lane && ped.cell_set == env.cells[set].id && ped.cell == index && close(ped.position); }) ||
-            std::any_of(points.begin(), points.end(), close) || hero_sees(hero, point) ||
+            std::any_of(points.begin(), points.end(), close) || hero_sees(hero, point) || visible_nearby(hero, point, env) ||
             zones.contains(point, static_cast<int>(ZoneType::no_spawn))) continue;
         points.push_back(point);
     }
@@ -623,7 +629,9 @@ void Population::seed_lane(std::size_t index, std::size_t budget, const Hero& he
             if (!slot || !budget) return;
             // 0x6B98A0: either way along the sidewalk, half and half.
             const bool forwards = unit(env.rand()) < 0.5f;
-            if (!set_down(*slot, along(point, across, offset), facing_of(forwards ? direction : flat_dir(b, a)), env)) return;
+            const Vec position = along(point, across, offset);
+            if (visible_nearby(hero, position, env)) return;
+            if (!set_down(*slot, position, facing_of(forwards ? direction : flat_dir(b, a)), env)) return;
             auto& ped = pool_[*slot];
             ped.lane = index;
             ped.state = State::lane_walk;
@@ -642,13 +650,14 @@ void Population::seed_lane(std::size_t index, std::size_t budget, const Hero& he
     }
 }
 
-void Population::despawn_check(std::size_t index, const Hero& hero) {
+void Population::despawn_check(std::size_t index, const Hero& hero, const Environment& env) {
     const auto& ped = pool_[index];
     if (!ped.active || ped.state == State::held) return;
     const float d = flat2(ped.position, hero.position);
     if (d > kLostSquared || d > kFarSquared) return remove(index);
     if (d <= kNearSquared && active() <= cap() && !ped.spent) return;
-    if (dot(Vec{ped.position[0] - hero.position[0], 0, ped.position[2] - hero.position[2]}, heading(hero.facing)) < 0)
+    if (dot(Vec{ped.position[0] - hero.position[0], 0, ped.position[2] - hero.position[2]}, heading(hero.facing)) < 0 &&
+        !visible_nearby(hero, ped.position, env))
         remove(index);
 }
 
@@ -1194,7 +1203,7 @@ void Population::advance(float seconds, const Hero& hero, const Zones& zones, co
         slice_ += seconds;
         for (int i = 0; slice_ >= 1.0f / 90.0f && i < static_cast<int>(kPoolSize); ++i) {
             slice_ -= 1.0f / 90.0f;
-            despawn_check(next_check_, hero);
+            despawn_check(next_check_, hero, env);
             next_check_ = (next_check_ + 1) % kPoolSize;
         }
         slice_ = std::min(slice_, 1.0f / 90.0f);

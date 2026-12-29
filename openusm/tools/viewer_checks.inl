@@ -37,7 +37,7 @@
         if (!enabled) return;
         std::size_t which=0;
         if (frontend->page==FrontPage::Loading) which=0;
-        else if (frontend->page==FrontPage::Intro && startup_movie.movie) which=1;
+        else if (frontend->page==FrontPage::Intro && startup_movie.is_open()) which=1;
         else if (frontend->page==FrontPage::Pause) which=2;
         else return;
         auto& phase=display_test_steps[which];

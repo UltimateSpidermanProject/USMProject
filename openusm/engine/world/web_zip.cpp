@@ -128,6 +128,33 @@ std::optional<Anchor> find_anchor_standing(const Ray& ray, const Params& p, cons
         if (const auto hit = cast(ray, start, to))
             if (auto anchor = correct_target(ray, *hit)) return anchor;
     }
+    if (standing || !(p.max_length > 0 && p.distance_limit > 0)) return std::nullopt;
+
+    // Air assist only after the original rays miss. The viewer supplies a
+    // level facing even when a roof is below the hero. First cover the gap
+    // below the long rising ray, without extending its horizontal reach.
+    const float reach = p.max_length*(1.0f+std::cos(p.angle1*kDegrees));
+    if (const auto hit = cast(ray,actor,add(actor,forward,reach)); hit && hit->crawlable)
+        return correct_target(ray,*hit);
+
+    // Try the two profile angles downward within a single zip. Don't use a
+    // distant roof that the launch's horizontal distance cap would undershoot,
+    // or pull the hero onto the same stretch of road directly beneath him.
+    for (const float degrees : {p.angle1,p.angle2}) {
+        if (!(degrees > 0 && degrees < 90)) continue;
+        const float angle = degrees*kDegrees;
+        const auto direction = add(scaled(forward,std::cos(angle)),above,-std::sin(angle));
+        const auto hit = cast(ray,actor,add(actor,direction,p.max_length));
+        if (!hit || !hit->crawlable) continue;
+        const float ahead = dot(sub(hit->point,actor),forward);
+        if (ahead <= p.floor_offset || ahead > p.distance_limit) continue;
+        if (hit->normal[1] > 0.732421875f) {
+            const auto below = cast(ray,actor,add(actor,kUp,-p.max_length));
+            if (below && std::fabs(dot(sub(below->point,hit->point),hit->normal)) <= p.floor_offset)
+                continue;
+        }
+        if (auto anchor = correct_target(ray,*hit)) return anchor;
+    }
     return std::nullopt;
 }
 
@@ -249,6 +276,23 @@ bool DelayedButton::update(bool raw, float seconds, float delay) noexcept {
     }
     if (left > 0) left -= seconds;  // 0x50B66E
     return !(left > 0);
+}
+
+bool WebShotButton::update(bool pressed, bool held, bool swing, float seconds) noexcept {
+    if (held && swing) {
+        remaining = 0;
+        consumed = true;
+        return false;
+    }
+    if (!held) consumed = false;
+    if (consumed) return false;
+    if (pressed) remaining = kButtonDelay;
+    if (remaining <= 0) return false;
+    // Elapsed time predates a newly observed edge.
+    if (!pressed) remaining -= std::max(0.0f,seconds);
+    if (held && remaining > 0) return false;
+    remaining = 0;
+    return true;
 }
 
 }  // namespace openusm::world::web_zip

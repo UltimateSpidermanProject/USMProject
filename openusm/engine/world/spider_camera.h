@@ -91,6 +91,7 @@ struct Input {
     // Camera stick (controls 109 and 108): x right, y down, already through
     // stick_axis() or mouse_axis().
     float look_x = 0, look_y = 0;
+    bool mouse_motion = false;    // actual pointer movement this frame, independent of stick thresholds
     bool mouse_look = false;       // byte 0x965BF4, "Settings\MouseLook"
     bool invert_horizontal = false;  // game settings +0x3AC
     bool invert_vertical = false;    // game settings +0x3AD
@@ -131,6 +132,8 @@ struct Collision {
 // Mouse look (0x81FE60): counts since the last poll times the sensitivity,
 // 0.001 * Settings\Sensitivity + 0.001 (0x5AD155, default 50).
 [[nodiscard]] float mouse_axis(float counts, int sensitivity = 50) noexcept;
+// Replace stick input only when the mouse has supplied relative motion.
+void apply_mouse_motion(Input& input, float dx, float dy, float seconds, int sensitivity) noexcept;
 
 class SpiderCamera {
 public:
@@ -220,6 +223,7 @@ private:
     std::optional<int> correct_lock_;
     bool look_enabled_ = true;
     float stick_x_ = 0, stick_y_ = 0;
+    float mouse_hold_ = 0;
     bool combat_hold_ = false;
     std::optional<Other> combat_view_;            // 0x959E58 / 0x959F50
     float follow_min_ = 2.25f, follow_max_ = 4.5f, follow_low_ = -0.5f, follow_high_ = 0.7f;

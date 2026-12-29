@@ -273,6 +273,53 @@ OPENUSM_TEST(Pedestrians, a_hit_costs_health_and_the_last_one_leaves_him_down) {
     CHECK_TRUE(people.at(1).state == State::subdued && people.at(1).spent);
 }
 
+OPENUSM_TEST(Pedestrians, a_rotated_camera_protects_nearby_pedestrians_but_not_distant_seeds) {
+    Rand rand;
+    format::PcTrafficGraph graph;
+    // The hero faces +z while the camera sees the side streets.
+    for (float x : {-6.0f, 6.0f}) graph.walkways.push_back(lane({{x, 0, -12}, {x, 0, 20}}));
+    auto env = surroundings(graph, rand);
+    bool visible = true;
+    env.visible = [&](const Vec&) { return visible; };
+    Population people;
+    people.create(env.rand);
+    const Hero hero{};
+    Zones zones;
+    people.advance(1.0f / 60, hero, zones, env);
+    CHECK_EQ(people.active(), std::size_t{0});
+    visible = false;
+    people.advance(1.0f / 60, hero, zones, env);
+    CHECK_TRUE(people.active() > 0);
+
+    // When the camera looks forward the street can still populate at 40 m.
+    format::PcTrafficGraph ahead;
+    for (float x : {-3.0f, 3.0f}) ahead.walkways.push_back(lane({{x, 0, 25}, {x, 0, 55}}));
+    env.graph = &ahead;
+    visible = true;
+    Population distant;
+    distant.create(env.rand);
+    distant.advance(1.0f / 60, hero, zones, env);
+    CHECK_TRUE(distant.active() > 0);
+    for (const auto& ped : distant.all()) if (ped.active) CHECK_TRUE(ped.position[2] > kHiddenDistance);
+}
+
+OPENUSM_TEST(Pedestrians, looking_back_keeps_a_visible_walker_until_the_camera_turns_away) {
+    Rand rand;
+    const auto graph = street();
+    auto env = surroundings(graph, rand);
+    env.visible = [](const Vec&) { return true; };
+    Population people;
+    people.create(env.rand);
+    people.place(0, {0, 0, 10}, 0, env);
+    const Hero hero{{0, 0, 35}, 0, true, true};
+    Zones zones;
+    for (int i = 0; i < 12; ++i) people.advance(1.0f / 60, hero, zones, env);
+    CHECK_TRUE(people.at(0).active);
+    env.visible = [](const Vec&) { return false; };
+    for (int i = 0; i < 12; ++i) people.advance(1.0f / 60, hero, zones, env);
+    CHECK_FALSE(people.at(0).active);
+}
+
 OPENUSM_TEST(Pedestrians, disabling_civilians_empties_the_street) {
     Rand rand;
     auto graph = street();

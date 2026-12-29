@@ -65,6 +65,18 @@ Placed place(const View& view, const Vec3& position, float ground) noexcept {
     return out;
 }
 
+Placed place_destination(const View& view, const Vec3& position) noexcept {
+    auto pin = place(view,position);
+    const auto& rect = view.area;
+    // A distant start is a bearing. Lifting its icon by the building height
+    // could put it outside the map or point to the other side of the street.
+    if (pin.on_border) pin.icon = pin.ground;
+    const float inset = 0.10f*std::min(rect.right-rect.left,rect.bottom-rect.top);
+    pin.icon[0] = std::clamp(pin.icon[0],rect.left+inset,rect.right-inset);
+    pin.icon[1] = std::clamp(pin.icon[1],rect.top+inset,rect.bottom-inset);
+    return pin;
+}
+
 std::vector<std::size_t> visible(const std::vector<Dot>& dots, const Vec3& hero) {
     std::vector<std::pair<float, std::size_t>> order;
     for (std::size_t i = 0; i < dots.size(); ++i) {

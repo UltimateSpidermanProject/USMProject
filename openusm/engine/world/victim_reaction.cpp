@@ -85,7 +85,9 @@ void VictimAi::write_hit_params(als::StateMachine& m) const {
 }
 
 bool VictimAi::hit(als::StateMachine& m, const Hit& h) {
-    if (down()) return false;
+    // An empty category requests no reaction (request_hit_reaction, 0x454B87).
+    // Otherwise an inactive layer's category_of() == 0 would hold the victim forever.
+    if (h.category == 0 || down()) return false;
     if (state_ == AiState::HitReact) {
         if (!m.is_interruptable()) return false;  // 0x6AFF2B
         hit_ = h;

@@ -1271,7 +1271,8 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         const Point velocity{momentum[0],vertical_speed,momentum[2]};
         // The pendulum holds the actor's own point (its pelvis), not the feet.
         // `position` stays under it by the floor offset along world up.
-        auto result = swing.step(&surface.triangles(),origin(up,input.floor_offset),velocity,swing_input,
+        const auto resident = surface.static_geometry();
+        auto result = swing.step(&resident,origin(up,input.floor_offset),velocity,swing_input,
                                  input.swing ? *input.swing : SwingParams{},seconds);
         result.position = offset(result.position,up,-input.floor_offset);
         if (swing.contact_mode == 1 && swing.request == SwingRequest::None) {
@@ -1769,7 +1770,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         swing.no_swing_timer += seconds;
         if (web_pressed && grounded) {
             retail_launch(*this,*input.jump_profile,jump::JumpType::ToSwing,{move,up,forward});
-        } else if (input.ability && !grounded) {
+        } else if (input.ability && !grounded && swing.no_swing_timer > 0.2f) {
             SwingAnchorQuery query;
             query.position = origin(up,input.floor_offset);
             query.forward = actor_forward;
@@ -1786,8 +1787,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             // classes 20 (anchor) and 21 (line_anchor) of the table 0x95A5F0,
             // and none of the 618 packs stores either (test_web_zip). There
             // is no other source: when nothing qualifies there is no web.
-            const auto anchor = find_swing_anchor(surface.triangles(),query);
-            if (anchor && swing.no_swing_timer > 0.2f) {
+            if (const auto anchor = find_swing_anchor(surface,query)) {
                 position = swing.begin(query.position,query.velocity,*anchor,up,actor_forward);
                 position = offset(position,up,-input.floor_offset);
                 web_anchor = swing.pivot;

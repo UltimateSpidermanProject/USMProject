@@ -1,0 +1,1 @@
+USMProject retired the 32-bit movie player. This is a plain text notice for the v1 installer. The game now plays videos in 64 bits.

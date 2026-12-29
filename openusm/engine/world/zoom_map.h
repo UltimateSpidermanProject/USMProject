@@ -78,6 +78,10 @@ struct LegendState {
     int mission_type = -1;      // g_mission_type (0x5BAFF0); 4 = story mission
 };
 [[nodiscard]] std::vector<LegendRow> legend(const LegendState& state);
+[[nodiscard]] std::optional<Icon> activity_start(std::string_view script) noexcept;
+// OpenCity also runs background scripts through its mission manager.
+[[nodiscard]] LegendState roam_legend(bool venom, std::string_view script, int type,
+                                      int status, bool mapped_objective) noexcept;
 
 struct Input {                  // one frame; the buttons are edges
     bool toggle = false;        // action 0x73
@@ -93,6 +97,14 @@ struct Pose {
     Vec3 eye{}, look{}, up{0, 1, 0};
 };
 
+// A selected start lives only in the current city. No mission is started
+// and no script-owned markers or save data are changed by selecting it.
+struct Destination {
+    Icon icon;
+    Vec3 position;
+    [[nodiscard]] int minimap_type() const noexcept;
+};
+
 class ZoomMap {
 public:
     // True while the camera belongs to the map (+0x5C4 or +0x5C3, 0x55F320).
@@ -105,6 +117,11 @@ public:
     [[nodiscard]] bool legend_visible() const noexcept { return legend_visible_; }
     [[nodiscard]] std::size_t selected() const noexcept { return selected_; }
     [[nodiscard]] const std::vector<LegendRow>& rows() const noexcept { return rows_; }
+    [[nodiscard]] bool shows_starts() const noexcept { return shows_starts_; }
+    [[nodiscard]] const std::optional<Destination>& destination() const noexcept { return destination_; }
+    [[nodiscard]] bool tracking(const Destination& d) const noexcept;
+    bool toggle_destination(const Destination& d) noexcept;
+    void update_destination(const Vec3& hero, bool activity_started) noexcept;
     [[nodiscard]] bool shown(Filter filter) const noexcept { return filters_[static_cast<std::size_t>(filter)]; }
     // Seconds since the legend highlight or the altitude splash restarted.
     [[nodiscard]] float highlight_time() const noexcept { return highlight_time_; }
@@ -131,6 +148,8 @@ private:
     Pose pose_{}, saved_{};
     Vec3 target_{}, look_target_{};                           // +0x578, +0x584
     std::vector<LegendRow> rows_;
+    bool shows_starts_ = true;
+    std::optional<Destination> destination_;
     std::array<bool, kFilterCount> filters_{true, true, true, true, true, true, true, true, true, true};  // UI +0x1E4
     bool legend_visible_ = false;                             // UI +0x230
     std::size_t selected_ = 0;                                // UI +0x1DC

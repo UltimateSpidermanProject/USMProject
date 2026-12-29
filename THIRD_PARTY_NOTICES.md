@@ -12,8 +12,11 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 | Desktop mod manager | [MIT][manager] | `Mod-manager-MIT.txt` |
 | volk 1.2.198 | [MIT][volk] | `Volk-MIT.txt` |
 | Vulkan headers 1.3.204 | [Apache-2.0][vulkan] | `Vulkan-Apache-2.0.txt` |
+| FFmpeg movie libraries (Windows game) | [LGPL v3](https://ffmpeg.org/legal.html) | `FFmpeg-LGPL.txt` and `FFmpeg-GPL.txt` |
 
 ## Bundled components
+
+- **[FFmpeg](https://ffmpeg.org/)**, copyright the FFmpeg developers. The Windows game dynamically links libavformat, libavcodec, libavutil, libswscale and libswresample. The FFmpeg libraries remain replaceable with compatible builds. Their licenses permit modification and reverse engineering for debugging those modifications. The engine license applies only to the project's own code. The small release build uses [unmodified FFmpeg 8.1.4 source](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) and [these build instructions](https://github.com/UltimateSpidermanProject/USMProject/blob/main/scripts/build_movie_sdk.sh). The development SDK is a [shared LGPL build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45).
 
 - **Desktop mod manager** (`modtool/`). Adapted from USM Mod Tool. Copyright (c) 2026 USM Mod Tool contributors. The native animation library `usm_anim.dll` also links the engine. See [Code and distribution][scope] for the terms that apply to each part.
 - **[volk 1.2.198](https://github.com/zeux/volk/tree/1.2.198)** (`openusm/third_party/volk/`). Copyright (c) 2018-2019 Arseny Kapoulkine. The Windows Vulkan renderer links this loader statically. Include its MIT notice with the executable.
@@ -26,7 +29,7 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 
 ## Game files and artwork
 
-Players supply their own PC installation of *Ultimate Spider-Man* (2005). USMProject reads the game data, movies, audio and `binkw32.dll` from that installation. Keep those files out of distributions.
+Players supply their own PC installation of *Ultimate Spider-Man* (2005). USMProject reads game data, movies and audio from that installation. Keep game files and proprietary libraries out of distributions.
 
 The launcher uses a screenshot from `docs/media/screenshots/rooftop.jpg` by default. It can display the loading comic from a verified installation. A local build can embed an alternate cover. Windows builds can embed the PC `GameIcon.ico` in each executable through `OPENUSM_GAME_ICON`. The icon file stays outside the source tree. Review rights to these images and other gameplay captures in `docs/media/` before redistribution.
 

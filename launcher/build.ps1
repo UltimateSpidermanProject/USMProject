@@ -1,4 +1,4 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable)
+param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable,[string]$MigrationRoot)
 $ErrorActionPreference = 'Stop'
 if(!$Compiler){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
@@ -8,9 +8,23 @@ $exe=Join-Path $Destination "USMProject.exe"
 $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',"/out:$exe","/resource:$PSScriptRoot\pc-files.tsv,pc.tsv")
 if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
-# Keep v1's exact ZIP layout. The verified launcher carries the two source repair files.
+# The verified launcher carries the two source repair files.
 $opts+=@("/resource:$PSScriptRoot\..\BUILD.bat,BUILD.bat","/resource:$PSScriptRoot\..\scripts\build_windows.ps1,build_windows.ps1","$PSScriptRoot\BuildRepair.cs")
 $opts+="$PSScriptRoot\LauncherPad.cs"
+if($MigrationRoot){
+    if(!$Portable){throw 'Only the v1 transition package can include the movie runtime.'}
+    # v1 accepts exactly 21 files. Its signed launcher carries the seven
+    # additional files from the same build as ordinary .NET resources.
+    $opts+=@('/define:MOVIE_MIGRATION',"$PSScriptRoot\MovieMigration.cs",
+             "/resource:$PSScriptRoot\movie-retired.txt,migration/movie-retired.txt")
+    $legacy=@(Get-Content -LiteralPath "$PSScriptRoot\update-files-v1.txt" | ForEach-Object { $_.Replace('OpenUSM','USMProject') })
+    $extra=@(Get-Content -LiteralPath "$PSScriptRoot\update-files.txt" | Where-Object {$_ -cnotin $legacy})
+    if ($extra.Count -ne 7) {throw 'The transition launcher needs the five movie libraries and both license texts.'}
+    foreach($name in $extra){
+        $path=Join-Path $MigrationRoot $name
+        $opts+="/resource:$path,migration/$name"
+    }
+}
 if($Portable -and $Compiler -match '[\\/]Roslyn[\\/]csc\.exe$'){$opts+='/deterministic+'}
 if($env:OPENUSM_GAME_ICON){
     $icon=Get-Item -LiteralPath $env:OPENUSM_GAME_ICON

@@ -150,6 +150,68 @@ OPENUSM_TEST(Camera, mouse_sweep_stops_before_the_vertical_pole) {
     CHECK_TRUE(camera.view().forward[2] > 0);
 }
 
+OPENUSM_TEST(Camera, raw_mouse_turns_are_independent_of_packet_size_and_frame_rate) {
+    const auto sweep = [](int hz, int packets, bool inverted, int sensitivity = 50) {
+        auto in = standing({0, 1, 0});
+        in.invert_horizontal = inverted;
+        SpiderCamera camera;
+        camera.place({{0, 1.525f, -4}, {0, 0, 1}, {0, 1, 0}}, in);
+        for (int i = 0; i < packets; ++i) {
+            apply_mouse_motion(in,120.0f/packets,0,1.0f/hz,sensitivity);
+            camera.advance(in,1.0f/hz);
+        }
+        return camera.view().forward;
+    };
+    const auto single = sweep(60,1,false);
+    CHECK_TRUE(std::abs(single[0]) > 0.3f);
+    CHECK_TRUE(distance(single,sweep(120,120,false)) < 0.002f);
+    CHECK_TRUE(distance(single,sweep(30,30,false)) < 0.002f);
+    CHECK_TRUE(near_to(single[0],-sweep(120,120,true)[0]));
+    const auto slow = sweep(60,1,false,10);
+    CHECK_TRUE(std::abs(slow[0]) > 0.08f);
+    CHECK_TRUE(distance(slow,sweep(120,120,false,10)) < 0.002f);
+}
+
+OPENUSM_TEST(Camera, movement_between_mouse_packets_does_not_cancel_a_turn) {
+    for (int loco : {kLocoRun,kLocoSwing,kLocoFall,kLocoWebZip}) {
+        auto in = standing({0, 1, 0});
+        in.loco = loco;
+        SpiderCamera camera;
+        camera.place({{0, 1.525f, -4}, {0, 0, 1}, {0, 1, 0}}, in);
+        const float dt = 1.0f/120;
+        apply_mouse_motion(in,1,1,dt,50);
+        const auto start = camera.advance(in,dt).forward;
+        CHECK_TRUE(std::abs(start[0]) > 0.001f && std::abs(start[1]) > 0.001f);
+        in.look_x = in.look_y = 0;
+        apply_mouse_motion(in,0,0,dt,50);
+        for (int i=0; i<20; ++i) {
+            in.camera_root[0] += 0.12f;
+            in.entity_position = in.visual_center = in.camera_root;
+            camera.advance(in,dt);
+            CHECK_TRUE(camera.mode() == SpiderCamera::Mode::LookAround);
+            CHECK_TRUE(distance(start,camera.view().forward) < 0.002f);
+        }
+        for (int i=0; i<15; ++i) camera.advance(in,dt);
+        CHECK_TRUE(camera.mode() == SpiderCamera::Mode::Passive);
+    }
+}
+
+OPENUSM_TEST(Camera, mouse_in_flight_respects_poles_and_releases_to_script_control) {
+    auto in = standing({0, 1, 0});
+    in.loco = kLocoSwing;
+    SpiderCamera camera;
+    camera.place({{0, 1.525f, -4}, {0, 0, 1}, {0, 1, 0}}, in);
+    apply_mouse_motion(in,0,900,1.0f/60,50);
+    camera.advance(in,1.0f/60);
+    CHECK_TRUE(camera.view().forward[2] > 0);
+    CHECK_TRUE(near_to(std::abs(camera.view().forward[1]),0.97f));
+    in.look_x = in.look_y = 0;
+    apply_mouse_motion(in,0,0,1.0f/60,50);
+    camera.enable_look_around(false);
+    camera.advance(in,1.0f/60);
+    CHECK_TRUE(camera.mode() == SpiderCamera::Mode::Passive);
+}
+
 OPENUSM_TEST(Camera, venom_is_followed_from_farther_away) {
     SpiderCamera spider, venom;
     auto in = standing({0, 1, 0});

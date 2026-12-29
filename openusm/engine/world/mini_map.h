@@ -71,6 +71,9 @@ struct Placed {
 // 0x62A410. `ground` is the hero region's ground height.
 [[nodiscard]] Placed place(const View& view, const Vec3& position, float ground = 0) noexcept;
 
+// Player-selected starts keep their full icon within the minimap.
+[[nodiscard]] Placed place_destination(const View& view, const Vec3& position) noexcept;
+
 // 0x63AEC0: the indices of the dots to draw, nearest first.
 [[nodiscard]] std::vector<std::size_t> visible(const std::vector<Dot>& dots, const Vec3& hero);
 

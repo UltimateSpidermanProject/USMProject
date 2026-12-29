@@ -177,7 +177,8 @@ public:
     float unconscious_time = kDefaultUnconsciousTime;
     bool arrested = false;  // a policeman is on him
 
-    // A hit. A category his ALS does not have is asked for all the same: activate
+    // Zero means no reaction, even during a previous hit. A nonzero category
+    // his ALS does not have is asked for all the same: activate
     // does not look (0x6AF53C) and the layer drops the request, so he spends 0.25 s
     // in hit_react with the animation he had (0x6A3FE6, 0x87E6F0). Returns false
     // when nothing was requested: the actor is already subdued or unconscious

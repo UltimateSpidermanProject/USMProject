@@ -19,6 +19,7 @@
 #include "test_harness.h"
 #include "world/mission_natives.h"
 #include "world/open_city.h"
+#include "world/progression.h"
 
 namespace {
 
@@ -59,12 +60,14 @@ struct Run {
     std::string script;
     std::size_t rings = 0, cuts = 0;
     std::size_t held = 0;  // frames its start waited for the streamer
+    int torch_notices = 0;
     bool announced = false, medal = false, finished = false, torch_flew = false, timed = false;
     std::vector<std::string> faults;
 };
 
 // Plays the race of one token. `ride` = the hero enters every ring.
-Run play(Packs& packs, format::TokenType type, int number, const std::string& district, bool ride, int limit) {
+Run play(Packs& packs, format::TokenType type, int number, const std::string& district, bool ride, int limit,
+         std::optional<int> prior_easy = {}) {
     Run run;
     MissionWorld world;
     OpenCity::Game game;
@@ -75,6 +78,17 @@ Run play(Packs& packs, format::TokenType type, int number, const std::string& di
     game.streamer_idle = [&] { return busy == 0 || --busy == 0; };
     world.set_auto_close_dialogs(true);
     OpenCity city(world, game, {district});
+    if (prior_easy) {
+        // A frontend profile from before the four INIT_GV requirements were saved.
+        city.set_gv("gv_easy_trick_races_completed", static_cast<float>(*prior_easy));
+        progression::GameVars saved(city.game_variables());
+        for (const auto offset : progression::kGvTorchRaceRequirements) {
+            CHECK_EQ(saved.get(offset), 5.0f);  // independently set by the retail script
+            saved.set(offset, 0);
+        }
+        progression::restore_torch_race_requirements(saved);
+        CHECK_TRUE(city.set_game_variables(saved.bytes()));
+    }
     for (const char* name : {"gv_story_finished", "gv_story_unlocked", "gv_torch_race_000_done"}) city.set_gv(name, 1);
     city.set_gv("gv_num_current_story", 24);
     city.set_hero(type == format::TokenType::RaceVenom ? ScriptHero::Venom : ScriptHero::SpiderMan);
@@ -82,7 +96,7 @@ Run play(Packs& packs, format::TokenType type, int number, const std::string& di
     world.set_hero_hit_points(100, 100);
     city.start();
     const auto johnny = script_string_hash("JOHNNY_STORM");
-    int cut = 0;
+    int cut = 0, after_finish = 0;
     for (int frame = 0; frame < limit; ++frame) {
         if (world.cut_scene_playing() && ++cut > 30) {
             world.finish_cut_scene();
@@ -104,6 +118,8 @@ Run play(Packs& packs, format::TokenType type, int number, const std::string& di
                 break;
             }
         city.step(kFrame, false);
+        if (const auto& dialog = world.dialog(); dialog && !dialog->args.empty() && dialog->args.front() == 232)
+            ++run.torch_notices;  // auto-close answers on the first poll
         if (city.loading() && city.loading()->pack.rfind("PK_", 0) == 0 && !city.mission()) ++run.held;
         world.screen().advance(kFrame);  // the scripts wait for their fades
         run.announced |= city.state().hud.announcer.running();
@@ -114,7 +130,7 @@ Run play(Packs& packs, format::TokenType type, int number, const std::string& di
         if (city.mission()) run.script = city.mission()->script;
         else if (!run.script.empty()) {
             run.finished = true;
-            break;
+            if (!prior_easy || ++after_finish >= 60) break;  // let CITY_ARENA process MISSION_END
         }
     }
     run.cuts = world.cut_scene_names().size();
@@ -136,6 +152,17 @@ OPENUSM_TEST(OpenCity, trick_race_runs_from_its_token_to_its_medal) {
     CHECK_MSG(run.held >= 5, "it starts once the streamer has its pack");
     CHECK_MSG(run.finished, "the race ends and unloads");
     CHECK_MSG(run.faults.empty(), "no script fault");
+}
+
+OPENUSM_TEST(OpenCity, baxter_notice_only_when_the_trick_race_unlocks_johnny) {
+    const char* root = std::getenv("OPENUSM_CORPUS");
+    if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the city packs");
+    Packs packs{root, {}};
+    for (int prior : {0, 4}) {
+        const auto run = play(packs, format::TokenType::RaceSpiderMan, 0, "FF", true, 6000, prior);
+        CHECK_TRUE(run.finished && run.faults.empty());
+        CHECK_EQ(run.torch_notices, prior == 4 ? 1 : 0);
+    }
 }
 
 // N22: with gv_num_current_story 42 (left by s13_ending_igc) the city starts

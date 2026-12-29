@@ -202,6 +202,7 @@ struct BrainInput {
     std::function<bool(const Vec3&, const Vec3&)> prop_clear;
     std::function<bool(const Vec3&)> prop_standable;
     float car_distance = 1e9f;
+    bool recovering = false;  // held by a hit reaction while the fight is still running
 };
 
 struct Strike {

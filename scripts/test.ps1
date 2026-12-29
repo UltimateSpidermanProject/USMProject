@@ -20,6 +20,7 @@ if ($Game) {
 $viewer = 'asset_viewer_win32.exe'
 $tests = [ordered]@{
   suite    = @('openusm_tests.exe', '')
+  movies   = @('test_movie_win32.exe', '')
   city     = @($viewer, "--city `"$packs`" --city-test --hidden --frames 1500")
   venom    = @($viewer, "--city `"$packs`" --city-test --city-venom --hidden --frames 1500")
   mission  = @($viewer, "--city `"$packs`" --mission-s01 --mission-test --hidden --frames 2")
@@ -36,7 +37,7 @@ $failed = 0; $skipped = 0; $running = @()
 foreach ($name in $tests.Keys) {
   if ($Only.Count -and $Only -notcontains $name) { continue }
   $exe, $arguments = $tests[$name]
-  if ($exe -eq $viewer -and -not $packs) { "{0,-9} SKIPPED (no game data)" -f $name; $skipped++; continue }
+  if ($name -ne 'suite' -and -not $packs) { "{0,-9} SKIPPED (no game data)" -f $name; $skipped++; continue }
   $start = @{ FilePath = "$Stage\$exe"; WorkingDirectory = $Stage; PassThru = $true; WindowStyle = 'Hidden'
     RedirectStandardOutput = "$logs\$name.out"; RedirectStandardError = "$logs\$name.err" }
   if ($arguments) { $start.ArgumentList = $arguments }

@@ -237,6 +237,7 @@ struct MoveContext {
     std::uint32_t current_category = 0;
     float time_to_signal = -100.0f;
     std::int32_t combat_level = 0;      // spidey: (int)gv_combat_level; base combat_inode: 0
+    bool buffer_melee = false;          // player only: a short press just before contact
 };
 
 // 0x471BE0: links, range and combat level gate (-100); then

@@ -32,6 +32,10 @@ try {
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$root\$file"))
             Copy-Item -LiteralPath "$source\$file" -Destination "$root\$file"
         }
+        Assert-RepairResult Unchanged
+        if ([IO.File]::Exists($bat) -or [IO.File]::Exists($ps)) { throw 'Legacy source tree changed.' }
+        [void][IO.Directory]::CreateDirectory("$root\openusm\tools")
+        [IO.File]::WriteAllText("$root\openusm\tools\movie_win32.h", '// x64 movie runtime')
         [IO.File]::WriteAllText("$root\.git", 'gitdir: elsewhere')
         $null = $repair.Invoke($null, @($root))
         if ([IO.File]::Exists($bat) -or [IO.File]::Exists($ps)) { throw 'Git worktree changed.' }
@@ -53,7 +57,7 @@ try {
 
         # Recognize official checkouts with either line ending.
         $current = Read-BuildScript $bat
-        $legacy = $current.Replace('title USMProject', 'title OpenUSM')
+        $legacy = $current.Replace('launcher and mod manager', 'launcher, movie helper and mod manager')
         foreach ($newline in "`n", "`r`n") {
             [IO.File]::WriteAllText($bat, $legacy.Replace("`n", $newline))
             $lock = [IO.File]::Open($bat, 'Open', 'Read', 'None')

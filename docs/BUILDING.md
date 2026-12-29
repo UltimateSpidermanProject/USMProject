@@ -16,7 +16,7 @@ Double-click `BUILD.bat`. It uses Microsoft's C++ tools, Visual Studio 2022 or l
 | Result | What it is |
 |---|---|
 | `build\windows\asset_viewer_win32.exe` | The game and the model viewer. The name is historical. |
-| `build\windows\movie_bridge32.exe` | Plays the movies. It has 32 bits, like the decoder that comes with the game, and must stay next to it. |
+| FFmpeg DLLs in `build\windows` | Decode the three opening logos and pre-rendered mission videos in the 64-bit game process. Keep all five DLLs beside the game executable. |
 | `build\windows\usm_anim.dll` | Animation decoder of the mod manager |
 | `build\windows\pack_texture.exe`, `pack_model.exe` | Command-line tools for [textures](PCPACK_TEXTURE_TOOLS.md) and [models](PCPACK_MODEL_MODDING.md) |
 | `modtool\bin\USMProjectMods.exe` | The mod manager |
@@ -35,7 +35,23 @@ If the tools are missing, it offers two ways:
   SHA-256 of the installer against the published one. That installer then downloads the components from Microsoft: about 2 GB.
 - **By hand**: [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), ticking *Desktop development with C++*.
 
-Nothing else is needed. The Vulkan headers and Volk are in `openusm/third_party`, and the shaders come already translated.
+The Vulkan headers and Volk are in `openusm/third_party`, and the shaders come already translated.
+
+## Movie libraries
+
+The first Windows configure downloads a pinned [FFmpeg 8.1 shared LGPL SDK](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45) and checks its SHA-256 before extracting headers, import libraries, five DLLs and the license. Native Linux unit tests need no SDK. To build offline, set `USMPROJECT_FFMPEG_ROOT` to the absolute SDK folder containing `include`, `lib`, `bin` and `LICENSE.txt`.
+
+For portable releases, build the small Bink-only SDK from [FFmpeg 8.1.4 source](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz). On Linux or WSL with MinGW-w64, run the following from the repository root, adjusting the archive path.
+
+```sh
+sudo apt install make gcc gcc-mingw-w64-x86-64-win32 xz-utils
+bash scripts/build_movie_sdk.sh ~/Downloads/ffmpeg-8.1.4.tar.xz build/movie-sdk
+export USMPROJECT_FFMPEG_ROOT="$PWD/build/movie-sdk"
+```
+
+For MSVC, set `$env:USMPROJECT_FFMPEG_ROOT = (Resolve-Path .\build\movie-sdk).Path` in PowerShell before running `.\BUILD.bat all`. Use a fresh build folder for packaging. Include the two FFmpeg license texts, publish the matching source archive with the release and keep the build script available. See [third-party notices](../THIRD_PARTY_NOTICES.md).
+
+Run `scripts\test.ps1 -Only movies,frontend,mission -Game "path to game"` after a full build. The movie test reads the PC files locally with sound output disabled, checks the three logos through the last frame and verifies that mission audio can override the embedded track.
 
 ## Launcher and file verification
 
@@ -56,7 +72,7 @@ This is the build that has been used the longest and the one that has to be free
 except the mod manager, and it also runs the unit tests on Linux. Tested on **Ubuntu 22.04**:
 
 ```sh
-sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 g++-mingw-w64-i686 glslang-tools
+sudo apt install cmake ninja-build g++ g++-mingw-w64-x86-64 glslang-tools
 ```
 
 | Linux or WSL | From Windows, through WSL | Result |

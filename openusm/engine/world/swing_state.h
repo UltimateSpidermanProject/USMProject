@@ -27,9 +27,8 @@
 #include <cstddef>
 #include <optional>
 #include <string_view>
-#include <vector>
 
-#include "world/world_types.h"
+#include "world/collision_surface.h"
 
 namespace openusm::world {
 
@@ -192,7 +191,7 @@ struct SwingAnchor {
 // The whole search over the triangle soup. Retail queries OBB subdivision
 // nodes and region anchor visitors; see swing_state.cpp for what the soup
 // stands in for.
-[[nodiscard]] std::optional<SwingAnchor> find_swing_anchor(const std::vector<Triangle>& surface,
+[[nodiscard]] std::optional<SwingAnchor> find_swing_anchor(CollisionSurface surface,
                                                            const SwingAnchorQuery& query);
 
 struct SwingStepResult {
@@ -289,7 +288,7 @@ struct SwingState {
 
     // One frame. surface may be null; clip_web and the ground-avoidance probe
     // then see no geometry. dt must be positive.
-    SwingStepResult step(const std::vector<Triangle>* surface, const Point& position,
+    SwingStepResult step(const CollisionSurface* surface, const Point& position,
                          const Point& velocity, const SwingInput& input,
                          const SwingParams& params, float seconds);
 

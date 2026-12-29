@@ -66,6 +66,7 @@ using Ray = std::function<std::optional<Anchor>(const Point& start, const Point&
 [[nodiscard]] std::optional<Anchor> correct_target(const Ray& ray, const Anchor& hit);
 
 // 0x45DFD0, types 0 and 2. `actor` is the actor origin, `forward` its z row.
+// After a miss in the air, the port also checks for low walls and lower roofs.
 [[nodiscard]] std::optional<Anchor> find_anchor_standing(const Ray& ray, const Params& p, const Point& actor,
                                                          const Point& forward, bool standing);
 
@@ -107,6 +108,14 @@ inline constexpr float kButtonDelay = 0.1f;
 struct DelayedButton {
     float left = kButtonDelay;  // +0x28
     bool update(bool raw, float seconds, float delay = kButtonDelay) noexcept;
+};
+
+// Give the swing button the same opportunity to join a web shot as the
+// reverse order. A short tap is delivered on release, never discarded.
+struct WebShotButton {
+    float remaining = 0;
+    bool consumed = false;
+    bool update(bool pressed, bool held, bool swing, float seconds) noexcept;
 };
 
 }  // namespace openusm::world::web_zip

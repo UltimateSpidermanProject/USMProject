@@ -142,7 +142,7 @@ struct AnchorFinder {
 };
 
 // accept_swing_point (0x464590). `ground_ref` is the finder's a5.
-std::optional<float> accept_swing_point(const std::vector<Triangle>& surface, const AnchorFinder& f,
+std::optional<float> accept_swing_point(CollisionSurface surface, const AnchorFinder& f,
                                         const SwingSweetCone& cone, const Point& actor,
                                         float ground_ref, const AnchorEntry& e) {
     if (!swing_cone_contains(cone,e.point)) return std::nullopt;
@@ -243,9 +243,10 @@ bool swing_cone_contains(const SwingSweetCone& cone, const Point& point) noexcep
     return dot3(cone.direction,normalize_or_keep(sub(point,cone.position))) > cone.cos_limit;
 }
 
-std::optional<SwingAnchor> find_swing_anchor(const std::vector<Triangle>& surface,
+std::optional<SwingAnchor> find_swing_anchor(CollisionSurface surface,
                                              const SwingAnchorQuery& query) {
     // find_best_anchor_point 0x488060 -> find_best_offset_anchor 0x486280.
+    surface = surface.static_geometry();
     const auto sweet = swing_sweet_spot(query.stick,
                                         dot3(query.camera_look,query.camera_look) > 0 ? query.camera_look
                                                                                        : query.forward,
@@ -275,22 +276,22 @@ std::optional<SwingAnchor> find_swing_anchor(const std::vector<Triangle>& surfac
 
     std::vector<AnchorEntry> entries;
     entries.reserve(kAnchorTrimAt+1);
-    for (const auto& t : surface) {
+    surface.visit(box_min[0],box_max[0],box_min[2],box_max[2],[&](const Triangle& t) {
         bool outside = false;
         for (std::size_t axis = 0; axis < 3 && !outside; ++axis)
             outside = std::max({t[0][axis],t[1][axis],t[2][axis]}) < box_min[axis] ||
                       std::min({t[0][axis],t[1][axis],t[2][axis]}) > box_max[axis];
-        if (outside) continue;
+        if (outside) return;
         auto normal = cross3(sub(t[1],t[0]),sub(t[2],t[0]));
         const float n2 = dot3(normal,normal);
-        if (!(n2 > 1e-12f)) continue;
+        if (!(n2 > 1e-12f)) return;
         normal = mul(normal,1.0f/std::sqrt(n2));
         // INFERENCE: find_closest_point_on_visible_faces (0x5391F0) returns the
         // closest point on each OBB face the actor can see, i.e. faces whose
         // outward normal points at the actor. A soup triangle is one face with
         // the outward normal (b-a)x(c-a); two_sided_faces flips it instead.
         if (dot3(normal,sub(actor,t[0])) <= 0) {
-            if (!query.two_sided_faces) continue;
+            if (!query.two_sided_faces) return;
             normal = mul(normal,-1);
         }
         const auto surface_point = closest_on_triangle(t,cone.sweet_spot);
@@ -303,13 +304,13 @@ std::optional<SwingAnchor> find_swing_anchor(const std::vector<Triangle>& surfac
         const auto from_sweet = sub(surface_point,cone.sweet_spot);
         e.score = dot3(from_sweet,from_sweet)*(2.0f-dot3(cone.direction,normalize_or_keep(from_sweet)));
         // add_anchor 0x4900B0.
-        if (grid.occupied_or_occupy(e.point)) continue;
+        if (grid.occupied_or_occupy(e.point)) return;
         if (entries.size() >= kAnchorTrimAt) {
             std::stable_sort(entries.begin(),entries.end(),by_score);
             entries.resize(kAnchorKeep);
         }
         entries.push_back(e);
-    }
+    });
     // INFERENCE: equal scores keep insertion order (retail sort 0x48FBB0 is
     // not stable; ties are not ordered by the data).
     std::stable_sort(entries.begin(),entries.end(),by_score);
@@ -601,7 +602,7 @@ void SwingState::end() {
     no_swing_timer = 0;  // swing state finalize 0x4844A8
 }
 
-SwingStepResult SwingState::step(const std::vector<Triangle>* surface, const Point& position,
+SwingStepResult SwingState::step(const CollisionSurface* surface, const Point& position,
                                  const Point& velocity, const SwingInput& input,
                                  const SwingParams& params, float seconds) {
     SwingStepResult result{position,velocity};

@@ -26,14 +26,7 @@ internal sealed class Inspection {
 internal static class Game {
     internal static readonly string Home=AppDomain.CurrentDomain.BaseDirectory;
     internal static readonly string Bin=Path.Combine(Home,"build","windows");
-    internal static string Viewer {
-        get {
-            var installed=Path.Combine(Bin,"OpenUSM.Game.exe");
-            // A portable package must only start the engine in its signed file list.
-            if(!File.Exists(Path.Combine(Home,"USMProject.edition")) && File.Exists(installed))return installed;
-            return Path.Combine(Bin,"asset_viewer_win32.exe");
-        }
-    }
+    internal static readonly string Viewer=Path.Combine(Bin,"asset_viewer_win32.exe");
     internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
     internal static readonly string Cache=Path.Combine(Home,".launcher");
     internal static readonly string Report=Path.Combine(Cache,"validacion.txt");
@@ -43,7 +36,13 @@ internal static class Game {
 #else
     internal static readonly bool HasRemaster=true;
 #endif
-    internal static bool Built { get { return File.Exists(Viewer) && File.Exists(Path.Combine(Bin,"movie_bridge32.exe")); } }
+    // The player and its x64 libraries are installed together. Never look for
+    // a missing decoder on PATH or in the player's retail installation.
+    internal static string MissingRuntime {
+        get { return Path.GetFileName(File.Exists(Viewer)?UpdatePackage.MissingLibrary(Home):Viewer); }
+    }
+    internal static bool Built { get { return MissingRuntime==null; } }
+    internal static bool Packaged { get { return File.Exists(Path.Combine(Home,"USMProject.edition")); } }
     internal static Bitmap EmbeddedArt(string name) {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(name)){
             if(stream!=null)using(var image=new Bitmap(stream))return new Bitmap(image);
@@ -159,7 +158,9 @@ internal static class Game {
     internal static ProcessStartInfo StartInfo(Inspection result,bool remaster) {
         if(!result.Valid)throw new InvalidOperationException(Words.Get(TextId.SelectPC));
         if(remaster && !HasRemaster)throw new InvalidOperationException(Words.Get(TextId.OnlyOriginal));
-        if(!Built)throw new FileNotFoundException(Words.Get(TextId.Build));
+        string missing=MissingRuntime;
+        if(missing!=null)throw new FileNotFoundException(Packaged?
+            Words.Get(TextId.Missing)+" "+missing+". "+Words.Get(TextId.PortableHint):Words.Get(TextId.Build));
         string args="--game "+Q(Path.Combine(result.Root,"Data","packs","pc"))+" --renderer vulkan "+
                     (remaster?"--remaster-ui --picture 3":"--retail-ui --picture 0");
         Directory.CreateDirectory(Mods);
@@ -178,9 +179,15 @@ internal static class Game {
             if(args.Length>0 && args[0]=="--apply-update")return UpdateInstaller.Run(args);
             Words.Load();
             if(args.Length>0 && args[0]=="--update-probe"){
-                if(args.Length!=3 || args[1]!=UpdatePackage.Version || args[2]!=UpdatePackage.Edition ||
-                    !Built || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
-                using(var window=new MenuWindow(null))return window.IsDisposed || !window.HasArtwork?9:0;
+                if((args.Length!=3 && args.Length!=4) || args[1]!=UpdatePackage.Version ||
+                    args[2]!=UpdatePackage.Edition || Files.Length==0 || !UpdatePackage.IsPortable(Home))return 8;
+                if(args.Length==4 && args[3]!=UpdatePackage.CatalogHash(UpdatePackage.Files))return 8;
+                using(var window=new MenuWindow(null))if(window.IsDisposed || !window.HasArtwork)return 9;
+#if MOVIE_MIGRATION
+                // The v1 installer still owns the lock and can roll back on failure.
+                if(args.Length==3)MovieMigration.Install();
+#endif
+                return Built?0:8;
             }
             if(args.Length>0 && (args[0]=="--validate" || args[0]=="--test" || args[0]=="--snapshot")) {
                 if(args.Length>=4){

@@ -11,9 +11,7 @@
   <a href="https://discord.gg/N8xvCjch9Y">Join Discord</a>
 </p>
 
-> **Windows build failed at step 3/4 with `LNK1181`?** [Download the build patch](https://github.com/UltimateSpidermanProject/USMProject/releases/download/v1.0.4/USMProject-Fix-LNK1181.zip).<br>
-> Extract it into the folder containing `BUILD.bat`, replace both files and run `BUILD.bat` again. Keep the `build` folder.<br>
-> The fix is already in `main`. [Portable downloads](https://github.com/UltimateSpidermanProject/USMProject/releases/latest) include the compiled movie helper.
+> **Already on v1.0.5?** Open **Updates → Check now** and choose **Restart and update**. The [signed update](docs/UPDATES.md#moving-from-v105-or-earlier-to-the-x64-movie-player) installs the 64-bit movie player in place. Leave any blocked files in quarantine.
 
 [![USMProject Remastered — Watch the Ultimate Spider-Man trailer](docs/media/screenshots/usmproject-trailer-v2.jpg)](https://youtu.be/joiFiHivtjc)
 

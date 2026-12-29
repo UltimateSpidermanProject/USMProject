@@ -102,12 +102,6 @@ struct CitySceneryJob {
         static_cast<CitySceneryJob*>(context)->run();
     }
 
-    static float limit_of(const openusm::world::draw_reach::Reach& reach) {
-        namespace reach_of = openusm::world::draw_reach;
-        if (reach.kind == reach_of::Reach::Kind::Terrain) return reach_of::kDistance[reach_of::size_class(reach.radius)];
-        if (reach.kind == reach_of::Reach::Kind::Always) return reach_of::kDistance.back();
-        return std::sqrt(reach.limit_squared);
-    }
     // The limits are rounded up to a few: each one splits every material.
     static constexpr std::array<float,5> kTiers{30,60,100,200,100000};
     void join(const Scene& scene) {
@@ -124,7 +118,7 @@ struct CitySceneryJob {
                 if (moved.count(batch.piece)) drawn = false;
                 result.pieces[batch.piece] = drawn;
             }
-            const float limit = limit_of(batch.reach);
+            const float limit = openusm::world::draw_reach::scenery_limit(batch.reach);
             if (!drawn || limit < nearest_limit) continue;
             const auto tier = static_cast<std::size_t>(std::find_if(kTiers.begin(),kTiers.end()-1,
                 [&](float one) { return limit <= one; })-kTiers.begin());

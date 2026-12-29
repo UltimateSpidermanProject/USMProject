@@ -63,6 +63,62 @@ OPENUSM_TEST(ZoomMap, zoom_levels_clamp_and_pan_limits_hold) {
     CHECK_NEAR(map.pose().eye[2], -1600.0f, 0.01f);
 }
 
+OPENUSM_TEST(ZoomMap, ambient_scripts_keep_the_available_starts_on_both_maps) {
+    for (const auto state : {zm::roam_legend(false,"ca01_moving_civs",1,0,true),
+                             zm::roam_legend(false,"ca03_vehicles",4,0,false),
+                             zm::roam_legend(false,"sh09_foot_chase",1,2,true),
+                             zm::roam_legend(false,"pn06_cop_chase",1,0,false)}) {
+        zm::ZoomMap map;
+        map.start({{10,5,20},{10,4,16},{0,1,0}},{10,2,14},state);
+        CHECK_TRUE(map.shows_starts());
+        CHECK_TRUE(map.rows().back().icon == zm::Icon::StormStart);
+    }
+    CHECK_TRUE(zm::roam_legend(false,"pn06_cop_chase",1,0,true).mission);
+}
+
+OPENUSM_TEST(ZoomMap, active_races_and_tours_show_their_checkpoints) {
+    const auto waypoint = [](bool venom, std::string_view script, int type) {
+        zm::ZoomMap map;
+        map.start({{10,5,20},{10,4,16},{0,1,0}},{10,2,14},zm::roam_legend(venom,script,type,1,false));
+        CHECK_TRUE(!map.shows_starts());
+        return map.rows().back().icon;
+    };
+    CHECK_TRUE(waypoint(false,"lm_storm_races",1) == zm::Icon::StormWaypoint);
+    CHECK_TRUE(waypoint(false,"midtown_combat_tour",4) == zm::Icon::CombatWaypoint);
+    CHECK_TRUE(waypoint(false,"trick_race",1) == zm::Icon::RaceWaypoint);
+    CHECK_TRUE(waypoint(true,"venom_trick_race",1) == zm::Icon::RaceWaypoint);
+}
+
+OPENUSM_TEST(ZoomMap, selecting_an_activity_guides_without_starting_it) {
+    zm::ZoomMap map;
+    const zm::Destination johnny{zm::Icon::StormStart,{10,20,30}};
+    CHECK_TRUE(!map.toggle_destination(johnny));
+    map = opened();
+    run(map,50);
+    CHECK_TRUE(!map.toggle_destination({zm::Icon::Enemy,{}}));
+    CHECK_TRUE(map.toggle_destination(johnny));
+    CHECK_TRUE(map.tracking(johnny));
+    CHECK_TRUE(zm::dot_icon(map.destination()->minimap_type()) == zm::Icon::StormWaypoint);
+    CHECK_TRUE(map.toggle_destination(johnny) && !map.destination());
+    CHECK_TRUE(map.toggle_destination({zm::Icon::RaceStart,{20,0,10}}));
+    CHECK_TRUE(map.toggle_destination(johnny));
+    zm::Input close;
+    close.close = true;
+    run(map,60,close);
+    CHECK_TRUE(!map.active() && map.tracking(johnny));
+    map.update_destination({10,0,30},false);
+    CHECK_TRUE(map.tracking(johnny));  // same block, wrong floor
+    map.update_destination({10,18.25f,30},false);
+    CHECK_TRUE(map.tracking(johnny));  // the offer only begins inside the trigger
+    map.update_destination({10,19,30},false);
+    CHECK_TRUE(!map.destination());
+    map = opened();
+    run(map,50);
+    CHECK_TRUE(map.toggle_destination({zm::Icon::Combat,{10,20,30}}));
+    map.update_destination({},true);
+    CHECK_TRUE(!map.destination());
+}
+
 OPENUSM_TEST(ZoomMap, legend_rows_follow_the_hero_and_the_mission) {
     const auto texts = [](const zm::LegendState& state) {
         std::vector<unsigned> out;

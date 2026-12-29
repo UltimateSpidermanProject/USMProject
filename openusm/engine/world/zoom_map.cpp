@@ -64,6 +64,26 @@ float icon_scale(float height) noexcept {
     return height > kLevelHeight ? 1.0f - kIconShrink * (height / kLevelHeight - 1.0f) : 1.0f;
 }
 
+std::optional<Icon> activity_start(std::string_view script) noexcept {
+    if (script == "lm_storm_races") return Icon::StormStart;
+    if (script == "trick_race" || script == "venom_trick_race") return Icon::RaceStart;
+    if (script.find("combat_tour") != std::string_view::npos) return Icon::Combat;
+    return std::nullopt;
+}
+
+LegendState roam_legend(bool venom, std::string_view script, int type, int status, bool mapped_objective) noexcept {
+    if (script.empty() || status == 2 || script == "ca01_moving_civs" || script == "ca03_vehicles")
+        return {venom,false,-1};
+    // The pause menu and the map use different numbers for some activities.
+    // Use the actual activity, including the time before its first checkpoint.
+    const auto activity = activity_start(script);
+    if (activity == Icon::StormStart) type = 7;
+    else if (activity == Icon::RaceStart) type = 3;
+    else if (activity == Icon::Combat) type = 5;
+    else if (!mapped_objective) return {venom,false,-1};
+    return {venom,true,type};
+}
+
 std::vector<LegendRow> legend(const LegendState& state) {
     std::vector<LegendRow> rows{{kTextAll, std::nullopt, Filter::All}};
     const auto add = [&](unsigned text, Icon icon) { rows.push_back({text, icon, icon_filter(icon)}); };
@@ -104,6 +124,32 @@ std::vector<LegendRow> legend(const LegendState& state) {
     return rows;
 }
 
+int Destination::minimap_type() const noexcept {
+    switch (icon) {
+        case Icon::RaceStart: return 4;
+        case Icon::StormStart: return 12;
+        case Icon::Combat: return 18;
+        default: return 0;
+    }
+}
+
+bool ZoomMap::tracking(const Destination& d) const noexcept {
+    return destination_ && destination_->icon == d.icon && destination_->position == d.position;
+}
+
+bool ZoomMap::toggle_destination(const Destination& d) noexcept {
+    if (!open() || !shows_starts_ || !d.minimap_type()) return false;
+    if (tracking(d)) destination_.reset();
+    else destination_ = d;
+    return true;
+}
+
+void ZoomMap::update_destination(const Vec3& hero, bool activity_started) noexcept {
+    if (!destination_) return;
+    // Match the city's three-dimensional token trigger, including its height.
+    if (activity_started || distance2(hero,destination_->position) < 1.75f*1.75f) destination_.reset();
+}
+
 void ZoomMap::start(const Pose& game_camera, const Vec3& hero, const LegendState& state) {
     if (active()) return;
     pose_ = saved_ = game_camera;
@@ -122,6 +168,7 @@ void ZoomMap::start(const Pose& game_camera, const Vec3& hero, const LegendState
     sounds_.push_back(kSlideIn);
     set_level(0);
     rows_ = legend(state);
+    shows_starts_ = !state.mission;
     legend_visible_ = false;
     selected_ = 0;
     repeat_ = highlight_time_ = accumulator_ = 0;

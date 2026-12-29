@@ -305,7 +305,12 @@ float time_to_signal(std::uint32_t current_category, std::uint32_t known_categor
 
 int score_move(const ComboMove& move, const MoveContext& c) noexcept {
     // 0x471BE0.
-    if (!links_allow(move, c.current_category, c.time_to_signal)) return kRejected;
+    if (!links_allow(move, c.current_category, c.time_to_signal)) {
+        // Player input can arrive a couple of animation frames before
+        // contact. Only buffer a link valid at contact, never a late press.
+        if (!c.buffer_melee || !(c.time_to_signal > 0 && c.time_to_signal <= 3.0f/30.0f) ||
+            !links_allow(move, c.current_category, 0)) return kRejected;
+    }
     if (!range_allows(move, c.delta)) return kRejected;
     const double level = double(float(c.combat_level)) + double(9.999999747378752e-05f);  // 0x8711FC
     if (level < double(move.min_combat_level)) return kRejected;

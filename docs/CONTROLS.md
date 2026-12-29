@@ -13,12 +13,21 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 | Kick, or Venom's tentacles | E or Left Alt | Y |
 | Web swing, or Venom's leap | Right mouse button or C | RT |
 | Web shot, or Venom's grab | Left mouse button or V | B |
+| Web zip | Both mouse buttons or C + V | RT + B |
 | Combat camera | B | Press the left stick |
 | City map | M | Back |
 | Pause | Esc | Start |
 | Dismiss a tutorial prompt | Enter | A |
 
+## Tracking activities on the Remaster map
+
+Open the city map with **M** or **Back**. Click the **start icon on the map** for a race, a combat tour or a Johnny Storm race. With a keyboard or controller, pan until the icon is in the center and press **Enter** or click the **right stick**. Selecting the same icon again removes the destination. The legend controls which icons are visible.
+
+Close the map and follow the marker on the minimap. A high or low marker may be on another floor. Enter the start area at the indicated height and accept the activity when prompted. Tracking a destination does not start the activity. Starting an activity, reaching the marker or leaving the city clears the destination.
+
 ## Using a controller on Windows
+
+You can invert the horizontal and vertical camera axes independently. Each change is saved immediately and shared between Original and Remaster, even if you quit without saving your game.
 
 Connect the pad before or during play. Use the left stick or D-pad to navigate and the bottom face button to select. The right face button goes back. Release buttons after connecting a controller or switching back to the game. In the launcher, the native Windows file, folder and color pickers may still require a mouse or keyboard.
 
@@ -44,6 +53,9 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 - **Climbing**: hold the key near a wall and use the movement keys. Jump pushes you off.
 - **Combos**: press an attack again during the current one to chain the next.
 - **Web shot**: wraps an enemy. Shoot again to pull, and once more to throw.
+- **Web zip** works when Spider-Man faces a surface his web can reach. Press web swing and web shot together. Either button can go first if the presses overlap within a tenth of a second.
+- **Web to pole** works on an ordinary enemy near a reachable streetlight or power pole. Press jump during the web tie to hang the enemy from it.
+- **Rhino** can be mounted when the prompt appears. Move close and press the wall-climbing button or the web zip combination. While attached, punch to hit or jump to get off. The boss health bar appears in the second phase after the crane sequence.
 - **Feeding**: next to a pedestrian or a weakened enemy, Venom's grab recovers health.
 
 ## Other keys

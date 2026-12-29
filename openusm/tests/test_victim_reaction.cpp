@@ -74,6 +74,27 @@ OPENUSM_TEST(VictimReaction, stand_off_places_the_victim) {
     CHECK_TRUE(near(t[0], -0.3f));
 }
 
+OPENUSM_TEST(VictimReaction, an_empty_reaction_cannot_lock_or_restart_the_victim) {
+    als::AlsResource resource;
+    als::AnimationLogicSystem system(&resource);
+    auto& layer = system.base();
+    vr::VictimAi ai;
+    auto v = thug();
+    CHECK_FALSE(ai.hit(layer, {}));
+    CHECK_FALSE(ai.active());
+
+    // Damage without a reaction cannot replace one already in progress.
+    vr::Hit hit;
+    hit.category = retail_hash("Wounded_Right");
+    CHECK_TRUE(ai.hit(layer, hit));
+    ai.frame(layer, v, 0.15f);
+    CHECK_FALSE(ai.hit(layer, {}));
+    CHECK_EQ(ai.category(), hit.category);
+    CHECK_TRUE(near(ai.state_time(), 0.15f));
+    CHECK_TRUE(ai.frame(layer, v, 0.11f).reaction_ended);
+    CHECK_FALSE(ai.active());
+}
+
 OPENUSM_TEST(VictimReaction, missing_category_only_costs_a_quarter_second) {
     als::AlsResource resource;
     als::AnimationLogicSystem system(&resource);

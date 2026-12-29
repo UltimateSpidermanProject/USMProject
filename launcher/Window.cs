@@ -68,6 +68,9 @@ sealed partial class MenuWindow:Form {
         };
         Shown+=(s,e)=>{
             UpdateService.AcknowledgeStartup();
+#if MOVIE_MIGRATION
+            MovieMigration.Finish();
+#endif
             padTimer.Start();
             updates.Changed+=OnUpdateChanged;
             updates.Start();
@@ -494,8 +497,12 @@ sealed partial class MenuWindow:Form {
                 tint=Color.FromArgb(255,181,147);
                 note=copy.Root==null?T(TextId.InvalidFolder):copy.Errors.Count==1?T(TextId.OneFile):Words.Count(TextId.BadFiles,copy.Errors.Count);
                 detail=copy.Errors.Count==0?T(TextId.Choose):copy.Errors[0];
-            }else if(!Game.Built){note=T(TextId.NotBuilt);detail=T(TextId.Build);}
-            else{note=Words.Count(TextId.Verified,copy.Count);detail=copy.Root;}
+            }else{
+                string missing=Game.MissingRuntime;
+                if(missing==null){note=Words.Count(TextId.Verified,copy.Count);detail=copy.Root;}
+                else if(Game.Packaged){note=T(TextId.Missing)+" "+missing;detail=T(TextId.PortableHint);tint=Color.LightSalmon;}
+                else{note=T(TextId.NotBuilt);detail=T(TextId.Build);}
+            }
             Label(g,note,68,482,20,tint,true,545);
             Label(g,detail,68,511,17,White,false,550);
             bool submenu=languages||updateMenu||appearance;

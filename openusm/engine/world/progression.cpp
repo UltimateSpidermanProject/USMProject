@@ -38,6 +38,16 @@ std::optional<SwingDragRows> swing_drag_rows(std::int32_t level) {
     return SwingDragRows{"physics_swing_drag_" + n, "physics_swing_drag_min_speed_" + n};
 }
 
+void restore_torch_race_requirements(GameVars& gv) noexcept {
+    // CITY_ARENA set_torch_token @2A2B..2B07 checks one new tier per
+    // invocation. Four zero requirements grant a race at each unrelated
+    // mission end, repeatedly announcing Johnny at the Baxter Building.
+    for (const auto offset : kGvTorchRaceRequirements)
+        if (gv.get(offset) != 0.0f) return;
+    for (const auto offset : kGvTorchRaceRequirements)
+        gv.set(offset, 5.0f);  // GAME INIT_GV @047B..0490, easy through insane
+}
+
 GameVars new_game_vars(std::vector<std::uint8_t> master_block) {
     GameVars gv(std::move(master_block));
     gv.set(kGvNumCurrentStory, kNewGameStory);                 // INIT_GV @01E7
@@ -45,6 +55,7 @@ GameVars new_game_vars(std::vector<std::uint8_t> master_block) {
     for (const auto offset : {kGvTorchRace000Done, kGvTorchRace00Done, kGvTorchRace01Done})
         gv.set(offset, 0.0f);                                  // INIT_GV @01C9..@01D8
     gv.set(kGvCurrentMaxHitPoints, 100.0f);                    // INIT_GV @00F1
+    restore_torch_race_requirements(gv);
     return gv;
 }
 

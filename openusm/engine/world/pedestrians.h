@@ -168,6 +168,8 @@ struct Environment {
     bool crossings_closed = false;
     std::function<float(std::size_t pedestrian, Clip clip)> clip_length;
     std::function<int()> rand;  // msvcr71 rand(), 0..32767
+    // Optional camera frustum test for the ambient pool, independent of hero facing.
+    std::function<bool(const Vec&)> visible;
 };
 
 // 0x6D8610: `actors` = simulated characters other than cars and pedestrians.
@@ -228,7 +230,7 @@ private:
     void seed_lane(std::size_t lane, std::size_t budget, const Hero& hero, const Zones& zones, const Environment& env);
     std::optional<std::size_t> free_slot() const noexcept;
     bool set_down(std::size_t index, const Vec& position, float facing, const Environment& env);
-    void despawn_check(std::size_t index, const Hero& hero);
+    void despawn_check(std::size_t index, const Hero& hero, const Environment& env);
     void step(std::size_t index, float seconds, const Hero& hero, const Zones& zones, const Environment& env);
     bool move(Pedestrian& ped, const Vec& goal, float speed, float radius, float seconds, const Environment& env,
               bool& blocked);

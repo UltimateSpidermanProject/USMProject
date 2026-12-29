@@ -27,6 +27,7 @@ The public API and binary layout are retained for compatibility. The replacement
 ## Before distributing an engine build
 
 - Review the provenance of the remaining format, animation, scripting and gameplay references listed in [Third-party notices](../THIRD_PARTY_NOTICES.md). If any protected implementation is needed, obtain compatible permission or replace it. Do not distribute a combined GPL-covered program under the project license.
-- Review rights to any screenshots, logos, example assets and other media included with a package separately. Do not include retail packs, movies, game audio, game executables or the movie decoder.
+- Review rights to any screenshots, logos, example assets and other media included with a package separately. Do not include retail packs, movies, game audio, game executables or the original game's proprietary movie decoder.
+- For Windows releases, keep the LGPL movie DLLs replaceable. Include their licenses and provide the matching FFmpeg source and [build instructions](BUILDING.md#movie-libraries) alongside the binaries.
 - Package the relevant licenses and attribution notices with source and binary releases. Test the package with a separately installed PC copy.
 - Export approved release files from a reviewed revision. Earlier revisions and development research are outside this release review.

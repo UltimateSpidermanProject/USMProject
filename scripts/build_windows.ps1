@@ -44,10 +44,19 @@ function Stop-Build([string]$Message) {
   if (Test-Path -LiteralPath $log) {
     [IO.File]::AppendAllText($log, "BUILD FAILED: $Message" + [Environment]::NewLine)
     # Ninja can fail before cl.exe starts. Include its reason and localized MSVC errors.
-    $errors = Select-String -LiteralPath $log -Encoding UTF8 -Pattern '^ninja: (?:fatal: |error: )|^CMake Error|\berror\b.*\b(?:C|D|LNK|RC|MSB|CS)\d{4,5}\b' |
+    $errors = Select-String -LiteralPath $log -Encoding UTF8 -Context 0,4 -Pattern '^ninja: (?:fatal: |error: )|^CMake Error|\berror\b.*\b(?:C|D|LNK|RC|MSB|CS)\d{4,5}\b' |
       Select-Object -Last 8
     if ($errors) {
-      foreach ($entry in $errors) { Write-Host "    $($entry.Line) (log line $($entry.LineNumber))" }
+      foreach ($entry in $errors) {
+        Write-Host "    $($entry.Line) (log line $($entry.LineNumber))"
+        # CMake puts the actual dependency/configuration error below its file and line.
+        if ($entry.Line -match '^CMake Error') {
+          foreach ($detail in $entry.Context.PostContext) {
+            if ($detail -notmatch '^\s+\S') { break }
+            Write-Host "    $detail"
+          }
+        }
+      }
     } else {
       Get-Content -LiteralPath $log -Encoding UTF8 -Tail 8 | ForEach-Object { Write-Host "    $_" }
     }
@@ -134,6 +143,8 @@ function Invoke-Logged([string]$Program, [string[]]$Arguments) {
       $line = "$_"; $writer.WriteLine($line)
       if ($line -match '^\s*ninja: (?:fatal: |error: )?.*loading .*?(?:rules|build)\.ninja') {
         $script:ninjaLoadFailed = $true
+      } elseif ($line -match '^-- Fetching verified FFmpeg') {
+        Write-Host "    $line"
       } elseif ($line -match '^\[(\d+)/(\d+)\]') {
         $done = [int]$Matches[1]; $all = [int]$Matches[2]
         Write-Host ("`r    {0,3}%  {1}/{2}  {3:mm\:ss}   " -f [int](100 * $done / $all), $done, $all, $clock.Elapsed) -NoNewline
@@ -170,7 +181,6 @@ if ($work -notmatch '^[A-Za-z]:[\w \\.+-]*$' -or $work -match '[^\x20-\x7e]' -or
 }
 try {
 $obj = "$work\build\obj-win"
-[void][IO.Directory]::CreateDirectory("$obj\bridge")
 if (Get-Process asset_viewer_win32, USMProjectMods, OpenUSMMods -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($OpenUsmRoot, 'OrdinalIgnoreCase') }) {
   Stop-Build 'Close the game and mod manager running from this folder and try again.'
 }
@@ -242,7 +252,6 @@ if (-not $built) {
   }
   Write-BuildWarning 'Ninja unavailable or its build files could not be read. Switching to Microsoft NMake. This build may take longer.'
   $obj = "$work\build\obj-win-nmake"
-  [void][IO.Directory]::CreateDirectory("$obj\bridge")
   # A localized /showIncludes prefix can leave NMake's .obj.d files empty.
   # Let CMake track headers so that changes trigger incremental builds.
   $configure = @('-S', "$work\openusm", '-B', $obj, '-G', 'NMake Makefiles', '-DCMAKE_DEPENDS_USE_COMPILER=OFF') + $options
@@ -251,26 +260,12 @@ if (-not $built) {
   if (Invoke-Logged $tools.Cmake (@('--build', $obj) + $targets)) { Stop-Build 'Could not build the game with NMake.' }
 }
 
-Write-BuildMessage '[3/4] Building the movie helper'
-Use-ToolEnvironment 'x64_x86'  # the decoder that comes with the game has 32 bits
-# A trailing backslash in a quoted /Fo directory can escape the closing quote in Windows PowerShell.
-$bridgeArgs = @('/nologo', '/std:c++17', '/O2', '/MT', '/EHsc', '/utf-8', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE',
-    "/Fo$obj\bridge\movie_bridge32.obj", "/Fe$obj\bridge\movie_bridge32.exe",
-    "$work\openusm\tools\movie_bridge32.cpp", '/link', '/SUBSYSTEM:WINDOWS', 'shell32.lib', 'user32.lib')
-if ($iconPath) {
-  $resource = "$obj\bridge\USMProject.res"
-  # A repaired source download can still have the earlier CMakeLists.txt.
-  $iconScript = "$obj\USMProject.rc"
-  if (![IO.File]::Exists($iconScript)) { $iconScript = "$obj\OpenUSM.rc" }
-  if (Invoke-Logged 'rc.exe' @('/nologo', '/fo', $resource, $iconScript)) { Stop-Build 'Could not compile the movie helper icon.' }
-  $bridgeArgs += $resource
-}
-if (Invoke-Logged 'cl.exe' $bridgeArgs) {
-  Stop-Build 'Could not build the movie helper.'
-}
+Write-BuildMessage '[3/4] Copying game files and licenses'
 foreach ($name in $original.Keys) { [Environment]::SetEnvironmentVariable($name, $original[$name]) }
-Copy-Item -Path "$([Management.Automation.WildcardPattern]::Escape($obj))\*.exe", "$([Management.Automation.WildcardPattern]::Escape($obj))\*.dll" -Destination $out -Force
-Copy-Item -LiteralPath "$obj\bridge\movie_bridge32.exe" -Destination $out -Force
+if ([IO.File]::Exists("$out\movie_bridge32.exe")) {
+  Write-BuildWarning 'A previous build left movie_bridge32.exe in build\windows. It is unused. Build in a fresh folder before sharing files.'
+}
+Copy-Item -Path "$([Management.Automation.WildcardPattern]::Escape($obj))\*.exe", "$([Management.Automation.WildcardPattern]::Escape($obj))\*.dll" -Exclude 'movie_bridge32.exe' -Destination $out -Force
 Copy-Item -LiteralPath "$obj\licenses" -Destination $out -Recurse -Force
 
 Write-BuildMessage '[4/4] Building the mod manager and launcher'

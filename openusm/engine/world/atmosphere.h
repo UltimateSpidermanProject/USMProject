@@ -43,6 +43,14 @@ struct Fog {
 
 // The clip distance of the slider: distance * 0.01 * 1900 + 100. VERIFIED.
 [[nodiscard]] float clip_distance(int distance) noexcept;
+
+// Enhanced common.glsl starts exponential haze at 35 m. Leave weather alone
+// with the slider off, otherwise add 90% street-level haze at its distance.
+[[nodiscard]] inline float remaster_haze_density(float weather, int distance) noexcept {
+    constexpr float log_ten = 2.3025851f;
+    return distance > 0 ? weather + log_ten / (clip_distance(distance) - 35.0f) : weather;
+}
+
 // 0x54E40C..0x54E4DB: D3DFOG_LINEAR from max(end - 200, 100) to end, with the
 // colour of 0x922548[tod]. VERIFIED.
 [[nodiscard]] Fog distance_fog(int distance, std::size_t tod) noexcept;
