@@ -12,7 +12,39 @@ namespace OpenUSM {
 internal static class UpdateInstaller {
     const string Helper="USMProject.Update.exe";
     const string Launcher=UpdatePackage.Launcher,Legacy=UpdatePackage.LegacyLauncher;
-    internal sealed class BusyException:IOException {}
+    internal sealed class BusyException:IOException {
+        internal readonly string FileName;
+        internal BusyException(string path=null){FileName=Path.GetFileName(path);}
+    }
+    static bool SharingViolation(IOException error){
+        return error.HResult==unchecked((int)0x80070020) || error.HResult==unchecked((int)0x80070021);
+    }
+    // A different process can hold a file even when no game process is visible.
+    // The UI never waits. Only the installer gets a short, shared retry budget.
+    static void CheckAvailable(string path,ref int retries){
+        while(true){
+            try{
+                using(File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+                return;
+            }catch(IOException ex){
+                if(!SharingViolation(ex))throw;
+                if(retries==0)throw new BusyException(path);
+                --retries;
+                Thread.Sleep(150);
+            }
+        }
+    }
+    internal static void CheckBinaries(string root,string launcher){
+        int retries=0;
+        foreach(string file in UpdatePackage.Files){
+            if(file==Launcher || !(file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) ||
+                                   file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)))continue;
+            string path=Path.Combine(root,Installed(root,file,launcher));
+            if(!CheckFile(path))continue;
+            SafeDirectory(Path.GetDirectoryName(path));
+            CheckAvailable(path,ref retries);
+        }
+    }
     static string Cache(string root){return Path.Combine(root,".launcher","updates");}
     internal static void SafeDirectory(string path){
         var directory=new DirectoryInfo(path);
@@ -58,7 +90,7 @@ internal static class UpdateInstaller {
             foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name))){
                 using(p)try{
                     if(p.Id!=current &&
-                        string.Equals(p.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase))throw new BusyException();
+                        string.Equals(p.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase))throw new BusyException(path);
                 }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){throw new BusyException();}
             }
         }
@@ -76,6 +108,7 @@ internal static class UpdateInstaller {
             if(!string.Equals(exe,Path.Combine(root,launcher),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Unexpected launcher path.");
             CheckInstallation(root,launcher,UpdatePackage.Files.Select(f=>Installed(root,f,launcher)));
+            CheckBinaries(root,launcher);
             var package=ReadManifest(Path.Combine(dir,"release.update"));
             // Check the actual bytes again before creating or starting the helper.
             package.RequireSelection(selected.Target,selected.Hash);
@@ -158,6 +191,7 @@ internal static class UpdateInstaller {
             // Preflight all destinations before modifying anything. A newly
             // managed path must not replace a player's existing file. Retire
             // only paths from this launcher, never by scanning directories.
+            int retries=10;
             foreach(var file in retired.Concat(incoming)){
                 var local=Installed(root,file,launcher);
                 if(!destinations.Add(local))throw new InvalidDataException("Conflicting update paths.");
@@ -168,14 +202,18 @@ internal static class UpdateInstaller {
                 if(exists){
                     if(!owned.Contains(file))throw new IOException("An unmanaged file already exists: "+local);
                     if((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0)throw new UnauthorizedAccessException(file);
-                    using(File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+                    CheckAvailable(path,ref retries);
                 }
                 plan.Add(new Change{Source=remove?null:Path.Combine(stage,file),Destination=path,
                     Backup=Path.Combine(backup,local),Existed=exists});
             }
             CheckInstallation(root,launcher,destinations);
             foreach(var change in plan){
-                change.Apply();
+                try{change.Apply();}
+                catch(IOException ex){
+                    if(!SharingViolation(ex))throw;
+                    throw new BusyException(change.Destination);
+                }
                 changed.Add(change);
             }
             probe(UpdatePackage.CatalogHash(incoming));
@@ -225,7 +263,12 @@ internal static class UpdateInstaller {
                 SafeDirectory(dir.FullName);
                 if(!(ex is BusyException))Game.Save(Path.Combine(dir.FullName,"failed.txt"),hash+"\n"+ex.Message);
             }catch(Exception){}
-            try{using(Start(Path.Combine(root,launcher),"--rollback")){} }catch(Exception){}
+            // A sharing violation is retryable. Keep the verified download
+            // and reopen with an actionable status instead of a failure marker.
+            var busy=ex as BusyException;
+            string restart="--rollback";
+            if(busy!=null)restart+=busy.FileName=="asset_viewer_win32.exe"?" viewer-busy":" busy";
+            try{using(Start(Path.Combine(root,launcher),restart)){} }catch(Exception){}
             return 1;
         }
     }

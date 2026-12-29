@@ -489,6 +489,8 @@ sealed partial class MenuWindow:Form {
                     case RepairResult.Preserved:note=T(TextId.BuildPreserved);break;
                     case RepairResult.Retry:note=T(TextId.BuildRetry);tint=Color.LightSalmon;break;
                 }
+                if(updates.Phase==UpdatePhase.Busy && !String.IsNullOrEmpty(updates.BusyFile))
+                    note=updates.BusyFile;
                 detail=UpdateHint();
             }
             else if(!String.IsNullOrWhiteSpace(status)){note=T(TextId.Error);detail=status;tint=Color.LightSalmon;}
