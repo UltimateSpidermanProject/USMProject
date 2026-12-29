@@ -8,7 +8,7 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 
 | Component | License | Packaged file |
 | --- | --- | --- |
-| USMProject engine | [OpenUSM Noncommercial License 1.0][engine] | `USMProject.txt` |
+| USMProject engine | [USMProject Noncommercial License 1.0][engine] | `USMProject.txt` |
 | Desktop mod manager | [MIT][manager] | `Mod-manager-MIT.txt` |
 | volk 1.2.198 | [MIT][volk] | `Volk-MIT.txt` |
 | Vulkan headers 1.3.204 | [Apache-2.0][vulkan] | `Vulkan-Apache-2.0.txt` |
@@ -21,8 +21,8 @@ Full Windows builds place these files alongside this notice in the `licenses/` f
 - **[SharpZipLib 1.4.2](https://github.com/icsharpcode/SharpZipLib/tree/v1.4.2)** (MIT). The mod manager builds the ZIP compatibility and checksum classes from `modtool/src/ThirdParty/SharpZipLib/` into the executable for reading TexMod packages. The [mod manager license][manager] includes the upstream notice.
 
 - **Desktop mod manager** (`modtool/`). Adapted from USM Mod Tool. Copyright (c) 2026 USM Mod Tool contributors. The native animation library `usm_anim.dll` also links the engine. See [Code and distribution][scope] for the terms that apply to each part.
-- **[volk 1.2.198](https://github.com/zeux/volk/tree/1.2.198)** (`openusm/third_party/volk/`). Copyright (c) 2018-2019 Arseny Kapoulkine. The Windows Vulkan renderer links this loader statically. Include its MIT notice with the executable.
-- **[Vulkan headers 1.3.204](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.3.204)** (`openusm/third_party/vulkan/`). Copyright (c) 2014-2022 The Khronos Group Inc.
+- **[volk 1.2.198](https://github.com/zeux/volk/tree/1.2.198)** (`USMProject/third_party/volk/`). Copyright (c) 2018-2019 Arseny Kapoulkine. The Windows Vulkan renderer links this loader statically. Include its MIT notice with the executable.
+- **[Vulkan headers 1.3.204](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.3.204)** (`USMProject/third_party/vulkan/`). Copyright (c) 2014-2022 The Khronos Group Inc.
 
 ## Build tools and runtime libraries
 
@@ -45,7 +45,7 @@ The launcher embeds `launcher/pc-files.tsv` as `pc.tsv` and accepts either resou
 
 ### PC and PlayStation 2 research
 
-The following paths are relative to `openusm/engine/`. Review the provenance of these values separately when preparing a release.
+The following paths are relative to `USMProject/engine/`. Review the provenance of these values separately when preparing a release.
 
 - `format/pcanim_residual_table.inc` contains three animation decoder tables from the PC executable.
 - `world/hero_vitals.cpp` records 116 district-to-neighborhood mappings from the PC game.
@@ -56,11 +56,11 @@ Source comments also record addresses for individual values such as speeds, timi
 
 ## Container reader and research credits
 
-The USMProject container reader replaces an earlier implementation attributed to [UltimateSpider-Man/USM_src_code](https://github.com/UltimateSpider-Man/USM_src_code) (GPL-3.0). The [provenance record][reader] describes how the replacement was written. It covers the headers and source files for `generic_mash`, `generic_mash_header` and `mash_info_struct` in `openusm/engine/format/`.
+The USMProject container reader replaces an earlier implementation attributed to [UltimateSpider-Man/USM_src_code](https://github.com/UltimateSpider-Man/USM_src_code) (GPL-3.0). The [provenance record][reader] describes how the replacement was written. It covers the headers and source files for `generic_mash`, `generic_mash_header` and `mash_info_struct` in `USMProject/engine/format/`.
 
 The earlier code retains its original license. USMProject does not bundle the external source tree. That project references decompiled game code and extracted data, and its license alone does not grant permission to redistribute third-party material.
 
-Other references in `openusm/engine/` fall outside the reader replacement. Retain their attribution and review them separately.
+Other references in `USMProject/engine/` fall outside the reader replacement. Retain their attribution and review them separately.
 
 - **File formats and behavior.** Descriptions in `format/amalgapak.h`, `format/pcmesh.h`, `format/pc_scene.cpp`, `format/pc_script.cpp`, `format/pcanim_preview.cpp` and `resource/texture.h` draw on the external project. Tests also record historical compatibility expectations.
 - **PC executable and scripts.** Comments in `core/chuck_vm.h`, `render/material_depth.h`, `world/aeps_sim.h` and `world/progression.h` cite observations from the game.
@@ -69,7 +69,7 @@ Research also drew on [krystalgamer/usm-debug-menu](https://github.com/krystalga
 
 [engine]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/LICENSE
 [manager]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/modtool/LICENSE
-[volk]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/openusm/third_party/volk/LICENSE.txt
-[vulkan]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/openusm/third_party/vulkan/LICENSE-Apache-2.0.txt
+[volk]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/third_party/volk/LICENSE.txt
+[vulkan]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/third_party/vulkan/LICENSE-Apache-2.0.txt
 [scope]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/docs/LICENSING.md
 [reader]: https://github.com/UltimateSpidermanProject/USMProject/blob/main/docs/LICENSING.md#container-reader-and-provenance

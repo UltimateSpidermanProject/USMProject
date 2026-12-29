@@ -6,7 +6,7 @@ $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 . "$PSScriptRoot\game.ps1"
 $root = $OpenUsmRoot
 if (-not $Stage) { $Stage = "$root\build\windows" }
-if (-not (Test-Path -LiteralPath "$Stage\openusm_tests.exe")) { Write-Host "Nothing built in $Stage. Run 'BUILD.bat all' first."; exit 3 }
+if (-not (Test-Path -LiteralPath "$Stage\USMProject_tests.exe")) { Write-Host "Nothing built in $Stage. Run 'BUILD.bat all' first."; exit 3 }
 if (-not $Game) { $Game = Find-Game }
 $logs = "$Stage\test"; New-Item -ItemType Directory -Force "$logs\profile" | Out-Null
 $env:LOCALAPPDATA = "$logs\profile"
@@ -19,7 +19,7 @@ if ($Game) {
 }
 $viewer = 'asset_viewer_win32.exe'
 $tests = [ordered]@{
-  suite    = @('openusm_tests.exe', '')
+  suite    = @('USMProject_tests.exe', '')
   movies   = @('test_movie_win32.exe', '')
   city     = @($viewer, "--city `"$packs`" --city-test --hidden --frames 1500")
   venom    = @($viewer, "--city `"$packs`" --city-test --city-venom --hidden --frames 1500")
@@ -27,7 +27,7 @@ $tests = [ordered]@{
   cutscene = @($viewer, "--city `"$packs`" --igc S02_IGC1_PACK:S02_Wk_IGC1 --hidden --frames 2")
   frontend = @($viewer, "--game `"$packs`" --frontend-test --hidden --frames 2")
 }
-if (Test-Path -LiteralPath "$root\openusm\tools\remaster_viewer.inl") {
+if (Test-Path -LiteralPath "$root\USMProject\tools\remaster_viewer.inl") {
   $tests.remaster = @($viewer, "--city `"$packs`" --renderer vulkan --picture 3 --mission-s01 --mission-test --hidden --frames 2")
 }
 if ($Campaign) { $tests.campaign = @($viewer, "--game `"$packs`" --campaign-test --hidden --frames 2") }  # about 40 minutes

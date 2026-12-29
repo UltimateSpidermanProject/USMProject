@@ -5,7 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 
-namespace OpenUSM {
+namespace USMProject {
 sealed partial class MenuWindow {
     enum Backdrop { Automatic, Rooftop, Custom }
     static readonly string StyleFile=Path.Combine(Game.Cache,"appearance.txt");

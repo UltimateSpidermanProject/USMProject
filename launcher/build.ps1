@@ -1,16 +1,19 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable,[string]$MigrationRoot)
+param([string]$Destination = (Join-Path $PSScriptRoot '..'),[string]$Compiler,[switch]$Original,[string]$GameRoot,[string]$Cover,[switch]$Portable,[string]$MigrationRoot,[switch]$Sign)
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\scripts\publisher.ps1"
+if ($Sign) { $publisher = Get-PublisherConfig }
+
 if(!$Compiler){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ $Compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if(!(Test-Path -LiteralPath $Compiler)){ throw 'The .NET Framework compiler was not found.' }
 [void][IO.Directory]::CreateDirectory($Destination)
 $exe=Join-Path $Destination "USMProject.exe"
 $opts=@('/nologo','/target:winexe','/platform:anycpu','/optimize+','/warnaserror+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',"/out:$exe","/resource:$PSScriptRoot\pc-files.tsv,pc.tsv")
-if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'openusm\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
+if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'USMProject\tools\edition_original.h')) -and !(Test-Path -LiteralPath (Join-Path $Destination 'USMProject\tools\remaster_viewer.inl'))){$opts+='/define:ORIGINAL'}
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
 # The verified launcher carries the two source repair files.
 $opts+=@("/resource:$PSScriptRoot\..\BUILD.bat,BUILD.bat","/resource:$PSScriptRoot\..\scripts\build_windows.ps1,build_windows.ps1","$PSScriptRoot\BuildRepair.cs")
-$opts+="$PSScriptRoot\LauncherPad.cs"
+$opts+=@("$PSScriptRoot\LauncherPad.cs","$PSScriptRoot\ProjectPaths.cs")
 if($MigrationRoot){
     if(!$Portable){throw 'Only the v1 transition package can include the movie runtime.'}
     # v1 accepts exactly 21 files. Its signed launcher carries the seven
@@ -47,6 +50,13 @@ if(!$Portable -and $Cover){
     if(!(Test-Path -LiteralPath $preview -PathType Leaf)){throw "Missing launcher background: $preview"}
     $opts+="/resource:$preview,rooftop.jpg"
 }
-& $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
-if($LASTEXITCODE){ throw "Could not compile USMProject.exe (exit code $LASTEXITCODE)." }
+$versionSource = New-ProductVersionSource
+try {
+    $opts += $versionSource
+    & $Compiler @opts "$PSScriptRoot\Game.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Appearance.cs" "$PSScriptRoot\Words.cs" "$PSScriptRoot\ComicCover.cs" "$PSScriptRoot\FolderPick.cs" "$PSScriptRoot\UpdateService.cs" "$PSScriptRoot\UpdatePackage.cs" "$PSScriptRoot\UpdateInstaller.cs"
+    if($LASTEXITCODE){ throw "Could not compile USMProject.exe (exit code $LASTEXITCODE)." }
+    if ($Sign) { Set-PublisherSignature -Path $exe @publisher }
+} finally {
+    [IO.File]::Delete($versionSource)
+}
 Write-Output $exe

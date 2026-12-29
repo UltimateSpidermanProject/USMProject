@@ -3,7 +3,7 @@
 <header><div class="wrap top"><a href="../index.html" class="brand" aria-label="USMProject home"><span>USM</span>Project <small>MODDING</small></a>
 <nav aria-label="Modding"><a href="index.html">Asset browser</a><a href="guide.html">First mod</a><a href="shaders.html">Shaders</a><a href="guide.html#guides">Reference</a><a class="home" href="../index.html">Project home</a></nav></div></header>
 <main class="wrap" id="content" tabindex="-1"><article class="paper">
-<a href="guide.html#guides">← All guides</a><h1 id="shared-texture-tools-for-the-original-game-and-openusm">Shared texture tools for the original game and USMProject</h1>
+<a href="guide.html#guides">← All guides</a><h1 id="shared-texture-tools-for-the-original-game-and-USMProject">Shared texture tools for the original game and USMProject</h1>
 <details class="contents"><summary>On this page</summary><ul><li><a href="#compatibility-requirements">Compatibility requirements</a></li><li><a href="#building">Building</a></li><li><a href="#using-the-tools-on-windows">Using the tools on Windows</a></li><li><a href="#testing-both-runtimes">Testing both runtimes</a></li><li><a href="#reproducing-the-validation">Reproducing the validation</a></li><li><a href="#corrections-made-during-implementation">Corrections made during implementation</a></li><li><a href="#testing-at-double-resolution">Testing at double resolution</a></li><li><a href="#models">Models</a></li></ul></details>
 <p>Before editing the DDS, find its pack and target in the <a href="index.html#q=US_BODY_HIGH&amp;type=Textures&amp;pack=ULTIMATE_SPIDERMAN">asset browser</a>. Check the source format, shader, map role and alpha behavior in <strong>Shaders &amp; materials</strong>. See <a href="shaders.html">Texture shaders and alpha</a> for a suit, a street and a window example. For a regular USMProject mod, use a texture change and leave the installed pack intact.</p>
 <p><strong>Status as of 2026-11-13 — PARTIAL.</strong> Evidence comes from <code>SOURCE_CODE</code>,
@@ -15,7 +15,7 @@ by the user</strong>. On 2026-11-13 the user reported that Spider-Man's body app
 pink in the modified copy. The agent did not independently inspect the result.
 Area transitions, reloading and stability remain untested.</p>
 <h2 id="compatibility-requirements">Compatibility requirements</h2>
-<p><code>pack_texture</code> links only to <code>openusm_core</code> and uses <code>parse_pcpack_directory</code>.
+<p><code>pack_texture</code> links only to <code>USMProject_core</code> and uses <code>parse_pcpack_directory</code>.
 In fixed-size mode, the output PCPACK retains its original length, directory,
 entry order, resource identities, offsets, DDS headers and every byte outside
 the selected image. Only the compressed mipmap data of a DXT1, DXT3 or DXT5
@@ -31,8 +31,8 @@ The ordinal corresponds to the <code>vector_index</code> field in the manifest.<
 <h2 id="building">Building</h2>
 <p>Build the tools as part of the normal project. The build requires neither
 the reference source corpus nor the retail executable.</p>
-<pre><code class="language-text">cmake -S openusm -B &lt;build&gt; -DOPENUSM_BUILD_TOOLS=ON
-cmake --build &lt;build&gt; --target pack_texture pack_model openusm_tests
+<pre><code class="language-text">cmake -S USMProject -B &lt;build&gt; -DOPENUSM_BUILD_TOOLS=ON
+cmake --build &lt;build&gt; --target pack_texture pack_model USMProject_tests
 </code></pre>
 <p>The tested Windows i686 binary uses MinGW with the <code>win32</code> thread model
 and its matching DLLs. If you move the dynamically linked executable to
@@ -103,8 +103,8 @@ inspection is still pending.</li>
 <p>All three protected directory trees remained untouched. USMProject continues to
 run independently of the retail executable.</p>
 <h2 id="reproducing-the-validation">Reproducing the validation</h2>
-<pre><code class="language-text">python openusm/tests/test_pack_texture_cli.py --tool &lt;pack_texture&gt;
-python openusm/tests/test_pack_texture_cli.py --tool &lt;pack_texture&gt; --corpus &lt;PC_PACK_ROOT&gt; --sample &lt;PCPACK&gt; --row &lt;N&gt;
+<pre><code class="language-text">python USMProject/tests/test_pack_texture_cli.py --tool &lt;pack_texture&gt;
+python USMProject/tests/test_pack_texture_cli.py --tool &lt;pack_texture&gt; --corpus &lt;PC_PACK_ROOT&gt; --sample &lt;PCPACK&gt; --row &lt;N&gt;
 </code></pre>
 <p>The first command uses synthetic fixtures. It tests the software and cannot
 establish the actual file format. The second command scans the specified

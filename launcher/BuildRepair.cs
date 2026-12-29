@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace OpenUSM {
+namespace USMProject {
 internal enum RepairResult { Unchanged, Repaired, Preserved, Retry }
 
 // The updater authenticates the whole launcher. Both replacement files are
@@ -15,9 +15,9 @@ internal static class BuildRepair {
         // Git worktrees (including linked worktrees) are maintained through Git.
         string git=Path.Combine(root,".git");
         return !Directory.Exists(git) && !File.Exists(git) &&
-            File.Exists(Path.Combine(root,"openusm","CMakeLists.txt")) &&
+            File.Exists(Path.Combine(root,"USMProject","CMakeLists.txt")) &&
             // Older engines require a different build and movie runtime.
-            File.Exists(Path.Combine(root,"openusm","tools","movie_win32.h")) &&
+            File.Exists(Path.Combine(root,"USMProject","tools","movie_win32.h")) &&
             File.Exists(Path.Combine(root,"launcher","build.ps1")) &&
             File.Exists(Path.Combine(root,"scripts","game.ps1"));
     }

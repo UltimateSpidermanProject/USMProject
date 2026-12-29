@@ -21,7 +21,7 @@ try {
         $out=Join-Path $scratch $edition
         & "$source\launcher\build.ps1" -Portable -Original:($edition -eq 'original') -Destination $out | Out-Null
         $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$out\USMProject.exe"))
-        $type=$assembly.GetType('OpenUSM.LauncherPad',$true)
+        $type=$assembly.GetType('USMProject.LauncherPad',$true)
         $pad=[Activator]::CreateInstance($type,$true)
         $step=$type.GetMethod('Step',$inst)
         $keys=[Nullable[Windows.Forms.Keys][]]::new(20)
@@ -71,7 +71,7 @@ try {
         }
         Assert-PadValue ($decode.Invoke($null,@($kind,[uint32]0,[uint32]9000,0,0))) Right
 
-        $window=$assembly.GetType('OpenUSM.MenuWindow',$true)
+        $window=$assembly.GetType('USMProject.MenuWindow',$true)
         $form=[Activator]::CreateInstance($window,$inst,$null,[object[]]@($null),$null)
         try {
             $navigate=$window.GetMethod('Navigate',$inst)

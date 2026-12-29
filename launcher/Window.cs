@@ -11,7 +11,7 @@ using System.Threading;
 using System.IO;
 using System.Diagnostics;
 
-namespace OpenUSM {
+namespace USMProject {
 sealed partial class MenuWindow:Form {
     const int W=1120,H=630;
     int Row {get{return Rows>7?40:43;}}

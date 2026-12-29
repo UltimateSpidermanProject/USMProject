@@ -6,7 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 
-namespace OpenUSM {
+namespace USMProject {
 // Run a copy of the current launcher after its parent exits. Paths are derived
 // from the helper's location, never passed in by the network or command line.
 internal static class UpdateInstaller {

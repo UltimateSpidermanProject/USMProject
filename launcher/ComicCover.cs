@@ -6,7 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace OpenUSM {
+namespace USMProject {
 internal static class ComicCover {
     const int Width=1280, Height=960;
     const int Cover=0x600, Background=0x10680, PackSize=200704;

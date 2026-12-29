@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("USMProject")]
 [assembly: AssemblyProduct("USMProject")]
 
-namespace OpenUSM {
+namespace USMProject {
 internal sealed class Inspection {
     internal string Root;
     internal int Count;
@@ -30,7 +30,7 @@ internal static class Game {
     internal static readonly string Config=Path.Combine(Home,"game_folder.txt");
     internal static readonly string Cache=Path.Combine(Home,".launcher");
     internal static readonly string Report=Path.Combine(Cache,"validacion.txt");
-    internal static readonly string Mods=Path.Combine(Home,"openusm","mods");
+    internal static readonly string Mods=ProjectPaths.Mods(Home);
 #if ORIGINAL
     internal static readonly bool HasRemaster=false;
 #else

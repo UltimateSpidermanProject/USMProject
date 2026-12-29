@@ -20,7 +20,7 @@ try {
         $root = "$scratch\$edition with spaces"
         & "$source\launcher\build.ps1" -Portable -Original:($edition -eq 'original') -Destination $root | Out-Null
         $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\USMProject.exe"))
-        $repair = $assembly.GetType('OpenUSM.BuildRepair', $true).GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
+        $repair = $assembly.GetType('USMProject.BuildRepair', $true).GetMethod('Run', [Reflection.BindingFlags]'Static,NonPublic')
         $bat = "$root\BUILD.bat"
         $ps = "$root\scripts\build_windows.ps1"
         [IO.File]::WriteAllText("$root\USMProject.edition", $edition)
@@ -28,14 +28,14 @@ try {
         if ([IO.File]::Exists($bat) -or [IO.Directory]::Exists("$root\scripts")) { throw 'Portable install changed.' }
 
         # A source install can also have the edition marker after an update.
-        foreach ($file in 'scripts\game.ps1','launcher\build.ps1','openusm\CMakeLists.txt') {
+        foreach ($file in 'scripts\game.ps1','launcher\build.ps1','USMProject\CMakeLists.txt') {
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$root\$file"))
             Copy-Item -LiteralPath "$source\$file" -Destination "$root\$file"
         }
         Assert-RepairResult Unchanged
         if ([IO.File]::Exists($bat) -or [IO.File]::Exists($ps)) { throw 'Legacy source tree changed.' }
-        [void][IO.Directory]::CreateDirectory("$root\openusm\tools")
-        [IO.File]::WriteAllText("$root\openusm\tools\movie_win32.h", '// x64 movie runtime')
+        [void][IO.Directory]::CreateDirectory("$root\USMProject\tools")
+        [IO.File]::WriteAllText("$root\USMProject\tools\movie_win32.h", '// x64 movie runtime')
         [IO.File]::WriteAllText("$root\.git", 'gitdir: elsewhere')
         $null = $repair.Invoke($null, @($root))
         if ([IO.File]::Exists($bat) -or [IO.File]::Exists($ps)) { throw 'Git worktree changed.' }

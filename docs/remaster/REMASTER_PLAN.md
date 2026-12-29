@@ -11,7 +11,7 @@
   character fades and the depressions left by ground decals.
 - The `kWipe` fade flag shared a bit with `ClampU`. It now uses the combination `Flat | Grade`.
 
-The work was limited to visuals. It left `openusm/engine/world` and gameplay logic untouched, kept the original graphics available,
+The work was limited to visuals. It left `USMProject/engine/world` and gameplay logic untouched, kept the original graphics available,
 made no commits and required permission for downloads.
 The user requested photo mode and smoothed models, then dropped both.
 
@@ -38,7 +38,7 @@ Ray tracing requires a 64-bit executable because the NVIDIA driver only exposes 
 
 ## Where to resume
 
-- **Build status.** The completed executables were copied to `openusm/build/`. They were `asset_viewer_win32-latest.exe` (64-bit, with
+- **Build status.** The completed executables were copied to `USMProject/build/`. They were `asset_viewer_win32-latest.exe` (64-bit, with
   `movie_bridge32.exe` next to it) and `asset_viewer_win32-32bits.exe` (without ray tracing). No commits were made.
 - **HDR testing** still requires an actual HDR monitor.
 - **Pre-existing game issue.** The campaign test sometimes stalls in `v03_throw_down`. The automated player and the opponent fall through the ground.
@@ -49,10 +49,10 @@ Ray tracing requires a 64-bit executable because the NVIDIA driver only exposes 
 - **Stage 1.** The title screen, Options, loading screen, free-roam welcome, pause, return to the menu and bosses were checked in a real game window.
   To capture the actual window, use the `gNOMBRE` step in `drive.ps1`. PrintWindow (`sNOMBRE`) fails during gameplay.
 - **Stages 2 through 4 cover the new renderer.** Use `--picture 0..3` and `--picture-scale 50..100`, or Options > Picture > Graphics / Scaling.
-  - `openusm/tools/vulkan_enhanced.inl` manages resources and pipelines. `vulkan_enhanced_frame.inl` renders one frame. Both are included in
+  - `USMProject/tools/vulkan_enhanced.inl` manages resources and pipelines. `vulkan_enhanced_frame.inl` renders one frame. Both are included in
     `vulkan_viewport.cpp` and draw inside the window render pass, leaving the original path unchanged.
-  - `openusm/tools/shaders/enhanced/` contains the shaders. They are listed in `CMakeLists.txt` and `enhanced_shaders.h`.
-  - `openusm/tools/remaster_light.inl` handles time-of-day lighting, per-surface materials and ray-tracing geometry.
+  - `USMProject/tools/shaders/enhanced/` contains the shaders. They are listed in `CMakeLists.txt` and `enhanced_shaders.h`.
+  - `USMProject/tools/remaster_light.inl` handles time-of-day lighting, per-surface materials and ray-tracing geometry.
   - `OPENUSM_GPU_TIMES=1` prints `VULKAN_GPU_MS` for each pass.
 - **Stage 5.** Use `--picture-time 0..5` or Options > Free-roam time. `light_hour()` chooses the time and `LightHourGuard` restores the game's own time at the end of the frame.
   Streetlights come from the districts' `obj_streetlamp` poles (`light_find_lamps`).

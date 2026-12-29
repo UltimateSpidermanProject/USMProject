@@ -19,12 +19,12 @@ MODE=${1:-all}
 JOBS=${JOBS:-$(nproc)}
 SHARDS=${SHARDS:-4}
 OUT=${OUT:-$ROOT/build/windows}
-SRC=$ROOT/openusm
+SRC=$ROOT/USMProject
 # Building on a Windows drive from WSL is slow: keep the objects on Linux's disk.
 if [ -z "${OBJ:-}" ]; then
   case "$ROOT" in
-    /mnt/*) OBJ=${XDG_CACHE_HOME:-$HOME/.cache}/openusm/$(printf %s "$ROOT" | cksum | cut -d' ' -f1) ;;
-    *) OBJ=$ROOT/build/obj ;;
+    /mnt/*) OBJ=${XDG_CACHE_HOME:-$HOME/.cache}/USMProject/$(printf %s "$ROOT" | cksum | cut -d' ' -f1) ;;
+    *) OBJ=$ROOT/build/obj-usmproject ;;
   esac
 fi
 
@@ -86,7 +86,7 @@ run_tests() {
   rm -f run.*.txt
   local pids=() i rc=0
   for i in $(seq 1 "$SHARDS"); do
-    ./openusm_tests ${1:+"$1"} --shard "$i/$SHARDS" > "run.$i.txt" 2>&1 & pids+=($!)
+    ./USMProject_tests ${1:+"$1"} --shard "$i/$SHARDS" > "run.$i.txt" 2>&1 & pids+=($!)
   done
   for i in "${pids[@]}"; do wait "$i" || rc=1; done
   grep -h -A4 -E 'FAIL|no test case matches' run.*.txt | head -60 || true

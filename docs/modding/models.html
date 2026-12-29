@@ -129,7 +129,7 @@ spheres, LOD links and matrices of the classic PCMESH. All three CJ
 LODs use the same geometry of <strong>1,721 vertices and 2,332 triangles</strong>.
 A 512 × 256 DXT1 DDS combines the four textures. The UVs are adjusted
 to fit the atlas. [<code>PCPACK_DIRECTORY</code>, <code>SOURCE_CODE</code>, <code>DIFFERENTIAL</code>]</p>
-<pre><code class="language-powershell">python openusm/tools/compile_classic_model.py --pack $pack --glb $cjGlb --rig $rigGlb `
+<pre><code class="language-powershell">python USMProject/tools/compile_classic_model.py --pack $pack --glb $cjGlb --rig $rigGlb `
     --model-tool $modelTool --texture-tool $textureTool --texconv $texconv
 </code></pre>
 <p>The compiler requires NumPy, Pillow and DirectXTex <code>texconv</code>. Set <code>$rigGlb</code>

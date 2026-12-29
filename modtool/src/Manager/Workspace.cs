@@ -43,12 +43,13 @@ namespace UsmModTool
                 File.Exists(Path.Combine(repo,"USMProject.exe")) && File.Exists(Path.Combine(repo,"game_folder.txt")))
                 edition = "standard";
             portable = edition=="standard" || edition=="original";
-            HasRemaster = portable ? edition=="standard" : Sandbox || File.Exists(Path.Combine(repo,@"openusm\tools\remaster_viewer.inl"));
+            HasRemaster = portable ? edition=="standard" : Sandbox || File.Exists(Path.Combine(repo,@"USMProject\tools\remaster_viewer.inl"));
             var tool = testFolder ?? Path.Combine(repo,"modtool");
             Game = FindGame(repo);
-            Mods = Path.Combine(testFolder ?? repo, @"openusm\mods");
-            StateFile = testFolder != null ? Path.Combine(testFolder,@"local\OpenUSM\mods.json") :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"OpenUSM\mods.json");
+            Mods = USMProject.ProjectPaths.Mods(testFolder ?? repo);
+            var local = testFolder != null ? Path.Combine(testFolder,"local") :
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            StateFile = Path.Combine(USMProject.ProjectPaths.Profile(local),"mods.json");
             Backups=Path.Combine(tool,"Respaldos");
             Output=Path.Combine(tool,"Exportaciones");
             Profiles=Path.Combine(tool,"Perfiles");

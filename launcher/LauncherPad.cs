@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace OpenUSM {
+namespace USMProject {
 // Only menu controls are sampled here. Gameplay and its bindings belong to the engine.
 internal sealed class LauncherPad {
     internal enum Layout { Xbox, PlayStation, Nintendo, Generic }

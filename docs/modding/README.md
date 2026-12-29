@@ -1,6 +1,6 @@
 # USMProject modding wiki
 
-[USMProject](../../README.md) / **Modding** · [First mod](../MODS.md#your-first-five-minutes) · [Example packs](../../openusm/mods_examples/README.md) · [Mod manager manual](../../modtool/README.md)
+[USMProject](../../README.md) / **Modding** · [First mod](../MODS.md#your-first-five-minutes) · [Example packs](../../USMProject/mods_examples/README.md) · [Mod manager manual](../../modtool/README.md)
 
 ## Try a mod
 
@@ -8,7 +8,7 @@
 2. In the game, open **Mods**, highlight the text example and press **Space** to enable it. Press **R** to apply.
 3. Return to the English main menu. **KEEP PLAYING** and **NEW ADVENTURE** confirm the text replacement.
 
-The manager installs a copy. Edit the installed files in `openusm/mods/` to keep the examples intact.
+The manager installs a copy. Edit the installed files in `USMProject/mods/` to keep the examples intact.
 
 ## Find an asset
 

@@ -11,14 +11,14 @@ All of this is NATIVE code with no corresponding retail address. The original in
 
 | File | Purpose |
 |---|---|
-| `openusm/tools/remaster_ui_win32.{h,cpp}` | Draws the interface in GDI+ at the window resolution |
-| `openusm/tools/remaster_sink.h` | Collects what the original HUD would have displayed |
-| `openusm/tools/remaster_viewer.inl` | Adds menus, HUD, gallery, menu city and tests to `App` |
-| `openusm/tools/remaster_cards.inl` | Keeps bars, the minimap, tips, prompts and the FPS counter as separate images on the GPU |
-| `openusm/tools/remaster_map.inl`, `remaster_map_ui.inl` | Handles the logic and rendering of the full map (M) |
-| `openusm/tools/remaster_wipe.inl` | Draws the black shadow between screens |
-| `openusm/tools/remaster_notes.h` | Provides original text for the 40 character profiles |
-| `openusm/tools/asset_viewer_win32.cpp` | Contains only short hooks into the components above |
+| `USMProject/tools/remaster_ui_win32.{h,cpp}` | Draws the interface in GDI+ at the window resolution |
+| `USMProject/tools/remaster_sink.h` | Collects what the original HUD would have displayed |
+| `USMProject/tools/remaster_viewer.inl` | Adds menus, HUD, gallery, menu city and tests to `App` |
+| `USMProject/tools/remaster_cards.inl` | Keeps bars, the minimap, tips, prompts and the FPS counter as separate images on the GPU |
+| `USMProject/tools/remaster_map.inl`, `remaster_map_ui.inl` | Handles the logic and rendering of the full map (M) |
+| `USMProject/tools/remaster_wipe.inl` | Draws the black shadow between screens |
+| `USMProject/tools/remaster_notes.h` | Provides original text for the 40 character profiles |
+| `USMProject/tools/asset_viewer_win32.cpp` | Contains only short hooks into the components above |
 
 ## Usage
 
@@ -67,7 +67,7 @@ starts at the highest level the GPU supports. With `--hidden`, the level default
 
 ### Lighting, water, rain and symbiotes
 
-| File under `openusm/tools/` | Purpose |
+| File under `USMProject/tools/` | Purpose |
 |---|---|
 | `remaster_beams.inl`, `shaders/enhanced/beams.glsl` | Reads the painted cones and flares on directional lamps and replaces them with actual lights. Handles headlights, brake lights and patrol car beacons |
 | `remaster_rain.inl`, `vulkan_rain.inl`, `shaders/enhanced/rain.frag` | Anchors rain to the city independently of the camera, with drops, splashes and distant haze. Sheltered areas stay dry |

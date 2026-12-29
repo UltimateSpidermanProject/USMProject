@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Destination,
     [switch]$Original,
     [switch]$IncludeLegacy,
+    [switch]$RequireSignature,
     [string]$SigningThumbprint = $env:USMPROJECT_SIGNING_THUMBPRINT,
     [string]$TimestampUrl = $env:USMPROJECT_TIMESTAMP_URL
 )
@@ -56,33 +57,12 @@ if (!$compiler) { throw 'Install the Roslyn C# compiler in Visual Studio Build T
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 [void][IO.Directory]::CreateDirectory($output)
 # Sign temporary copies only. Never fall back to unsigned files on signing errors.
-$signing = $SigningThumbprint -or $TimestampUrl
-if ($signing) {
-    if ($SigningThumbprint -notmatch '^[0-9A-Fa-f]{40}$' -or $TimestampUrl -notmatch '^https://') {
-        throw 'Set a code-signing certificate thumbprint and an HTTPS RFC 3161 timestamp URL.'
-    }
-    $cert = Get-Item -LiteralPath "Cert:\CurrentUser\My\$SigningThumbprint" -ErrorAction Stop
-    if (!$cert.HasPrivateKey -or $cert.NotAfter -lt (Get-Date) -or $cert.NotBefore -gt (Get-Date)) {
-        throw 'The signing certificate is unavailable or outside its validity period.'
-    }
-    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
-    $tool = Get-ChildItem -Path "$kits\*\x64\signtool.exe" |
-        Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
-    if (!$tool) { throw 'Install SignTool from the Windows SDK.' }
+. "$PSScriptRoot\publisher.ps1"
+$signing = $null
+if ($SigningThumbprint -or $TimestampUrl -or $RequireSignature) {
+    $signing = Get-PublisherConfig $SigningThumbprint $TimestampUrl
 } else {
-    Write-Warning 'No Authenticode certificate configured. Windows cannot verify the publisher of unsigned executables.'
-}
-
-function Set-PublisherSignature([string]$Path) {
-    & $tool.FullName sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $Path | Out-Host
-    if ($LASTEXITCODE) { throw "Authenticode signing failed for $Path." }
-    & $tool.FullName verify /pa /all /tw $Path | Out-Host
-    if ($LASTEXITCODE) { throw "Authenticode verification failed for $Path." }
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
-        $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint) {
-        throw "Unexpected publisher or missing trusted timestamp in $Path."
-    }
+    Write-Warning 'No Authenticode certificate configured. The launcher, game and mod manager will be unsigned.'
 }
 
 function New-WindowsArchive([string]$ArchiveName, [string[]]$Entries, [hashtable]$Sources, [switch]$Legacy) {
@@ -192,7 +172,7 @@ try {
     if ($signing) {
         foreach ($name in $names) {
             # Keep upstream FFmpeg bytes intact. The signed manifest covers the whole ZIP.
-            if ($name -match '\.exe$|/usm_anim\.dll$') { Set-PublisherSignature $sources[$name] }
+            if ($name -match '\.exe$|/usm_anim\.dll$') { Set-PublisherSignature -Path $sources[$name] @signing }
         }
     }
     New-WindowsArchive -ArchiveName $archiveName -Entries $names -Sources $sources
@@ -210,7 +190,7 @@ try {
         }
         $migration = Join-Path $work 'migration'
         & "$launcher\build.ps1" -Portable -Destination $migration -Compiler $compiler -Original:$Original -MigrationRoot $built | Out-Host
-        if ($signing) { Set-PublisherSignature "$migration\USMProject.exe" }
+        if ($signing) { Set-PublisherSignature -Path "$migration\USMProject.exe" @signing }
         $legacySources = @{}
         foreach ($name in $legacyNames) {
             $current = $name.Replace('OpenUSM','USMProject')

@@ -7,7 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 
-namespace OpenUSM {
+namespace USMProject {
 internal static class MovieMigration {
     static readonly string[] Additions={
         "build/windows/avformat-62.dll","build/windows/avcodec-62.dll",

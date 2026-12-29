@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 
-namespace OpenUSM {
+namespace USMProject {
 internal enum TextId {
     Original, Remaster, Browse, Language, Verify, Details, Exit, Accept, Back, Choose, SelectPC,
     Checking, NoCopy, InvalidFolder, OneFile, BadFiles, Verified, NotBuilt, Build, Error,
@@ -136,7 +136,7 @@ internal static class Words {
                 int key=Array.IndexOf(Codes,File.ReadAllText(FileName).Trim());
                 if(key>=0){Current=key;return;}
             }
-            string options=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenUSM","graphics.txt");
+            string options=Path.Combine(ProjectPaths.Profile(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),"graphics.txt");
             if(File.Exists(options)){
                 foreach(string line in File.ReadLines(options)){
                     int n;

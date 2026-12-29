@@ -15,4 +15,4 @@ has not been checked on an HDR screen.
 - [How it is made and how to test it](REMASTER_VISUAL.md)
 - [History and plan](REMASTER_PLAN.md)
 
-The [Remaster file list](../../openusm/remaster_files.txt) identifies the sources used by this edition.
+The [Remaster file list](../../USMProject/remaster_files.txt) identifies the sources used by this edition.

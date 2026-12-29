@@ -17,8 +17,9 @@ namespace UsmModTool
         public ModPreset(string text,string source=null)
         {
             var json=Json.Parse(text);
-            Json.Keys(json,"openusm_profile name edition order enabled");
-            Json.Check(json.TryGetValue("openusm_profile",out var format) && Equals(format,1)
+            var key=json.ContainsKey("usmproject_profile") ? "usmproject_profile" : "openusm_profile";
+            Json.Keys(json,key+" name edition order enabled");
+            Json.Check(json.TryGetValue(key,out var format) && Equals(format,1)
                 && json.ContainsKey("enabled") && json.ContainsKey("order"),L.T("This is not a mod profile of this program."));
             Title=Json.Field(json,"name").Trim();
             Json.Check(Title.Length>0 && Title.Length<=48 && !Title.Any(char.IsControl),L.T("Use a name of 1 to 48 characters."));
@@ -38,7 +39,7 @@ namespace UsmModTool
             var bad=library.All.FirstOrDefault(m=>m.Enabled && !m.Valid);
             Json.Check(bad==null,L.T("Fix the errors of the mods that are on before saving the profile."));
             var data=new Obj {
-                ["openusm_profile"]=1, ["name"]=title.Trim(), ["edition"]=library.Edition,
+                ["usmproject_profile"]=1, ["name"]=title.Trim(), ["edition"]=library.Edition,
                 ["order"]=library.All.Select(m=>m.Id).Where(Json.Id).Distinct().ToArray(),
                 ["enabled"]=library.All.Where(m=>m.Enabled).Select(m=>m.Id).ToArray()
             };

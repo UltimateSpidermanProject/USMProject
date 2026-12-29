@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace OpenUSM {
+namespace USMProject {
 internal enum UpdatePhase { Idle, Checking, Downloading, Ready, Current, Ahead, Offline, Failed, Busy, Disabled }
 
 internal sealed class UpdateService:IDisposable {
