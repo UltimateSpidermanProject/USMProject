@@ -33238,7 +33238,7 @@ struct App {
                     fail("Second map click did not remove the destination");
                 if (!remaster_map_click(px,py) || !walk.zoom_map.tracking(pin.destination))
                     fail("Storm race could not be selected again");
-                rmap.held_mouse = {pin.x/width,pin.y/height};
+                rmap.held_mouse = {pin.x/static_cast<float>(width),pin.y/static_cast<float>(height)};
                 shot("zoom-tracking");
                 rmap.held_mouse.reset();
                 std::printf("MAP_TRACK_TEST selected=1 removed=1 selected_again=1 x=%d y=%d\n",px,py);

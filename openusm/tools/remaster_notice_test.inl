@@ -334,7 +334,7 @@
         // Raw mouse motion still turns at sensitivity zero. Allow for the
         // last frame of wall time included after the final input sample.
         for (std::size_t i = 0; i < values.size(); ++i) {
-            const float expected = 900.0f * 4.0f * (values[i]+1) * 0.001f / 60.0f;
+            const float expected = 900.0f * 4.0f * static_cast<float>(values[i]+1) * 0.001f / 60.0f;
             remaster_expect(std::abs(turned[i]-expected) < expected*0.2f,"unexpected mouse turn rate at this sensitivity");
         }
     }

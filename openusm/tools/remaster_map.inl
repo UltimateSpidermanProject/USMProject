@@ -177,7 +177,7 @@
         const auto press = [&](WORD button) { return (pad.physical_pressed & button) != 0; };
         input.close |= press(XINPUT_GAMEPAD_B);
         if (!rmap.focus && press(XINPUT_GAMEPAD_RIGHT_THUMB))
-            remaster_map_track(width*0.5f,height*0.5f);
+            remaster_map_track(static_cast<float>(width)*0.5f,static_cast<float>(height)*0.5f);
         if (press(XINPUT_GAMEPAD_RIGHT_SHOULDER)) remaster_map_advance();
         if (press(XINPUT_GAMEPAD_LEFT_SHOULDER)) remaster_map_mode(options.picture_time%5+1);
         if (std::exchange(input.legend,false)) {
@@ -207,7 +207,7 @@
         if (key == 'T') { if (!again || rmap.hours_left < 30000) remaster_map_advance(); }
         else if (key == 'R') { if (!again) remaster_map_mode(options.picture_time%5+1); }
         else if (key == VK_RETURN && !rmap.focus) {
-            if (!again) remaster_map_track(width*0.5f,height*0.5f);
+            if (!again) remaster_map_track(static_cast<float>(width)*0.5f,static_cast<float>(height)*0.5f);
         }
         else if (key == VK_ADD || key == VK_OEM_PLUS) input.zoom_in |= !again && !rmap.focus;
         else if (key == VK_SUBTRACT || key == VK_OEM_MINUS) input.zoom_out |= !again && !rmap.focus;
