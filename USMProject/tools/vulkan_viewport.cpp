@@ -315,6 +315,8 @@ struct VulkanViewport::State {
     HWND output_window{};
     bool safe_graphics=false, popup_mode=false;
     void init(HWND hwnd,bool allow_enhanced,bool safe);
+    VkResult open_adapter(const VkPhysicalDeviceProperties& properties,std::uint32_t api_version,
+                          bool allow_enhanced,bool& can_enhance,bool& can_trace);
     ~State();
     void reset_swapchain();
     bool resize(std::uint32_t width, std::uint32_t height);
@@ -401,111 +403,14 @@ static VkImageMemoryBarrier texture_transition(VkImage image, VkImageLayout old_
 #include "vulkan_original.inl"
 #endif
 
-void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
-    output_window=hwnd;
-    safe_graphics=safe;
-    usm_report::line("Vulkan: compatibility=%d request_enhanced=%d",safe,allow_enhanced);
-    check(volkInitialize(),"Load Vulkan runtime");
-    auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
-    app.pApplicationName = "USMProject";
-    std::uint32_t loader_version = VK_API_VERSION_1_0;
-    if (vkEnumerateInstanceVersion)
-        check(vkEnumerateInstanceVersion(&loader_version),"Query Vulkan loader version");
-    app.apiVersion = std::min(loader_version,VK_API_VERSION_1_2);
-    std::vector<const char*> instance_extensions{VK_KHR_SURFACE_EXTENSION_NAME,VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
-    auto instance_info = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
-    std::uint32_t offered = 0;
-    check(vkEnumerateInstanceExtensionProperties(nullptr,&offered,nullptr),"Count instance extensions");
-    std::vector<VkExtensionProperties> instance_list(offered);
-    check(vkEnumerateInstanceExtensionProperties(nullptr,&offered,instance_list.data()),"List instance extensions");
-    wide_colors = std::any_of(instance_list.begin(),instance_list.end(),[](const auto& extension) {
-        return std::strcmp(extension.extensionName,VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0; });
-    if (wide_colors) instance_extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
-    const bool surface2 = app.apiVersion >= VK_API_VERSION_1_1 &&
-        std::any_of(instance_list.begin(),instance_list.end(),[](const auto& e) {
-            return std::strcmp(e.extensionName,VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0;
-        });
-    if (surface2) instance_extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
-    instance_info.pApplicationInfo = &app;
-    instance_info.enabledExtensionCount = static_cast<std::uint32_t>(instance_extensions.size());
-    instance_info.ppEnabledExtensionNames = instance_extensions.data();
-    const auto create_instance = [this,&instance_info] {
-        usm_report::line("Vulkan: creating instance");
-        VkInstance next{};
-        check(vkCreateInstance(&instance_info,nullptr,&next),"Create Vulkan instance");
-        instance = next;
-        volkLoadInstance(instance);
-    };
-    create_instance();
-    const auto devices = enumerate_vulkan_devices([this](std::uint32_t* count, VkPhysicalDevice* out) {
-        const auto capacity = *count;
-        const auto result = vkEnumeratePhysicalDevices(instance,count,out);
-        usm_report::line("Vulkan: device enumeration result=%d count=%u",static_cast<int>(result),*count);
-        std::fprintf(stderr,"USMProject Vulkan GPU list capacity=%u returned=%u VkResult=%d\n",
-                     capacity,*count,static_cast<int>(result));
-        return result;
-    }, [this,&create_instance] {
-        // Older AMD switchable graphics layers can truncate a two-GPU list
-        // indefinitely (KhronosGroup/Vulkan-Loader#1165). No surface or device
-        // exists yet. Rebuild the instance once, leaving OBS and NVIDIA alone.
-        std::fprintf(stderr,"USMProject Vulkan: persistent VK_INCOMPLETE, retrying without VK_LAYER_AMD_switchable_graphics\n");
-        vkDestroyInstance(instance,nullptr);
-        instance = VK_NULL_HANDLE;
-        ScopedLayerSetting legacy(L"DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1",L"1");
-        ScopedLayerSetting filter(L"VK_LOADER_LAYERS_DISABLE",L"VK_LAYER_AMD_switchable_graphics",true);
-        create_instance();
-        return true;
-    });
-    auto surface_info = info<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
-    surface_info.hinstance = GetModuleHandleW(nullptr);
-    surface_info.hwnd = hwnd;
-    check(vkCreateWin32SurfaceKHR(instance,&surface_info,nullptr,&surface),"Create Vulkan Win32 surface");
-    for (const auto candidate : devices) {
-        std::uint32_t extension_count = 0;
-        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,nullptr),"Count device extensions");
-        std::vector<VkExtensionProperties> extensions(extension_count);
-        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,extensions.data()),"List device extensions");
-        if (std::none_of(extensions.begin(),extensions.end(),[](const auto& extension) {
-                return std::strcmp(extension.extensionName,VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
-            })) continue;
-        std::uint32_t families = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,nullptr);
-        std::vector<VkQueueFamilyProperties> properties(families);
-        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,properties.data());
-        for (std::uint32_t i = 0; i < families; ++i) {
-            VkBool32 presents = VK_FALSE;
-            check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate,i,surface,&presents),"Query Vulkan present queue");
-            if (!(properties[i].queueFlags&VK_QUEUE_GRAPHICS_BIT) || !presents) continue;
-            physical = candidate;
-            family = i;
-            avoid_exclusive = surface2 && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
-                return std::strcmp(e.extensionName,VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME) == 0;
-            });
-            break;
-        }
-        if (physical) break;
-    }
-    if (!physical) throw std::runtime_error("Vulkan has no graphics queue that can present to this window");
+VkResult VulkanViewport::State::open_adapter(const VkPhysicalDeviceProperties& properties,std::uint32_t api_version,
+                                              bool allow_enhanced,bool& can_enhance,bool& can_trace) {
     vkGetPhysicalDeviceMemoryProperties(physical,&memory);
     VkFormatProperties scene_format{};
     vkGetPhysicalDeviceFormatProperties(physical,VK_FORMAT_R8G8B8A8_UNORM,&scene_format);
     constexpr auto mip_features=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT|
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     filtered_mipmaps=(scene_format.optimalTilingFeatures&mip_features)==mip_features;
-    VkPhysicalDeviceProperties properties{};
-    vkGetPhysicalDeviceProperties(physical,&properties);
-    adapter = {properties.vendorID,properties.deviceID,properties.driverVersion};
-    if (properties.vendorID==0x10de && app.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
-        auto device_id=info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
-        auto properties2=info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
-        properties2.pNext=&device_id;
-        vkGetPhysicalDeviceProperties2(physical,&properties2);
-        nv_uuid.emplace();
-        std::copy_n(device_id.deviceUUID,nv_uuid->size(),nv_uuid->begin());
-    }
-    usm_report::line("GPU=%s vendor=%04X device=%04X Vulkan=%u.%u.%u driver_raw=%u",
-        properties.deviceName,properties.vendorID,properties.deviceID,VK_VERSION_MAJOR(properties.apiVersion),
-        VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),properties.driverVersion);
     // The building shadows need a stencil; without one they are not drawn.
     for (const auto format : {VK_FORMAT_D32_SFLOAT_S8_UINT,VK_FORMAT_D24_UNORM_S8_UINT,
                               VK_FORMAT_D32_SFLOAT,VK_FORMAT_X8_D24_UNORM_PACK32,VK_FORMAT_D16_UNORM}) {
@@ -517,7 +422,7 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
             break;
         }
     }
-    if (depth_format == VK_FORMAT_UNDEFINED) throw std::runtime_error("Vulkan has no supported depth format");
+    if (depth_format == VK_FORMAT_UNDEFINED) return VK_ERROR_FORMAT_NOT_SUPPORTED;
     const float priority = 1;
     auto queue_info = info<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
     queue_info.queueFamilyIndex = family;
@@ -531,9 +436,9 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     auto wanted_rendering = info<VkPhysicalDeviceDynamicRenderingFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR);
     auto wanted_structures = info<VkPhysicalDeviceAccelerationStructureFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR);
     auto wanted_rays = info<VkPhysicalDeviceRayQueryFeaturesKHR>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR);
-    bool can_enhance = false, can_trace = false;
+    can_enhance = can_trace = false;
     const auto basic_extensions=device_extensions.size();
-    if (OPENUSM_REMASTER && allow_enhanced && !safe && app.apiVersion >= VK_API_VERSION_1_2 && properties.apiVersion >= VK_API_VERSION_1_2) {
+    if (OPENUSM_REMASTER && allow_enhanced && !safe_graphics && api_version >= VK_API_VERSION_1_2 && properties.apiVersion >= VK_API_VERSION_1_2) {
         std::uint32_t extension_count = 0;
         check(vkEnumerateDeviceExtensionProperties(physical,nullptr,&extension_count,nullptr),"Count device extensions");
         std::vector<VkExtensionProperties> extensions(extension_count);
@@ -595,7 +500,8 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     device_info.enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size());
     device_info.ppEnabledExtensionNames = device_extensions.data();
     usm_report::line("Vulkan: creating logical device");
-    auto status=vkCreateDevice(physical,&device_info,nullptr,&device);
+    VkDevice next{};
+    auto status=vkCreateDevice(physical,&device_info,nullptr,&next);
     // Some drivers enumerate optional features but reject the combined device.
     // Retry only a failed initialization, never a running or lost device.
     if (can_enhance && (status==VK_ERROR_FEATURE_NOT_PRESENT || status==VK_ERROR_EXTENSION_NOT_PRESENT ||
@@ -606,10 +512,149 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
         device_info.pEnabledFeatures=&plain;
         device_info.enabledExtensionCount=static_cast<std::uint32_t>(basic_extensions);
         device_info.ppEnabledExtensionNames=device_extensions.data();
-        device=VK_NULL_HANDLE;
-        status=vkCreateDevice(physical,&device_info,nullptr,&device);
+        next=VK_NULL_HANDLE;
+        status=vkCreateDevice(physical,&device_info,nullptr,&next);
     }
-    check(status,"Create Vulkan device");
+    if (status==VK_SUCCESS) device=next;
+    return status;
+}
+
+void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
+    output_window=hwnd;
+    safe_graphics=safe;
+    usm_report::line("Vulkan: compatibility=%d request_enhanced=%d",safe,allow_enhanced);
+    check(volkInitialize(),"Load Vulkan runtime");
+    auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
+    app.pApplicationName = "USMProject";
+    std::uint32_t loader_version = VK_API_VERSION_1_0;
+    if (vkEnumerateInstanceVersion)
+        check(vkEnumerateInstanceVersion(&loader_version),"Query Vulkan loader version");
+    app.apiVersion = std::min(loader_version,VK_API_VERSION_1_2);
+    std::vector<const char*> instance_extensions{VK_KHR_SURFACE_EXTENSION_NAME,VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    auto instance_info = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
+    std::uint32_t offered = 0;
+    check(vkEnumerateInstanceExtensionProperties(nullptr,&offered,nullptr),"Count instance extensions");
+    std::vector<VkExtensionProperties> instance_list(offered);
+    check(vkEnumerateInstanceExtensionProperties(nullptr,&offered,instance_list.data()),"List instance extensions");
+    wide_colors = std::any_of(instance_list.begin(),instance_list.end(),[](const auto& extension) {
+        return std::strcmp(extension.extensionName,VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0; });
+    if (wide_colors) instance_extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    const bool surface2 = app.apiVersion >= VK_API_VERSION_1_1 &&
+        std::any_of(instance_list.begin(),instance_list.end(),[](const auto& e) {
+            return std::strcmp(e.extensionName,VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0;
+        });
+    if (surface2) instance_extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    instance_info.pApplicationInfo = &app;
+    instance_info.enabledExtensionCount = static_cast<std::uint32_t>(instance_extensions.size());
+    instance_info.ppEnabledExtensionNames = instance_extensions.data();
+    const auto create_instance = [this,&instance_info] {
+        usm_report::line("Vulkan: creating instance");
+        VkInstance next{};
+        check(vkCreateInstance(&instance_info,nullptr,&next),"Create Vulkan instance");
+        instance = next;
+        volkLoadInstance(instance);
+    };
+    create_instance();
+    const auto devices = enumerate_vulkan_devices([this](std::uint32_t* count, VkPhysicalDevice* out) {
+        const auto capacity = *count;
+        const auto result = vkEnumeratePhysicalDevices(instance,count,out);
+        usm_report::line("Vulkan: device enumeration result=%d count=%u",static_cast<int>(result),*count);
+        std::fprintf(stderr,"USMProject Vulkan GPU list capacity=%u returned=%u VkResult=%d\n",
+                     capacity,*count,static_cast<int>(result));
+        return result;
+    }, [this,&create_instance] {
+        // Older AMD switchable graphics layers can truncate a two-GPU list
+        // indefinitely (KhronosGroup/Vulkan-Loader#1165). No surface or device
+        // exists yet. Rebuild the instance once, leaving OBS and NVIDIA alone.
+        std::fprintf(stderr,"USMProject Vulkan: persistent VK_INCOMPLETE, retrying without VK_LAYER_AMD_switchable_graphics\n");
+        vkDestroyInstance(instance,nullptr);
+        instance = VK_NULL_HANDLE;
+        ScopedLayerSetting legacy(L"DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1",L"1");
+        ScopedLayerSetting filter(L"VK_LOADER_LAYERS_DISABLE",L"VK_LAYER_AMD_switchable_graphics",true);
+        create_instance();
+        return true;
+    });
+    auto surface_info = info<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
+    surface_info.hinstance = GetModuleHandleW(nullptr);
+    surface_info.hwnd = hwnd;
+    check(vkCreateWin32SurfaceKHR(instance,&surface_info,nullptr,&surface),"Create Vulkan Win32 surface");
+    const auto* requested=std::getenv("USMPROJECT_GPU");
+    const auto pref=gpu_preference(requested ? requested : "");
+    std::vector<VulkanCandidate> choices;
+    std::vector<VkPhysicalDeviceProperties> details(devices.size());
+    for (std::uint32_t i=0;i<devices.size();++i) {
+        auto& p=details[i];
+        vkGetPhysicalDeviceProperties(devices[i],&p);
+        choices.push_back({devices[i],p.deviceType,p.vendorID,i});
+        usm_report::line("Vulkan: candidate=%u type=%s vendor=%04X device=%04X name=%s",
+                         i,gpu_type(p.deviceType),p.vendorID,p.deviceID,p.deviceName);
+    }
+    bool can_enhance=false, can_trace=false;
+    VulkanCandidate chosen{};
+    VkResult last=VK_SUCCESS;
+    const bool selected=select_vulkan_device(choices,pref,[&](const VulkanCandidate& entry) {
+        const auto candidate=entry.handle;
+        std::uint32_t extension_count = 0;
+        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,nullptr),"Count device extensions");
+        std::vector<VkExtensionProperties> extensions(extension_count);
+        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,extensions.data()),"List device extensions");
+        if (std::none_of(extensions.begin(),extensions.end(),[](const auto& extension) {
+                return std::strcmp(extension.extensionName,VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+            })) {
+            usm_report::line("Vulkan: skipping candidate=%u missing swapchain",entry.index);
+            return false;
+        }
+        std::uint32_t families = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,nullptr);
+        std::vector<VkQueueFamilyProperties> properties(families);
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,properties.data());
+        for (std::uint32_t i = 0; i < families; ++i) {
+            VkBool32 presents = VK_FALSE;
+            check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate,i,surface,&presents),"Query Vulkan present queue");
+            if (!(properties[i].queueFlags&VK_QUEUE_GRAPHICS_BIT) || !presents) continue;
+            physical = candidate;
+            family = i;
+            avoid_exclusive = surface2 && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+                return std::strcmp(e.extensionName,VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME) == 0;
+            });
+            depth_format=VK_FORMAT_UNDEFINED;
+            has_stencil=false;
+            last=open_adapter(details[entry.index],app.apiVersion,allow_enhanced,can_enhance,can_trace);
+            if (last==VK_SUCCESS) {
+                chosen=entry;
+                return true;
+            }
+            // Retry only an unsupported or unavailable adapter at startup.
+            if (last!=VK_ERROR_INITIALIZATION_FAILED && last!=VK_ERROR_FEATURE_NOT_PRESENT &&
+                last!=VK_ERROR_EXTENSION_NOT_PRESENT && last!=VK_ERROR_FORMAT_NOT_SUPPORTED)
+                check(last,"Create Vulkan device");
+            usm_report::line("Vulkan: skipping candidate=%u startup result=%d",entry.index,static_cast<int>(last));
+            physical=VK_NULL_HANDLE;
+            return false;
+        }
+        usm_report::line("Vulkan: skipping candidate=%u no graphics/present queue",entry.index);
+        return false;
+    });
+    if (!selected) {
+        check(last,"Create Vulkan device");
+        throw std::runtime_error("Vulkan has no graphics queue that can present to this window");
+    }
+    const auto& properties=details[chosen.index];
+    usm_report::line("Vulkan: selected=%u type=%s preference=%s fallback=%d",chosen.index,
+        gpu_type(chosen.type),pref==GpuPreference::Auto ? "auto" : requested,!matches_gpu(chosen,pref));
+    adapter = {properties.vendorID,properties.deviceID,properties.driverVersion,gpu_type(properties.deviceType),
+               static_cast<unsigned>(devices.size()),!matches_gpu(chosen,pref)};
+    if (properties.vendorID==0x10de && app.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
+        auto device_id=info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+        auto properties2=info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+        properties2.pNext=&device_id;
+        vkGetPhysicalDeviceProperties2(physical,&properties2);
+        nv_uuid.emplace();
+        std::copy_n(device_id.deviceUUID,nv_uuid->size(),nv_uuid->begin());
+    }
+    usm_report::line("GPU=%s vendor=%04X device=%04X Vulkan=%u.%u.%u driver_raw=%u",
+        properties.deviceName,properties.vendorID,properties.deviceID,VK_VERSION_MAJOR(properties.apiVersion),
+        VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),properties.driverVersion);
     volkLoadDevice(device);
     dedicated_requirements = app.apiVersion >= VK_API_VERSION_1_1 &&
                              properties.apiVersion >= VK_API_VERSION_1_1 && vkGetImageMemoryRequirements2;

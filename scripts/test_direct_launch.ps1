@@ -16,12 +16,13 @@ using System.IO;
 class Recorder {
     public static void Main(string[] args) {
         File.WriteAllLines("received.txt",args);
+        File.WriteAllText("gpu.txt",Environment.GetEnvironmentVariable("USMPROJECT_GPU") ?? "");
         System.Threading.Thread.Sleep(200);
         File.WriteAllText("returned.txt","ok");
     }
 }
 '@
-function Test-DirectMode([string]$Mode,[int]$Expected,[string]$Picture){
+function Test-DirectMode([string]$Mode,[int]$Expected,[string]$Picture,[string]$Gpu='auto'){
     $stdout=Join-Path $bin 'received.txt'
     $done=Join-Path $bin 'returned.txt'
     [IO.File]::WriteAllText($stdout,'')
@@ -33,6 +34,7 @@ function Test-DirectMode([string]$Mode,[int]$Expected,[string]$Picture){
     if($p.ExitCode -ne $Expected){throw "$Mode exit $($p.ExitCode)"}
     $received=[IO.File]::ReadAllLines($stdout)
     if($Expected -eq 0){
+        if([IO.File]::ReadAllText("$bin\gpu.txt") -ne $Gpu){throw "Incorrect GPU preference for $Mode"}
         $packs=Join-Path (Get-Item -LiteralPath $Game).FullName 'Data\packs\pc'
         if($received[1] -ne $packs -or !(($received -join ' ').Contains("--renderer vulkan $Picture --language ")) -or
            $received -notcontains '--mods-dir' -or [IO.File]::ReadAllText($done) -ne 'ok'){throw "Incorrect launch for $Mode"}
@@ -44,6 +46,12 @@ if(!$originalOnly){
     & "$root\launcher\build.ps1" -Destination $work -GameRoot $Game
     Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture'
     Test-DirectMode '--original' 0 '--retail-ui --picture 0'
+    [void][IO.Directory]::CreateDirectory("$work\.launcher")
+    [IO.File]::WriteAllText("$work\.launcher\gpu-preference.txt","nvidia")
+    Test-DirectMode '--original' 0 '--retail-ui --picture 0' 'nvidia'
+    Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture' 'nvidia'
+    [IO.File]::WriteAllText("$work\.launcher\gpu-preference.txt","not-a-gpu")
+    Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture'
     Test-DirectMode '--remaster --original' 3 ''
 }
 & "$root\launcher\build.ps1" -Original -Destination $work -GameRoot $Game

@@ -48,7 +48,12 @@ public:
     void release_game_scene();
     bool upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget, std::size_t max_images = 48);
     std::optional<std::array<unsigned char,16>> nvidia_uuid() const;
-    struct AdapterInfo { std::uint32_t vendor = 0, device = 0, driver = 0; };
+    struct AdapterInfo {
+        std::uint32_t vendor = 0, device = 0, driver = 0;
+        const char* type = "unknown";
+        unsigned count = 0;
+        bool fallback = false;
+    };
     AdapterInfo adapter_info() const;
     // `prepared` holds the first vertices and indices of a scene of
     // `vertex_count` vertices; the rest are the frame's dynamic vertices.

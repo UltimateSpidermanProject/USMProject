@@ -28924,7 +28924,7 @@ struct App {
     void restart_edition(bool remaster) {
         const auto previous = options;
         options.remaster_edition = remaster;
-        if (remaster && !options.picture) options.picture = 3;
+        if (remaster && !options.picture) options.picture = 1;  // Match the launcher default on an edition switch.
         if (remaster) {
             options.remaster_ui = true;
             if (!options.interfaces.any()) options.interfaces = {};
@@ -30456,8 +30456,16 @@ struct App {
         else if (city && city->igc) mode = "cinematic";
         else if (const auto* state = script_state(); state && state->cut_load) mode = "loading";
         const auto* mission = city && city->campaign ? city->campaign->chapter->script : "";
-        return {mode,mission,width,height,picture_level(),options.picture_scale,options.msaa,options.fps_limit,
-                options.vsync,city && city->venom,options.remaster_edition};
+        unsigned samples=options.msaa;
+        bool vsync=options.vsync;
+#ifdef OPENUSM_HAS_VULKAN
+        if (vulkan_view) {
+            samples=vulkan_view->active_samples();
+            vsync=vulkan_view->vsync_active();
+        }
+#endif
+        return {mode,mission,width,height,picture_level(),options.picture_scale,samples,options.fps_limit,
+                vsync,city && city->venom,options.remaster_edition};
     }
 
     bool render_with_capture(const std::wstring& destination,std::chrono::steady_clock::time_point started) {
@@ -52684,7 +52692,7 @@ int run(HINSTANCE instance) {
 #ifdef OPENUSM_HAS_VULKAN
             if (app.vulkan_view) {
                 const auto info = app.vulkan_view->adapter_info();
-                adapter = {info.vendor,info.device,info.driver};
+                adapter = {info.vendor,info.device,info.driver,info.type,info.count,info.fallback};
             }
 #endif
             app.performance_capture.start(usm_report::home(),options.vulkan,adapter);

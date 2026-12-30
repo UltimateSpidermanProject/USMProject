@@ -1028,7 +1028,13 @@
         if (s.textures.empty() || s.textures.size() > texture_limit || !s.scene_index_bytes) return false;
         const auto& e = f.enhanced;
         drawn_frame = &f;
-        const auto gpu_ms = read_stamps(e.automatic_scale);
+        double* captured=nullptr;
+        if (g_cost_parts) {
+            const auto slot=g_cost_parts->find("enhanced_gpu_ms");
+            if (slot!=g_cost_parts->end()) captured=&slot->second;
+        }
+        const auto gpu_ms = read_stamps(e.automatic_scale || captured);
+        if (captured) *captured=gpu_ms;
         s.frame_timing_probe.other("read_stamps");
         resize(frame_budget.scale(e,gpu_ms),e);
         s.frame_timing_probe.other("resize");

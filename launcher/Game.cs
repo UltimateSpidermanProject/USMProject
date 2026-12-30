@@ -32,6 +32,20 @@ internal static class Game {
     internal static readonly string Diagnostics=Path.Combine(Home,"Diagnostics");
     internal static readonly string PerformanceReport=Path.Combine(Diagnostics,"USMProject-Performance.jsonl");
     internal static readonly string PerformanceOptIn=Path.Combine(Cache,"capture-performance");
+    static readonly string GpuFile=Path.Combine(Cache,"gpu-preference.txt");
+    internal static readonly string[] GpuChoices={"auto","nvidia","amd","intel","integrated","system"};
+    internal static int GpuChoice(){
+        try {
+            if(File.Exists(GpuFile)){
+                var choice=File.ReadAllText(GpuFile).Trim().ToLowerInvariant();
+                return Math.Max(0,Array.IndexOf(GpuChoices,choice));
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        return 0;
+    }
+    internal static void SaveGpuChoice(int index){
+        Save(GpuFile,GpuChoices[index]);
+    }
     internal static Process Running;
     // Windows can terminate a process before its exception filter runs (e.g. heap corruption).
     // Keep only the child handle after the window closes. Never upload reports.
@@ -201,6 +215,7 @@ internal static class Game {
         var start=new ProcessStartInfo(Viewer,args){WorkingDirectory=Bin,UseShellExecute=false,CreateNoWindow=true};
         foreach(string k in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
             if(k.StartsWith("OPENUSM_",StringComparison.OrdinalIgnoreCase))start.EnvironmentVariables.Remove(k);
+        start.EnvironmentVariables["USMPROJECT_GPU"]=GpuChoices[GpuChoice()];
         return start;
     }
     internal static void Launch(Inspection result,bool remaster,bool safeGraphics) {

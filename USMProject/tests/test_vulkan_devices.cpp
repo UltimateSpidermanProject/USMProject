@@ -145,3 +145,63 @@ OPENUSM_TEST(VulkanDevices, second_instance_cannot_trigger_a_restart_loop) {
     CHECK_EQ(attempts,10);
     CHECK_EQ(restarts,1);
 }
+
+namespace {
+using namespace openusm::render;
+const VulkanCandidate rtx{gpu,VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,0x10de,1};
+const VulkanCandidate igpu{other,VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,0x1002,0};
+}
+
+OPENUSM_TEST(VulkanDevices, hybrid_laptops_choose_discrete_in_either_order) {
+    for (auto vendor : {0x1002u,0x8086u}) {
+        for (bool reverse : {false,true}) {
+            auto integrated=igpu;
+            integrated.vendor=vendor;
+            std::vector<VulkanCandidate> list{integrated,rtx};
+            if (reverse) std::reverse(list.begin(),list.end());
+            unsigned attempts=0;
+            CHECK_TRUE(select_vulkan_device(list,gpu_preference("auto"),[&](const auto& c) {
+                ++attempts;
+                CHECK_TRUE(c.handle==gpu);
+                return true;
+            }));
+            CHECK_EQ(attempts,1u);
+        }
+    }
+}
+OPENUSM_TEST(VulkanDevices, fallback_on_incompatible_gpu_and_no_compatible_gpu) {
+    std::vector<VulkanCandidate> list{igpu,rtx};
+    unsigned attempts=0;
+    CHECK_TRUE(select_vulkan_device(list,gpu_preference("nvidia"),[&](const auto& c) {
+        ++attempts;
+        return c.handle==other;
+    }));
+    CHECK_EQ(attempts,2u);
+    CHECK_TRUE(!matches_gpu(igpu,gpu_preference("nvidia")));
+    CHECK_TRUE(!select_vulkan_device(list,GpuPreference::Auto,[](const auto&){return false;}));
+}
+OPENUSM_TEST(VulkanDevices, preference_preserves_ties_and_unavailable_vendor_falls_back) {
+    auto d2=rtx;
+    d2.vendor=0x1002;
+    d2.index=2;
+    const auto first=[&](const char* pref) {
+        std::vector<VulkanCandidate> list{igpu,d2,rtx};
+        unsigned id=9;
+        select_vulkan_device(list,gpu_preference(pref),[&](const auto& c){id=c.index;return true;});
+        return id;
+    };
+    CHECK_EQ(first("nvidia"),1u);
+    CHECK_EQ(first("amd"),2u);
+    CHECK_EQ(first("intel"),2u);
+    CHECK_EQ(first("integrated"),0u);
+    CHECK_EQ(first("system"),0u);
+    CHECK_EQ(first("invalid"),2u);
+    CHECK_EQ(first("auto"),2u);
+}
+OPENUSM_TEST(VulkanDevices, never_prefer_cpu_over_hardware_in_auto) {
+    auto cpu=rtx;
+    cpu.type=VK_PHYSICAL_DEVICE_TYPE_CPU;
+    std::vector<VulkanCandidate> list{cpu,igpu};
+    CHECK_TRUE(select_vulkan_device(list,GpuPreference::Auto,[](const auto& c){return c.handle==other;}));
+    CHECK_TRUE(list.front().handle==other);
+}

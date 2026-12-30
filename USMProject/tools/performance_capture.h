@@ -22,10 +22,10 @@ class PerformanceCapture {
     static constexpr double kWindowMs = 8000;
     static constexpr std::array<double,13> kFrameLimits{
         4,8,12,16.67,20,25,33.33,40,50,67,100,200,500};
-    static constexpr std::array<const char*,17> kStages{
+    static constexpr std::array<const char*,22> kStages{
         "read_pack","districts","compose","apply_scene","wait_for_stream",
         "spawn_actor","scripts","people","traffic","pad_poll","pad_discover","gpu_wait","present",
-        "movie_audio","movie_decode","cut_apply","cut_exit"};
+        "movie_audio","movie_decode","cut_apply","cut_exit","gpu_submit","scene_upload","bounds","hud","volumes"};
 
 public:
     struct Settings {
@@ -39,7 +39,12 @@ public:
                 vsync == b.vsync && venom == b.venom && remaster == b.remaster;
         }
     };
-    struct Adapter { unsigned vendor = 0, device = 0, driver = 0; };
+    struct Adapter {
+        unsigned vendor = 0, device = 0, driver = 0;
+        const char* type = "unknown";
+        unsigned count = 0;
+        bool fallback = false;
+    };
 
     ~PerformanceCapture() {
         if (!work_) return;
@@ -82,6 +87,9 @@ public:
         sample_.settings = settings;
         sample_.foreground = foreground;
         if (!sample_.frames) window_start_ = now;
+        // The enhanced pass supplies the previous completed GPU interval,
+        // separate from CPU scopes and waits. No query is added to a frame.
+        costs_["enhanced_gpu_ms"] = 0;
         g_cost_parts = &costs_;
     }
 
@@ -100,6 +108,12 @@ public:
                 sample_.stage_peak[i] = std::max(sample_.stage_peak[i],static_cast<unsigned>(std::ceil(at->second)));
                 at->second = 0;
             }
+        }
+        const double gpu=costs_["enhanced_gpu_ms"];
+        if (gpu>0 && std::isfinite(gpu)) {
+            sample_.gpu_sum+=gpu;
+            sample_.gpu_peak=std::max(sample_.gpu_peak,gpu);
+            ++sample_.gpu_samples;
         }
         sample_.max_render = std::max(sample_.max_render,static_cast<unsigned>(std::ceil(ms(render_started,now))));
         if (!presented) return;
@@ -125,7 +139,8 @@ private:
         bool foreground = true;
         std::array<unsigned,kFrameLimits.size()+1> gaps{};
         std::array<unsigned,kStages.size()> stage_peak{};
-        double sum = 0;
+        double sum = 0, gpu_sum = 0, gpu_peak = 0;
+        unsigned gpu_samples = 0;
         unsigned frames = 0, intervals = 0, offset = 0, max_gap = 0, max_render = 0, over50 = 0, over100 = 0;
         double percentile95() const {
             const auto rank = (intervals*95+99)/100;
@@ -177,6 +192,8 @@ private:
             out << R"({"schema":1,"build":")" USMPROJECT_VERSION R"(","renderer":")"
                 << (vulkan_ ? "Vulkan" : "D3D9") << R"(","gpu_vendor":)" << adapter_.vendor
                 << R"(,"gpu_device":)" << adapter_.device << R"(,"gpu_driver_raw":)" << adapter_.driver
+                << R"(,"gpu_type":")" << adapter_.type << R"(","gpu_count":)" << adapter_.count
+                << R"(,"gpu_preference_fallback":)" << (adapter_.fallback ? "true" : "false")
                 << R"(,"logical_cpus":)" << cores_ << R"(,"ram_mib":)" << ram_ << "}\n";
             out << std::fixed << std::setprecision(2);
             for (std::size_t i = 0; i < writing_size_; ++i) {
@@ -193,6 +210,9 @@ private:
                     << R"(,"mean_ms":)" << (w.intervals ? w.sum/w.intervals : 0)
                     << R"(,"p95_ms_upper":)" << w.percentile95() << R"(,"max_gap_ms":)" << w.max_gap
                     << R"(,"max_render_ms":)" << w.max_render << R"(,"over_50ms":)" << w.over50
+                    << R"(,"enhanced_gpu_samples":)" << w.gpu_samples
+                    << R"(,"enhanced_gpu_mean_ms":)" << (w.gpu_samples ? w.gpu_sum/w.gpu_samples : 0)
+                    << R"(,"enhanced_gpu_peak_ms":)" << w.gpu_peak
                     << R"(,"over_100ms":)" << w.over100 << R"(,"stage_peak_ms":{)";
                 for (std::size_t j = 0; j < kStages.size(); ++j) {
                     if (j) out << ',';

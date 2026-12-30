@@ -6,6 +6,18 @@ Start the game from the launcher. **Diagnostics > Open logs** opens the local `D
 - **Stutter or unexpected behavior** — Sort by date and open the latest `USMProject-<process ID>.txt`. Each run starts a new report or replaces the one with a reused process ID. You can remove old reports after closing the game.
 - **What to include** — Add the mission or location, what you did just before the problem, how often it happens and whether it still happens without mods. Review the text before posting it. Keep saves and original game files private.
 
+## Choose a GPU on hybrid laptops
+
+Open **Diagnostics** in the launcher. **Last GPU** reads the latest game log. The GPU shown here can differ from the adapter connected to the laptop screen. Pick **GPU on next launch**, close the game if it is running, then start either edition.
+
+- **Auto** prefers a compatible dedicated GPU. It works with NVIDIA, AMD and Intel and also supports computers with integrated graphics only.
+- **NVIDIA**, **AMD** and **Intel** prefer that vendor. **Integrated** prefers a built-in GPU. **System order** uses the first compatible device in Vulkan's list.
+- The preference lives in `.launcher/gpu-preference.txt`. Direct game launches accept `USMPROJECT_GPU` with `auto`, `nvidia`, `amd`, `intel`, `integrated` or `system`. The launcher supplies its own selection to the game process.
+
+Check the latest log for `Vulkan: candidate=`, `Vulkan: selected=` and `GPU=`. If a requested GPU is missing or unusable, the game tries another compatible adapter and reports `fallback=1`. An adapter missing from the Vulkan list cannot be selected by the game. Include these lines in a report. Leave both adapters enabled.
+
+For slow gameplay, compare at least 15 seconds of active play to a separate pause window in the same session. The pause menu may reuse a cached scene. The optional capture includes GPU type, number of Vulkan adapters and whether an explicit preference fell back. MSAA and VSync describe the active Vulkan presentation settings.
+
 ## Share a performance capture
 
 Open **Diagnostics**, enable **Record performance on launch**, and start Original or Remaster. Reproduce the slowdown and reopen Diagnostics. **Copy report and open GitHub** copies the preview and opens the project's performance form. Paste the capture into the form, describe the slowdown, then submit it. The issue is public.
@@ -13,6 +25,8 @@ Open **Diagnostics**, enable **Record performance on launch**, and start Origina
 The optional capture keeps a rolling set of up to 32 short activity windows. It records the build, edition, renderer, GPU vendor and device IDs, raw driver version, CPU count, memory, mission, activity, resolution, graphics settings and frame timing. It includes the time spent on known stages such as streaming, actor loading, movie decoding and presentation. The capture excludes usernames, paths, saves, input, screenshots, unique device identifiers and mod names. Recording is off until enabled. Turning it off applies to future launches. The game writes the report locally in the background and sends no data.
 
 The frame timing fields describe intervals between presented frames. `p95_ms_upper` is the upper bound of the timing bucket that contains the 95th percentile. `max_render_ms` measures time spent inside a render attempt. `stage_peak_ms` reports peak main-thread time per scope. A scale value of zero means automatic. To compare a stutter with and without window focus, leave the game visible in both cases. The report puts focused and unfocused frames in separate windows using the foreground field and omits time spent minimized. Compare matching activities and settings. A prerecorded movie can intentionally present fewer frames per second than gameplay.
+
+In Remaster, `enhanced_gpu_mean_ms` and `enhanced_gpu_peak_ms` measure the enhanced rendering pass using GPU timestamps from the previous completed draw. They exclude presentation, the CPU simulation and the frame limiter. A window at a scene transition can include the last draw of the previous scene. If `enhanced_gpu_samples` is zero, no measurement was available. Compare sustained windows. A large `gpu_wait` on its own is a CPU wait and does not measure how much time the GPU spent shading.
 
 ## Reading a report
 
