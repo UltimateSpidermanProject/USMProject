@@ -578,8 +578,8 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     surface_info.hinstance = GetModuleHandleW(nullptr);
     surface_info.hwnd = hwnd;
     check(vkCreateWin32SurfaceKHR(instance,&surface_info,nullptr,&surface),"Create Vulkan Win32 surface");
-    const auto* requested=std::getenv("USMPROJECT_GPU");
-    const auto pref=gpu_preference(requested ? requested : "");
+    const auto* gpu_request=std::getenv("USMPROJECT_GPU");
+    const auto pref=gpu_preference(gpu_request ? gpu_request : "");
     std::vector<VulkanCandidate> choices;
     std::vector<VkPhysicalDeviceProperties> details(devices.size());
     for (std::uint32_t i=0;i<devices.size();++i) {
@@ -641,7 +641,7 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     }
     const auto& properties=details[chosen.index];
     usm_report::line("Vulkan: selected=%u type=%s preference=%s fallback=%d",chosen.index,
-        gpu_type(chosen.type),pref==GpuPreference::Auto ? "auto" : requested,!matches_gpu(chosen,pref));
+        gpu_type(chosen.type),pref==GpuPreference::Auto ? "auto" : gpu_request,!matches_gpu(chosen,pref));
     adapter = {properties.vendorID,properties.deviceID,properties.driverVersion,gpu_type(properties.deviceType),
                static_cast<unsigned>(devices.size()),!matches_gpu(chosen,pref)};
     if (properties.vendorID==0x10de && app.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
