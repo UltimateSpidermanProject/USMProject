@@ -63,6 +63,9 @@ jobs:
       - name: Launcher controller navigation
         shell: powershell
         run: scripts\test_launcher_pad.ps1
+      - name: Launcher GPU selection
+        shell: powershell
+        run: scripts\test_gpu_picker.ps1
       - name: Unit tests
         shell: powershell
         run: scripts\test.ps1

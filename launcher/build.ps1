@@ -13,7 +13,7 @@ if($Original -or (Test-Path -LiteralPath (Join-Path $Destination 'USMProject\too
 $opts+=@('/r:System.IO.Compression.dll',"/resource:$PSScriptRoot\version.txt,version.txt","/resource:$PSScriptRoot\update-files.txt,update-files.txt","/resource:$PSScriptRoot\update-public.xml,updates.xml")
 # The verified launcher carries the two source repair files.
 $opts+=@("/resource:$PSScriptRoot\..\BUILD.bat,BUILD.bat","/resource:$PSScriptRoot\..\scripts\build_windows.ps1,build_windows.ps1","$PSScriptRoot\BuildRepair.cs")
-$opts+=@("$PSScriptRoot\LauncherPad.cs","$PSScriptRoot\ProjectPaths.cs")
+$opts+=@("$PSScriptRoot\LauncherPad.cs","$PSScriptRoot\ProjectPaths.cs","$PSScriptRoot\GpuAdapter.cs")
 if($MigrationRoot){
     if(!$Portable){throw 'Only the v1 transition package can include the movie runtime.'}
     # v1 accepts exactly 21 files. Its signed launcher carries the seven

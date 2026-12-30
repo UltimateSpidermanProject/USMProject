@@ -205,3 +205,69 @@ OPENUSM_TEST(VulkanDevices, never_prefer_cpu_over_hardware_in_auto) {
     CHECK_TRUE(select_vulkan_device(list,GpuPreference::Auto,[](const auto& c){return c.handle==other;}));
     CHECK_TRUE(list.front().handle==other);
 }
+
+OPENUSM_TEST(VulkanDevices, uuid_selects_the_same_card_after_reordering_identical_models) {
+    auto second=rtx;
+    second.handle=other;
+    std::vector<VulkanCandidate> list{rtx,second};
+    list[0].uuid.front()=1;
+    list[1].uuid.front()=0xab;
+    list[1].uuid.back()=0xcd;
+    identify_vulkan_devices(list);
+    CHECK_TRUE(list[1].id=="vk-ab0000000000000000000000000000cd");
+    const auto saved=gpu_preference(list[1].id);
+    for (unsigned i=0;i<2;++i) {
+        list[0].index=0;
+        list[1].index=1;
+        identify_vulkan_devices(list);
+        auto trial=list;
+        CHECK_TRUE(select_vulkan_device(trial,saved,[](const auto&){return true;}));
+        CHECK_TRUE(trial.front().handle==other);
+        CHECK_TRUE(matches_gpu(trial.front(),saved));
+        std::reverse(list.begin(),list.end());
+    }
+}
+
+OPENUSM_TEST(VulkanDevices, old_drivers_and_duplicate_uuids_use_model_relative_ordinals) {
+    auto card=rtx;
+    card.device=0x1f06;
+    auto second=card;
+    second.handle=other;
+    for (unsigned value : {0u,1u}) {
+        card.uuid[0]=second.uuid[0]=static_cast<std::uint8_t>(value);
+        std::vector<VulkanCandidate> list{igpu,card,rtx,second};
+        identify_vulkan_devices(list);
+        CHECK_TRUE(list[1].id=="pci-000010de-00001f06-0");
+        CHECK_TRUE(list[3].id=="pci-000010de-00001f06-1");
+        const auto saved=gpu_preference(list[3].id);
+        CHECK_TRUE(select_vulkan_device(list,saved,[](const auto&){return true;}));
+        CHECK_TRUE(matches_gpu(list.front(),saved));
+        CHECK_TRUE(list.front().handle==other && list.front().device==card.device);
+    }
+}
+
+OPENUSM_TEST(VulkanDevices, exact_choice_overrides_dedicated_and_falls_back_when_unavailable) {
+    std::vector<VulkanCandidate> list{rtx,igpu};
+    list[1].uuid[0]=2;
+    identify_vulkan_devices(list);
+    const auto saved=gpu_preference(list[1].id);
+    unsigned attempts=0;
+    CHECK_TRUE(select_vulkan_device(list,saved,[&](const auto& c){
+        if (!attempts++) CHECK_TRUE(c.handle==other);
+        return c.handle==gpu;
+    }));
+    CHECK_EQ(attempts,2u);
+    CHECK_TRUE(!matches_gpu(list.back(),saved));
+    const auto missing=gpu_preference("vk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    CHECK_TRUE(select_vulkan_device(list,missing,[](const auto&){return true;}));
+    CHECK_TRUE(list.front().handle==gpu);
+    CHECK_TRUE(!matches_gpu(list.front(),missing));
+}
+
+OPENUSM_TEST(VulkanDevices, malformed_keys_fall_back_to_auto) {
+    for (const auto* value : {"vk-", "vk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag",
+                              "pci-000010de-00001f06-", "pci-000010de-00001f06-X",
+                              "pci-000010de-00001f06-01", "pci-000010de-00001f06-128", "gpu:1"}) {
+        CHECK_TRUE(gpu_preference(value).mode==GpuPreference::Auto);
+    }
+}

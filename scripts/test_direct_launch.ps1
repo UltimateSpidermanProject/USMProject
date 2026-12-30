@@ -34,7 +34,7 @@ function Test-DirectMode([string]$Mode,[int]$Expected,[string]$Picture,[string]$
     if($p.ExitCode -ne $Expected){throw "$Mode exit $($p.ExitCode)"}
     $received=[IO.File]::ReadAllLines($stdout)
     if($Expected -eq 0){
-        if([IO.File]::ReadAllText("$bin\gpu.txt") -ne $Gpu){throw "Incorrect GPU preference for $Mode"}
+        if([IO.File]::ReadAllText("$bin\gpu.txt") -cne $Gpu){throw "Incorrect GPU preference for $Mode"}
         $packs=Join-Path (Get-Item -LiteralPath $Game).FullName 'Data\packs\pc'
         if($received[1] -ne $packs -or !(($received -join ' ').Contains("--renderer vulkan $Picture --language ")) -or
            $received -notcontains '--mods-dir' -or [IO.File]::ReadAllText($done) -ne 'ok'){throw "Incorrect launch for $Mode"}
@@ -42,18 +42,29 @@ function Test-DirectMode([string]$Mode,[int]$Expected,[string]$Picture,[string]$
     Write-Output "PASS $Mode ($Expected)"
 }
 $originalOnly=!(Test-Path -LiteralPath "$root\USMProject\tools\remaster_viewer.inl")
+$gpuFile=Join-Path $work '.launcher\gpu-preference.txt'
+$exact='vk-0123456789abcdef0123456789abcdef'
+[void][IO.Directory]::CreateDirectory("$work\.launcher")
 if(!$originalOnly){
     & "$root\launcher\build.ps1" -Destination $work -GameRoot $Game
     Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture'
     Test-DirectMode '--original' 0 '--retail-ui --picture 0'
-    [void][IO.Directory]::CreateDirectory("$work\.launcher")
-    [IO.File]::WriteAllText("$work\.launcher\gpu-preference.txt","nvidia")
+    [IO.File]::WriteAllText($gpuFile,"nvidia")
     Test-DirectMode '--original' 0 '--retail-ui --picture 0' 'nvidia'
     Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture' 'nvidia'
-    [IO.File]::WriteAllText("$work\.launcher\gpu-preference.txt","not-a-gpu")
+    [IO.File]::WriteAllText($gpuFile,$exact)
+    Test-DirectMode '--original' 0 '--retail-ui --picture 0' $exact
+    Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture' $exact
+    $pci='pci-000010de-00001f06-0'
+    [IO.File]::WriteAllText($gpuFile,$pci)
+    Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture' $pci
+    [IO.File]::WriteAllText($gpuFile,"$exact-extra")
     Test-DirectMode '--remaster' 0 '--remaster-ui --balanced-picture'
     Test-DirectMode '--remaster --original' 3 ''
 }
 & "$root\launcher\build.ps1" -Original -Destination $work -GameRoot $Game
+[IO.File]::WriteAllText($gpuFile,'not-a-gpu')
 Test-DirectMode '--original' 0 '--retail-ui --picture 0'
+[IO.File]::WriteAllText($gpuFile,$exact)
+Test-DirectMode '--original' 0 '--retail-ui --picture 0' $exact
 Test-DirectMode '--remaster' 5 ''

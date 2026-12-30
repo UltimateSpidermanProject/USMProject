@@ -35,6 +35,8 @@ public:
         std::optional<TextureKey> key; // Stable across scene updates for immutable images.
         bool mipmapped=false; // Only textures used exclusively by buildings.
     };
+    // Launcher probe. Enumerates display-capable adapters without creating a window.
+    static void list_gpus();
     explicit VulkanViewport(HWND window, bool enhanced=true, bool safe=false);
     ~VulkanViewport();
     // U11: the buffers of a scene that is still being composed. Any thread may

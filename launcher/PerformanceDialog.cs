@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace USMProject {
@@ -17,12 +19,12 @@ internal sealed class PerformanceDialog:Form {
     };
 
     static readonly string[][] GpuText={
-        new[]{"GPU on next launch","Auto (dedicated first)","Integrated","System order","Last GPU"},
-        new[]{"GPU au prochain lancement","Auto (GPU d\u00e9di\u00e9 en priorit\u00e9)","Int\u00e9gr\u00e9","Ordre du syst\u00e8me","Dernier GPU"},
-        new[]{"GPU beim n\u00e4chsten Start","Auto (dedizierte GPU zuerst)","Integriert","Systemreihenfolge","Letzte GPU"},
-        new[]{"GPU en el pr\u00f3ximo inicio","Auto (primero la dedicada)","Integrada","Orden del sistema","\u00daltima GPU"},
-        new[]{"GPU al prossimo avvio","Auto (prima la dedicata)","Integrata","Ordine di sistema","Ultima GPU"},
-        new[]{"GPU na pr\u00f3xima inicializa\u00e7\u00e3o","Auto (priorizar dedicada)","Integrada","Ordem do sistema","\u00daltima GPU"}
+        new[]{"GPU on next launch","Auto (dedicated first)","Last GPU","Detecting GPUs…","No Vulkan GPUs detected. Reopen Diagnostics to retry.","Saved GPU unavailable. Auto will be used until it reconnects."},
+        new[]{"GPU au prochain lancement","Auto (GPU dédié en priorité)","Dernier GPU","Détection des GPU…","Aucun GPU Vulkan détecté. Rouvrez Diagnostics pour réessayer.","GPU enregistré indisponible. Mode automatique en attendant son retour."},
+        new[]{"GPU beim nächsten Start","Auto (dedizierte GPU zuerst)","Letzte GPU","GPUs werden erkannt…","Keine Vulkan-GPU erkannt. Öffne die Diagnose erneut.","Gespeicherte GPU nicht verfügbar. Bis zur Rückkehr gilt die automatische Auswahl."},
+        new[]{"GPU en el próximo inicio","Auto (primero la dedicada)","Última GPU","Detectando GPU…","No se detectaron GPU Vulkan. Volvé a abrir Diagnóstico para reintentar.","La GPU guardada no está disponible. Se usará Auto hasta que vuelva a conectarse."},
+        new[]{"GPU al prossimo avvio","Auto (prima la dedicata)","Ultima GPU","Rilevamento GPU…","Nessuna GPU Vulkan rilevata. Riapri Diagnostica per riprovare.","GPU salvata non disponibile. Selezione automatica fino alla riconnessione."},
+        new[]{"GPU na próxima inicialização","Auto (priorizar dedicada)","Última GPU","Detectando GPUs…","Nenhuma GPU Vulkan detectada. Reabra o Diagnóstico para tentar novamente.","GPU salva indisponível. A seleção será automática até a reconexão."}
     };
     // The game owns Vulkan. Show its most recent startup record rather than
     // inferring which card rendered the session from Windows monitor data.
@@ -69,15 +71,18 @@ internal sealed class PerformanceDialog:Form {
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(layout);
         var g=GpuText[Words.Current];
-        var row=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=false};
+        var row=new TableLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         row.Controls.Add(new Label{Text=g[0],AutoSize=true,Margin=new Padding(0,5,12,0)});
-        var gpu=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=256};
-        gpu.Items.AddRange(new object[]{g[1],"NVIDIA","AMD","Intel",g[2],g[3]});
-        gpu.SelectedIndex=Game.GpuChoice();
+        var gpu=new ComboBox{Name="GpuPicker",AccessibleName=g[0],DropDownStyle=ComboBoxStyle.DropDownList,
+            Dock=DockStyle.Fill,Enabled=false};
+        gpu.Items.Add(g[3]);
+        gpu.SelectedIndex=0;
         row.Controls.Add(gpu);
         layout.Controls.Add(row);
         var last=LastGpu();
-        layout.Controls.Add(new Label{AutoSize=true,Text=g[4]+"    "+(last.Length==0?"\u2014":last),
+        layout.Controls.Add(new Label{AutoSize=true,Text=g[2]+"    "+(last.Length==0?"\u2014":last),
             UseMnemonic=false,Margin=new Padding(3,0,3,10),ForeColor=Color.FromArgb(127,221,255)});
         var record=new CheckBox{Text=words[0],AutoSize=true,Checked=File.Exists(Game.PerformanceOptIn)};
         layout.Controls.Add(record);
@@ -96,12 +101,36 @@ internal sealed class PerformanceDialog:Form {
         var close=new Button{Text=words[5],AutoSize=true,DialogResult=DialogResult.Cancel};
         buttons.Controls.AddRange(new Control[]{logs,share,close});
         CancelButton=close;
+        var devices=new List<GpuAdapter>();
+        Shown+=async (sender,eventArgs)=>{
+            try {
+                devices=await Task.Run(()=>GpuAdapter.Enumerate());
+            }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
+             catch(IOException){}catch(UnauthorizedAccessException){}catch(AggregateException){}
+            if(IsDisposed || Disposing || !Visible)return;
+            gpu.BeginUpdate();
+            gpu.Items.Clear();
+            gpu.Items.Add(g[1]);
+            int width=gpu.Width;
+            foreach(var adapter in devices){
+                gpu.Items.Add(adapter);
+                width=Math.Max(width,TextRenderer.MeasureText(adapter.ToString(),gpu.Font).Width+32);
+            }
+            gpu.DropDownWidth=Math.Min(width,Screen.FromControl(this).WorkingArea.Width);
+            string saved=Game.GpuChoice();
+            gpu.SelectedIndex=GpuAdapter.SelectedIndex(devices,saved);
+            gpu.EndUpdate();
+            gpu.Enabled=true;
+            if(devices.Count==0)status.Text=g[4];
+            else if(gpu.SelectedIndex==0 && saved!="auto")status.Text=g[5];
+        };
         gpu.SelectionChangeCommitted+=(sender,eventArgs)=>{
             try {
-                Game.SaveGpuChoice(gpu.SelectedIndex);
+                var selected=gpu.SelectedItem as GpuAdapter;
+                Game.SaveGpuChoice(selected==null?"auto":selected.Id);
                 status.Text="";
             }catch(Exception error){
-                gpu.SelectedIndex=Game.GpuChoice();
+                gpu.SelectedIndex=GpuAdapter.SelectedIndex(devices,Game.GpuChoice());
                 status.Text=error.GetBaseException().Message;
             }
         };

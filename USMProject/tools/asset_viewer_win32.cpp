@@ -452,6 +452,7 @@ struct Options {
     MeshScope mesh_scope = MeshScope::kSingle;
     bool shaders = true;
     bool demo = false, hidden = false, validate_only = false, help = false, gui_idle = false;
+    bool list_gpus = false;
     bool city_test = false, city_venom = false, mission_test = false;
     bool vulkan = false, benchmark = false, level_lighting = true;
     bool frustum_culling = true;
@@ -550,6 +551,10 @@ Options arguments() {
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
     LocalFree(argv);
     Options o;
+    if (args.size()==1 && args.front()==L"--list-gpus") {
+        o.list_gpus=true;
+        return o;
+    }
     bool texture_mode_set = false, city_time_set = false;
     bool renderer_set = false, msaa_set = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -52526,6 +52531,14 @@ void draw_unlock_sheet(const std::filesystem::path& root, const std::filesystem:
 
 int run(HINSTANCE instance) {
     auto options = arguments();
+    if (options.list_gpus) {
+#ifdef OPENUSM_HAS_VULKAN
+        openusm::render::VulkanViewport::list_gpus();
+        return std::fflush(stdout)==0 ? 0 : 1;
+#else
+        return 1;
+#endif
+    }
     if (const char* const folder = std::getenv("OPENUSM_PROBE_UNLOCKS"); folder && !options.city_root.empty()) {
         draw_unlock_sheet(std::filesystem::absolute(options.city_root).lexically_normal(),folder,options.texture_mode);
         return 0;
@@ -52533,6 +52546,7 @@ int run(HINSTANCE instance) {
     if (options.help) {
         std::printf(
             "asset_viewer_win32 [--pack FILE --mesh-row N --mesh N]\n"
+            "  --list-gpus lists Vulkan adapters for the launcher and exits.\n"
             "  --pack FILE --mesh-row N --all-meshes | --pack FILE --all-pack-meshes\n"
             "  [--auto-texture | --no-texture | --texture-pack FILE --texture-row N]\n"
             "  [--anim-row N --clip N --skeleton-row N [--anim-pack FILE] [--skeleton-pack FILE] [--anim-frame N]]\n"

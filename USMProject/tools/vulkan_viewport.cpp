@@ -314,6 +314,13 @@ struct VulkanViewport::State {
 
     HWND output_window{};
     bool safe_graphics=false, popup_mode=false;
+    struct DeviceList {
+        std::uint32_t api_version;
+        bool surface2;
+        std::vector<VulkanCandidate> choices;
+        std::vector<VkPhysicalDeviceProperties> details;
+    };
+    DeviceList discover();
     void init(HWND hwnd,bool allow_enhanced,bool safe);
     VkResult open_adapter(const VkPhysicalDeviceProperties& properties,std::uint32_t api_version,
                           bool allow_enhanced,bool& can_enhance,bool& can_trace);
@@ -519,10 +526,7 @@ VkResult VulkanViewport::State::open_adapter(const VkPhysicalDeviceProperties& p
     return status;
 }
 
-void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
-    output_window=hwnd;
-    safe_graphics=safe;
-    usm_report::line("Vulkan: compatibility=%d request_enhanced=%d",safe,allow_enhanced);
+VulkanViewport::State::DeviceList VulkanViewport::State::discover() {
     check(volkInitialize(),"Load Vulkan runtime");
     auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
     app.pApplicationName = "USMProject";
@@ -574,52 +578,99 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
         create_instance();
         return true;
     });
+    DeviceList list{app.apiVersion,surface2,{},{}};
+    list.details.resize(devices.size());
+    for (std::uint32_t i=0;i<devices.size();++i) {
+        auto& p=list.details[i];
+        vkGetPhysicalDeviceProperties(devices[i],&p);
+        VulkanCandidate entry{devices[i],p.deviceType,p.vendorID,i,p.deviceID};
+        if (app.apiVersion>=VK_API_VERSION_1_1 && p.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
+            auto device_id=info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+            auto properties2=info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+            properties2.pNext=&device_id;
+            vkGetPhysicalDeviceProperties2(devices[i],&properties2);
+            std::copy_n(device_id.deviceUUID,entry.uuid.size(),entry.uuid.begin());
+        }
+        list.choices.push_back(entry);
+        usm_report::line("Vulkan: candidate=%u type=%s vendor=%04X device=%04X name=%s",
+                         i,gpu_type(p.deviceType),p.vendorID,p.deviceID,p.deviceName);
+    }
+    identify_vulkan_devices(list.choices);
+    return list;
+}
+
+namespace {
+bool supports_swapchain(VkPhysicalDevice candidate,std::vector<VkExtensionProperties>& extensions) {
+    std::uint32_t count=0;
+    check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&count,nullptr),"Count device extensions");
+    extensions.resize(count);
+    check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&count,extensions.data()),"List device extensions");
+    return std::any_of(extensions.begin(),extensions.end(),[](const auto& extension) {
+        return std::strcmp(extension.extensionName,VK_KHR_SWAPCHAIN_EXTENSION_NAME)==0;
+    });
+}
+
+std::optional<std::uint32_t> presentation_family(VkPhysicalDevice candidate,VkSurfaceKHR target) {
+    std::uint32_t families=0;
+    vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,nullptr);
+    std::vector<VkQueueFamilyProperties> properties(families);
+    vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,properties.data());
+    for (std::uint32_t i=0;i<families;++i) {
+        if (!(properties[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) continue;
+        VkBool32 presents=VK_FALSE;
+        if (target) check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate,i,target,&presents),"Query Vulkan present queue");
+        else if (vkGetPhysicalDeviceWin32PresentationSupportKHR)
+            presents=vkGetPhysicalDeviceWin32PresentationSupportKHR(candidate,i);
+        if (presents) return i;
+    }
+    return std::nullopt;
+}
+}  // namespace
+
+void VulkanViewport::list_gpus() {
+    auto probe=std::make_unique<State>();
+    const auto devices=probe->discover();
+    for (const auto& entry:devices.choices) {
+        if (entry.type==VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
+        std::vector<VkExtensionProperties> extensions;
+        if (!supports_swapchain(entry.handle,extensions) || !presentation_family(entry.handle,VK_NULL_HANDLE)) continue;
+        std::string name=devices.details[entry.index].deviceName;
+        for (auto& ch:name) if (static_cast<unsigned char>(ch)<32) ch=' ';
+        std::printf("USMPROJECT_GPU\t%s\t%s\t%04x\t%s\n",entry.id.c_str(),gpu_type(entry.type),
+                    static_cast<unsigned>(entry.vendor),name.c_str());
+    }
+}
+
+void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
+    output_window=hwnd;
+    safe_graphics=safe;
+    usm_report::line("Vulkan: compatibility=%d request_enhanced=%d",safe,allow_enhanced);
+    auto devices=discover();
     auto surface_info = info<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
     surface_info.hinstance = GetModuleHandleW(nullptr);
     surface_info.hwnd = hwnd;
     check(vkCreateWin32SurfaceKHR(instance,&surface_info,nullptr,&surface),"Create Vulkan Win32 surface");
     const auto* gpu_request=std::getenv("USMPROJECT_GPU");
     const auto pref=gpu_preference(gpu_request ? gpu_request : "");
-    std::vector<VulkanCandidate> choices;
-    std::vector<VkPhysicalDeviceProperties> details(devices.size());
-    for (std::uint32_t i=0;i<devices.size();++i) {
-        auto& p=details[i];
-        vkGetPhysicalDeviceProperties(devices[i],&p);
-        choices.push_back({devices[i],p.deviceType,p.vendorID,i});
-        usm_report::line("Vulkan: candidate=%u type=%s vendor=%04X device=%04X name=%s",
-                         i,gpu_type(p.deviceType),p.vendorID,p.deviceID,p.deviceName);
-    }
     bool can_enhance=false, can_trace=false;
     VulkanCandidate chosen{};
     VkResult last=VK_SUCCESS;
-    const bool selected=select_vulkan_device(choices,pref,[&](const VulkanCandidate& entry) {
+    const bool selected=select_vulkan_device(devices.choices,pref,[&](const VulkanCandidate& entry) {
         const auto candidate=entry.handle;
-        std::uint32_t extension_count = 0;
-        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,nullptr),"Count device extensions");
-        std::vector<VkExtensionProperties> extensions(extension_count);
-        check(vkEnumerateDeviceExtensionProperties(candidate,nullptr,&extension_count,extensions.data()),"List device extensions");
-        if (std::none_of(extensions.begin(),extensions.end(),[](const auto& extension) {
-                return std::strcmp(extension.extensionName,VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
-            })) {
+        std::vector<VkExtensionProperties> extensions;
+        if (!supports_swapchain(candidate,extensions)) {
             usm_report::line("Vulkan: skipping candidate=%u missing swapchain",entry.index);
             return false;
         }
-        std::uint32_t families = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,nullptr);
-        std::vector<VkQueueFamilyProperties> properties(families);
-        vkGetPhysicalDeviceQueueFamilyProperties(candidate,&families,properties.data());
-        for (std::uint32_t i = 0; i < families; ++i) {
-            VkBool32 presents = VK_FALSE;
-            check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate,i,surface,&presents),"Query Vulkan present queue");
-            if (!(properties[i].queueFlags&VK_QUEUE_GRAPHICS_BIT) || !presents) continue;
+        if (const auto index=presentation_family(candidate,surface)) {
             physical = candidate;
-            family = i;
-            avoid_exclusive = surface2 && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+            family = *index;
+            avoid_exclusive = devices.surface2 && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
                 return std::strcmp(e.extensionName,VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME) == 0;
             });
             depth_format=VK_FORMAT_UNDEFINED;
             has_stencil=false;
-            last=open_adapter(details[entry.index],app.apiVersion,allow_enhanced,can_enhance,can_trace);
+            last=open_adapter(devices.details[entry.index],devices.api_version,allow_enhanced,can_enhance,can_trace);
             if (last==VK_SUCCESS) {
                 chosen=entry;
                 return true;
@@ -639,24 +690,21 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
         check(last,"Create Vulkan device");
         throw std::runtime_error("Vulkan has no graphics queue that can present to this window");
     }
-    const auto& properties=details[chosen.index];
+    const auto& properties=devices.details[chosen.index];
+    // Stable hardware identifiers stay in the local preference and probe pipe.
+    const char* label=pref.mode==GpuPreference::Device ? "device" :
+                      pref.mode==GpuPreference::Auto ? "auto" : gpu_request;
     usm_report::line("Vulkan: selected=%u type=%s preference=%s fallback=%d",chosen.index,
-        gpu_type(chosen.type),pref==GpuPreference::Auto ? "auto" : gpu_request,!matches_gpu(chosen,pref));
+        gpu_type(chosen.type),label,!matches_gpu(chosen,pref));
     adapter = {properties.vendorID,properties.deviceID,properties.driverVersion,gpu_type(properties.deviceType),
-               static_cast<unsigned>(devices.size()),!matches_gpu(chosen,pref)};
-    if (properties.vendorID==0x10de && app.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
-        auto device_id=info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
-        auto properties2=info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
-        properties2.pNext=&device_id;
-        vkGetPhysicalDeviceProperties2(physical,&properties2);
-        nv_uuid.emplace();
-        std::copy_n(device_id.deviceUUID,nv_uuid->size(),nv_uuid->begin());
-    }
+               static_cast<unsigned>(devices.choices.size()),!matches_gpu(chosen,pref)};
+    if (properties.vendorID==0x10de && devices.api_version>=VK_API_VERSION_1_1 &&
+        properties.apiVersion>=VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) nv_uuid=chosen.uuid;
     usm_report::line("GPU=%s vendor=%04X device=%04X Vulkan=%u.%u.%u driver_raw=%u",
         properties.deviceName,properties.vendorID,properties.deviceID,VK_VERSION_MAJOR(properties.apiVersion),
         VK_VERSION_MINOR(properties.apiVersion),VK_VERSION_PATCH(properties.apiVersion),properties.driverVersion);
     volkLoadDevice(device);
-    dedicated_requirements = app.apiVersion >= VK_API_VERSION_1_1 &&
+    dedicated_requirements = devices.api_version >= VK_API_VERSION_1_1 &&
                              properties.apiVersion >= VK_API_VERSION_1_1 && vkGetImageMemoryRequirements2;
     vkGetDeviceQueue(device,family,0,&queue);
     std::printf("VULKAN_DEVICE name=%s api=%u.%u\n",properties.deviceName,

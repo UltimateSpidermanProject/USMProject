@@ -33,18 +33,22 @@ internal static class Game {
     internal static readonly string PerformanceReport=Path.Combine(Diagnostics,"USMProject-Performance.jsonl");
     internal static readonly string PerformanceOptIn=Path.Combine(Cache,"capture-performance");
     static readonly string GpuFile=Path.Combine(Cache,"gpu-preference.txt");
-    internal static readonly string[] GpuChoices={"auto","nvidia","amd","intel","integrated","system"};
-    internal static int GpuChoice(){
+    internal static string GpuChoice(){
         try {
-            if(File.Exists(GpuFile)){
+            if(File.Exists(GpuFile) && new FileInfo(GpuFile).Length<=128){
                 var choice=File.ReadAllText(GpuFile).Trim().ToLowerInvariant();
-                return Math.Max(0,Array.IndexOf(GpuChoices,choice));
+                if(GpuAdapter.IsDeviceId(choice))return choice;
+                // Continue to honor preferences saved by 1.10.1 on direct launches.
+                switch(choice){
+                    case "nvidia":case "amd":case "intel":case "integrated":case "system":return choice;
+                }
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}
-        return 0;
+        return "auto";
     }
-    internal static void SaveGpuChoice(int index){
-        Save(GpuFile,GpuChoices[index]);
+    internal static void SaveGpuChoice(string id){
+        if(id!="auto" && !GpuAdapter.IsDeviceId(id))throw new ArgumentException("Invalid GPU selection.");
+        Save(GpuFile,id);
     }
     internal static Process Running;
     // Windows can terminate a process before its exception filter runs (e.g. heap corruption).
@@ -215,7 +219,7 @@ internal static class Game {
         var start=new ProcessStartInfo(Viewer,args){WorkingDirectory=Bin,UseShellExecute=false,CreateNoWindow=true};
         foreach(string k in start.EnvironmentVariables.Keys.Cast<string>().ToArray())
             if(k.StartsWith("OPENUSM_",StringComparison.OrdinalIgnoreCase))start.EnvironmentVariables.Remove(k);
-        start.EnvironmentVariables["USMPROJECT_GPU"]=GpuChoices[GpuChoice()];
+        start.EnvironmentVariables["USMPROJECT_GPU"]=GpuChoice();
         return start;
     }
     internal static void Launch(Inspection result,bool remaster,bool safeGraphics) {

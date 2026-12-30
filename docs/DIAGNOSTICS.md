@@ -6,13 +6,14 @@ Start the game from the launcher. **Diagnostics > Open logs** opens the local `D
 - **Stutter or unexpected behavior** — Sort by date and open the latest `USMProject-<process ID>.txt`. Each run starts a new report or replaces the one with a reused process ID. You can remove old reports after closing the game.
 - **What to include** — Add the mission or location, what you did just before the problem, how often it happens and whether it still happens without mods. Review the text before posting it. Keep saves and original game files private.
 
-## Choose a GPU on hybrid laptops
+## Choose a GPU
 
-Open **Diagnostics** in the launcher. **Last GPU** reads the latest game log. The GPU shown here can differ from the adapter connected to the laptop screen. Pick **GPU on next launch**, close the game if it is running, then start either edition.
+Open **Diagnostics → GPU on next launch**. The launcher asks the game for the GPU models Vulkan detects on this computer. Select a model, close the game if it's running and start either edition. **Last GPU** shows which card rendered the last session. That card can differ from the one driving your laptop screen.
 
-- **Auto** prefers a compatible dedicated GPU. It works with NVIDIA, AMD and Intel and also supports computers with integrated graphics only.
-- **NVIDIA**, **AMD** and **Intel** prefer that vendor. **Integrated** prefers a built-in GPU. **System order** uses the first compatible device in Vulkan's list.
-- The preference lives in `.launcher/gpu-preference.txt`. Direct game launches accept `USMPROJECT_GPU` with `auto`, `nvidia`, `amd`, `intel`, `integrated` or `system`. The launcher supplies its own selection to the game process.
+- **Auto** prefers a compatible dedicated GPU. It also works on computers with integrated graphics only.
+- Each available GPU has its own entry. Identical models get numbered labels. The choice is saved in `.launcher/gpu-preference.txt` using the device's Vulkan UUID when available. Drivers without unique UUIDs use the vendor ID, device ID and position among identical models. If you rearrange identical cards with such a driver, check your choice again.
+- If a GPU is unplugged, the game can use another compatible GPU without forgetting your choice. Reopen Diagnostics after connecting a GPU to refresh the list.
+- Preferences saved by version 1.10.1 still work. Choose a specific model to replace an older vendor preference. If you start the engine directly, `asset_viewer_win32.exe --list-gpus` prints local device IDs and names. Set `USMPROJECT_GPU` to the ID from the second column or to `auto`. Keep device IDs private. The launcher supplies its own selection when starting the engine.
 
 Check the latest log for `Vulkan: candidate=`, `Vulkan: selected=` and `GPU=`. If a requested GPU is missing or unusable, the game tries another compatible adapter and reports `fallback=1`. An adapter missing from the Vulkan list cannot be selected by the game. Include these lines in a report. Leave both adapters enabled.
 
