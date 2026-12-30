@@ -114,14 +114,14 @@
     void suit_requirements(const Gallery& v) {
         const float x=60, w=613, row=78;
         const float h=110+row*static_cast<float>(v.requirements.size());
-        const float top=535-h/2;
-        fill({{x-8,top+8},{x+w+14,top+8},{x+w+5,top+h+14},{x-18,top+h+14}},kBlack);
-        rect(x,top,w,h,kPlate);
-        frame(x,top,w,h,kPaper,4);
-        fill({{x-16,top-5},{x+w+18,top-18},{x+w-2,top+73},{x-30,top+84}},kBlack);
-        suit_lock(x+36,top+34,0.77f,kGold);
-        suit_text(x+86,top+53,ui::tr(L"REQUISITOS"),44,30,w-110,kPaper,true);
-        float y=top+109;
+        const float panel_top=535-h/2;
+        fill({{x-8,panel_top+8},{x+w+14,panel_top+8},{x+w+5,panel_top+h+14},{x-18,panel_top+h+14}},kBlack);
+        rect(x,panel_top,w,h,kPlate);
+        frame(x,panel_top,w,h,kPaper,4);
+        fill({{x-16,panel_top-5},{x+w+18,panel_top-18},{x+w-2,panel_top+73},{x-30,panel_top+84}},kBlack);
+        suit_lock(x+36,panel_top+34,0.77f,kGold);
+        suit_text(x+86,panel_top+53,ui::tr(L"REQUISITOS"),44,30,w-110,kPaper,true);
+        float y=panel_top+109;
         for (const auto& goal : v.requirements) {
             const bool done=goal.value>=goal.target;
             const auto color=done ? kGold : kCyan;
@@ -172,7 +172,7 @@
 
     // Only enabled additions have selectable tiles. Replacements apply
     // automatically and never get counted as extra slots.
-    void suit_mod_summary(const Gallery& v,float x,float width) {
+    void suit_mod_summary(const Gallery& v,float x,float summary_width) {
         const auto& m=v.suit_mods;
         if (m.safe_mode) {
             text(x,854,L"Mods desactivados",27,{kSoft,600,At::Left,false,1,false});
@@ -191,7 +191,7 @@
         const float lw=word_width(title,28,700,false);
         suit_text(x,854,title,28,23,lw+3,kModInk);
         rect(x+lw+21,832,2,26,0x54657A);
-        suit_text(x+lw+44,854,stats,26,20,width-lw-44,m.errors ? kGold : kSoft);
+        suit_text(x+lw+44,854,stats,26,20,summary_width-lw-44,m.errors ? kGold : kSoft);
     }
 
     void wardrobe(const Gallery& v) {
@@ -208,7 +208,7 @@
 
         // One line for the selection. Everything between it and the action
         // strip belongs to the grid, including when only two rows are needed.
-        constexpr float x=832, width=1028, gap=22, y=221;
+        constexpr float x=832, grid_width=1028, gap=22, y=221;
         const auto hero=venom ? L"VENOM" : L"SPIDER-MAN";
         const float tag=text_width(hero,28,700,false)+44;
         fill({{x+10,139},{x+tag+10,139},{x+tag,184},{x,184}},venom ? 0xC0A2FF : kCyan);
@@ -218,60 +218,60 @@
         const float title_x=x+tag+34;
         const auto badge=(tile.mod ? std::wstring(L"MOD  /  ") : std::wstring{})+ui::tr(v.badge);
         const auto bw=word_width(badge,26,700,false);
-        suit_text(title_x,180,title,52,28,x+width-title_x-bw-32,kPaper,true);
-        word(x+width,171,badge,26,{tile.equipped ? kGold : tile.mod ? kModInk : kSoft,700,At::Right,false,1,false});
+        suit_text(title_x,180,title,52,28,x+grid_width-title_x-bw-32,kPaper,true);
+        word(x+grid_width,171,badge,26,{tile.equipped ? kGold : tile.mod ? kModInk : kSoft,700,At::Right,false,1,false});
 
         const auto first=v.first_row()*v.columns;
         const auto total=(v.tiles.size()+v.columns-1)/v.columns;
         const auto& mods=v.suit_mods;
         const bool summary=mods.safe_mode || mods.enabled || mods.replacements || mods.disabled || mods.errors;
         const float track=(summary ? 800.f : 843.f)-y;
-        const float height=(track+gap)/static_cast<float>(std::min(total,v.rows))-gap;
-        const float w=(width+gap)/static_cast<float>(v.columns)-gap;
+        const float tile_height=(track+gap)/static_cast<float>(std::min(total,v.rows))-gap;
+        const float w=(grid_width+gap)/static_cast<float>(v.columns)-gap;
         for (auto i=first;i<std::min(v.tiles.size(),first+v.rows*v.columns);++i) {
             const auto row=(i-first)/v.columns, col=(i-first)%v.columns;
-            suit_tile(v,i,x+static_cast<float>(col)*(w+gap),y+static_cast<float>(row)*(height+gap),w,height);
+            suit_tile(v,i,x+static_cast<float>(col)*(w+gap),y+static_cast<float>(row)*(tile_height+gap),w,tile_height);
         }
         if (total>v.rows) {
             const float step=track/static_cast<float>(total);
-            rect(x+width+25,y,6,track,0x364258);
-            rect(x+width+25,y+step*static_cast<float>(v.first_row()),6,step*static_cast<float>(v.rows),kCyan);
+            rect(x+grid_width+25,y,6,track,0x364258);
+            rect(x+grid_width+25,y+step*static_cast<float>(v.first_row()),6,step*static_cast<float>(v.rows),kCyan);
         }
-        if (summary) suit_mod_summary(v,x,width);
-        rect(x,875,width,2,0x364258);
+        if (summary) suit_mod_summary(v,x,grid_width);
+        rect(x,875,grid_width,2,0x364258);
         if (!v.notice.empty() && !tile.equipped) {
-            suit_text(x,946,v.notice,31,23,width-310,kGold);
+            suit_text(x,946,v.notice,31,23,grid_width-310,kGold);
         } else if (!v.worn_name.empty() && !tile.equipped) {
             const auto& worn=v.tiles[v.worn_index];
             rect(x,901,125,72,suit_ink(worn).mid);
             if (worn.image) image(*worn.image,{x,901,125,72},true);
             frame(x,901,125,72,kGold,2);
             const auto caption=ui::tr(L"EQUIPADO")+(worn.mod ? L"  /  MOD" : L"");
-            suit_text(x+147,924,caption,23,19,width-455,kGold);
-            suit_text(x+147,965,v.worn_name,33,22,width-455,kPaper);
-            zone(x,894,width-310,86,kWornSuitZone);
+            suit_text(x+147,924,caption,23,19,grid_width-455,kGold);
+            suit_text(x+147,965,v.worn_name,33,22,grid_width-455,kPaper);
+            zone(x,894,grid_width-310,86,kWornSuitZone);
         } else if (tile.equipped) {
             const auto available=std::count_if(v.tiles.begin(),v.tiles.end(),[](const auto& t){ return !t.locked; });
             text(x,941,L"Trajes disponibles",30,{kSoft,600,At::Left,false,1,false});
-            text(x+width,941,std::to_wstring(available)+L" / "+std::to_wstring(v.tiles.size()),30,{kPaper,700,At::Right,false,1,false});
-            rect(x,962,width,6,0x364258);
-            rect(x,962,width*static_cast<float>(available)/static_cast<float>(v.tiles.size()),6,kCyan);
+            text(x+grid_width,941,std::to_wstring(available)+L" / "+std::to_wstring(v.tiles.size()),30,{kPaper,700,At::Right,false,1,false});
+            rect(x,962,grid_width,6,0x364258);
+            rect(x,962,grid_width*static_cast<float>(available)/static_cast<float>(v.tiles.size()),6,kCyan);
         }
         if (!v.wear.key.empty()) {
-            const float left=x+width-277;
-            fill({{left+15,901},{x+width,901},{x+width-15,973},{left,973}},kCyan);
+            const float wear_left=x+grid_width-277;
+            fill({{wear_left+15,901},{x+grid_width,901},{x+grid_width-15,973},{wear_left,973}},kCyan);
             const auto& key=v.wear.key;
             const float kw=key_width(key,19), size=fit(v.wear.label,32,233-kw,700,false);
-            const float start=left+(277-kw-text_width(v.wear.label,size,700,false)-14)/2;
+            const float start=wear_left+(277-kw-text_width(v.wear.label,size,700,false)-14)/2;
             button(start+kw/2,937,key,19);
             text(start+kw+14,937+size*0.35f,v.wear.label,size,{kBlack,700,At::Left,false,1,false});
-            zone(left,901,277,72,kWearSuitZone);
+            zone(wear_left,901,277,72,kWearSuitZone);
         }
         tabs(v.tabs,v.tab,v.hints,v.counter,v.theme,v.previous_key,v.next_key);
         if (!v.turn.key.empty()) {
-            const float left=text_width(v.counter,30,700,false)+108;
-            button(left+18,kFoot+36,v.turn.key,18);
-            text(left+56,kFoot+46,v.turn.label,30,{kPaper,500,At::Left,false,1,false});
-            zone(left-10,kFoot,86+text_width(v.turn.label,30,500,false),H-kFoot,kTurnSuitZone);
+            const float turn_left=text_width(v.counter,30,700,false)+108;
+            button(turn_left+18,kFoot+36,v.turn.key,18);
+            text(turn_left+56,kFoot+46,v.turn.label,30,{kPaper,500,At::Left,false,1,false});
+            zone(turn_left-10,kFoot,86+text_width(v.turn.label,30,500,false),H-kFoot,kTurnSuitZone);
         }
     }

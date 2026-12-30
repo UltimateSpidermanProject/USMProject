@@ -859,7 +859,7 @@ SwingStepResult SwingState::step(const CollisionSurface* surface, const Point& p
         const float speed = std::hypot(moved.velocity[0],moved.velocity[2]);
         if (speed > input.horizontal_limit) {
             const float scale = input.horizontal_limit/speed;
-            for (int axis : {0,2}) {
+            for (std::size_t axis : {0u,2u}) {
                 moved.velocity[axis] *= scale;
                 moved.position[axis] = position[axis]+moved.velocity[axis]*seconds;
             }

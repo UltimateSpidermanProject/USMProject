@@ -68,7 +68,7 @@ A disabled dependency, a dependency cycle or a duplicate ID produces an error. *
 
 | Kind | Files and scope |
 |---|---|
-| `texture` | RGBA PNG or compatible DDS. Vulkan generates mipmaps for replacement scene images when the GPU supports filtering. Images can be up to 8,192 pixels on each side. Each input file can be up to 64 MiB, with a shared budget of 384 MiB. **Export textures** saves the hero's textures as PNGs named by hash in `mods/_exportado` and skips existing files. |
+| `texture` | RGBA PNG or compatible DDS. Vulkan generates scene mipmaps only for textures used exclusively by buildings. Character and suit replacements keep a single texture level. Images can be up to 8,192 pixels on each side. Each input file can be up to 64 MiB, with a shared budget of 384 MiB. **Export textures** saves the hero's textures as PNGs named by hash in `mods/_exportado` and skips existing files. |
 | `ui` | A PNG targeted by the panel texture ID. |
 | `model` | GLB 2.0 with an internal BIN chunk, indexed triangles, positions, normals and UV0. Apply transforms before export. Characters require `JOINTS_0` and `WEIGHTS_0`, up to four normalized floating-point weights per vertex, named bones and a compatible pose. The importer splits parts that exceed 20 bones. Specify the pack and mesh name, such as `mailboxa000` in `CITY_ARENA`. |
 | `font` | A private TTF or OTF, or a PNG with a matching TXT file of the same base name. Each line contains five space-separated integers in this order — Windows-1252 character code, x, y, width and height. Omitted glyphs and the original font metrics remain unchanged. |

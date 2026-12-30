@@ -5,8 +5,8 @@
 // Each district is one Scenery: its vertices, their bare positions (the second
 // stream of the remastered picture) and its indices in one buffer of the card,
 // never rewritten. A worker fills it in system memory; frames copy it in chunks.
-// Its textures are half the retail size with their whole mip chain, and equal
-// pictures are one image for every district that uses them.
+// Distant pictures share a reduced base level. Only buildings get a mip chain.
+// Identical pictures can be shared across districts with the same mip policy.
 
 struct SceneryStaging {
     explicit SceneryStaging(VulkanViewport::State& state) : owner(state) {}
@@ -193,7 +193,8 @@ std::shared_ptr<Scenery> VulkanViewport::State::prepare_scenery(const SceneryMod
     std::vector<std::vector<format::DdsImage>> fresh;  // levels of the pictures nobody had
     std::vector<std::shared_ptr<SceneryTexture>> owners;
     std::vector<std::uint64_t> keys;
-    for (const auto* picture : model.pictures) keys.push_back(picture_key(*picture));
+    for (std::size_t i = 0; i < model.pictures.size(); ++i)
+        keys.push_back(picture_key(*model.pictures[i]) ^ (model.mipmapped[i] ? (std::uint64_t{1} << 63) : 0));
     std::vector<bool> known(keys.size());
     {
         const SceneryGuard lock(scenery_mutex);
@@ -211,7 +212,8 @@ std::shared_ptr<Scenery> VulkanViewport::State::prepare_scenery(const SceneryMod
         const auto& full = *model.pictures[i];
         if (std::max(full.width,full.height) > 32) levels.push_back(halved(full));
         else levels.push_back(full);
-        while (std::max(levels.back().width,levels.back().height) > 1) levels.push_back(halved(levels.back()));
+        while (model.mipmapped[i] && std::max(levels.back().width,levels.back().height) > 1)
+            levels.push_back(halved(levels.back()));
         auto texture = std::make_shared<SceneryTexture>(*this);
         texture->key = keys[i];
         texture->size = {levels.front().width,levels.front().height};

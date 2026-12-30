@@ -140,7 +140,7 @@ struct Tile {
     // The suit gallery assigns the palette independently of the save slot.
     enum class Style { Arachnoman, Peter, Hood, Classic, Black, Wrestling, Venom, Emblem, Mod };
     Style style = Style::Mod;
-    std::wstring label;
+    std::wstring label{};
     bool mod = false;
 };
 struct SuitGoal { std::wstring label; int value, target; };

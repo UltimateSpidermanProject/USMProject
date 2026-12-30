@@ -24,6 +24,7 @@ struct SceneryModel {
     std::vector<std::uint32_t> indices;
     std::size_t solid = 0;
     std::vector<const format::DdsImage*> pictures;
+    std::vector<bool> mipmapped;
 };
 
 class VulkanViewport {
@@ -32,7 +33,7 @@ public:
     struct SceneImage {
         const format::DdsImage* pixels;
         std::optional<TextureKey> key; // Stable across scene updates for immutable images.
-        bool mipmapped=false; // Scene materials and replacement pixels, never HUD atlases.
+        bool mipmapped=false; // Only textures used exclusively by buildings.
     };
     explicit VulkanViewport(HWND window, bool enhanced=true, bool safe=false);
     ~VulkanViewport();

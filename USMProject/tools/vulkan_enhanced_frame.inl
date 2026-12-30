@@ -263,7 +263,9 @@
             const auto times = detail_multiplier(sizes[i]);
             grown[i] = {sizes[i].width*times,sizes[i].height*times};
             mips[i] = 1;
-            for (auto side = std::max(grown[i].width,grown[i].height); side > 1; side /= 2) ++mips[i];
+            // Sharpening must preserve the source material's mip policy.
+            if (waiting[i]->mods_levels > 1)
+                for (auto side = std::max(grown[i].width,grown[i].height); side > 1; side /= 2) ++mips[i];
             auto& big = sharp[waiting[i]->handle];
             image(big,grown[i],VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT|
                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,mips[i],1,true);
@@ -285,6 +287,11 @@
         }
         for (std::size_t i = 0; i < waiting.size(); ++i) {
             const auto handle = sharp[waiting[i]->handle].handle;
+            if (mips[i] == 1) {
+                turn(handle,Use::Storage,Use::Sample,false);
+                enlarged.insert(waiting[i]->handle);
+                continue;
+            }
             turn(handle,Use::Storage,Use::CopyFrom,false);
             blit_mips(handle,grown[i],mips[i],1);
             turn(handle,Use::CopyFrom,Use::Sample,false,0,mips[i]);

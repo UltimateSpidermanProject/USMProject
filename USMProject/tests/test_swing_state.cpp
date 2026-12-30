@@ -152,7 +152,7 @@ OPENUSM_TEST(SwingState, new_line_takes_up_initial_stretch_over_one_reference_fr
         Point v{};
         float peak = 0;
         for (int i = 0; i < steps; ++i) {
-            const auto next = state.step(nullptr,p,v,{},params,1.0f/(30*steps));
+            const auto next = state.step(nullptr,p,v,{},params,1.0f/static_cast<float>(30*steps));
             p = next.position;
             v = next.velocity;
             peak = std::max(peak,length(v));

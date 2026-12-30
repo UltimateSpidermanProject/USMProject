@@ -1208,24 +1208,35 @@ Bounds scan_batch_bounds(const Scene& scene, const Batch& batch) {
 }
 #ifdef OPENUSM_HAS_VULKAN
 std::vector<bool> scene_material_mipmaps(const Scene& scene) {
-    std::vector<bool> enabled(scene.textures.size(),false);
-    const auto include = [&](const std::optional<std::size_t>& slot) {
-        if (slot && *slot<enabled.size()) enabled[*slot]=true;
+    // A pack row can be shared by multiple materials. A non-building use
+    // always wins, independent of the order in which districts are joined.
+    std::vector<bool> walls(scene.textures.size()), other(scene.textures.size());
+    const auto mark = [](std::vector<bool>& mask, std::optional<std::size_t> slot) {
+        if (slot && *slot < mask.size()) mask[*slot] = true;
     };
     for (const auto& batch : scene.batches) {
-        const bool building = openusm::world::city_gradients::uses_ramps(batch.shader_name);
-        if ((batch.translucent && !building) || batch.shader_name=="uswindowinterior") continue;
-        include(batch.texture_index);
-        for (const auto& slot : batch.time_textures) include(slot);
-        // The panes and walls need mips together even while a new district
-        // is still waiting for its enhanced materials.
-        if (building) {
-            for (const auto& slot : batch.window_textures) include(slot);
-            for (const auto slot : batch.window_frames) include(slot);
-            for (const auto slot : batch.diffuse_frames) include(slot);
+        const bool building = !batch.person && !batch.glb_bound &&
+            openusm::world::city_gradients::uses_ramps(batch.shader_name);
+        auto& mask = building ? walls : other;
+        mark(mask,batch.texture_index);
+        mark(mask,batch.override_slot);
+        for (const auto slot : batch.time_textures) mark(mask,slot);
+        for (const auto slot : batch.window_textures) mark(mask,slot);
+        for (const auto slot : batch.diffuse_frames) mark(mask,slot);
+        for (const auto slot : batch.window_frames) mark(mask,slot);
+        for (const auto slot : batch.damage_frames) mark(other,slot);
+        if (batch.person) {
+            mark(other,batch.person->sphere_index);
+            mark(other,batch.person->power_frames.other_sphere);
+            mark(other,batch.person->power_frames.other_diffuse);
         }
     }
-    return enabled;
+    for (const auto slot : scene.venom_tube_textures) mark(other,slot);
+    for (const auto& frames : scene.carnage_tube_frames)
+        for (const auto slot : frames) mark(other,slot);
+    for (std::size_t i = 0; i < walls.size(); ++i)
+        if (other[i] || scene.textures[i].glb) walls[i] = false;
+    return walls;
 }
 #endif
 
@@ -7114,10 +7125,10 @@ std::shared_ptr<const UnlockModel> load_unlock_model(const std::filesystem::path
     }
     if (result->scene.vertices.empty()) result->scene = load_scene(model);
     if (preview) {
-        ModsRows rows;
+        ModsRows mod_rows;
         result->materials = openusm::mods::snapshot();
         for (const auto& tx : result->scene.textures)
-            result->costume_pixels.push_back(tx.has_pixels() ? rows.pixels(tx) : nullptr);
+            result->costume_pixels.push_back(tx.has_pixels() ? mod_rows.pixels(tx) : nullptr);
     }
     result->opened = GetTickCount64();
     std::printf("UNLOCK_MODEL %s row=%zu parts=%zu vertices=%zu clip=%s frames=%zu\n",std::string(file).c_str(),
@@ -9070,7 +9081,7 @@ std::size_t draw_hud_minimap(HudCanvas& canvas, const CityWalk& walk, float yaw,
                         const auto mix = _mm_add_ps(_mm_mul_ps(top,_mm_set1_ps(1-wy)),_mm_mul_ps(bottom,_mm_set1_ps(wy)));
                         const auto rounded = _mm_cvttps_epi32(_mm_add_ps(mix,_mm_set1_ps(0.5f)));
                         const auto packed = _mm_packs_epi32(rounded,rounded);
-                        const auto rgba = _mm_cvtsi128_si32(_mm_packus_epi16(packed,packed)) | 0xff000000u;
+                        const auto rgba = static_cast<std::uint32_t>(_mm_cvtsi128_si32(_mm_packus_epi16(packed,packed))) | 0xff000000u;
                         std::memcpy(out,&rgba,4);
                         tile.sampled = true;
                         break;
@@ -13920,18 +13931,18 @@ CampaignView load_campaign_data(const std::filesystem::path& root, const PackIma
                         std::error_code missing;
                         if (!std::filesystem::exists(path,missing)) continue;
                         const auto other = read_pack_image(path);
-                        std::size_t bytes = 0;
+                        std::size_t placement_bytes = 0;
                         for (const auto& row : other.directory.generic_entries) {
                             if (row.key_type != openusm::format::kPlacedEntityResource || !row.payload_size) continue;
                             const auto view = pcpack_payload_view(other.bytes.data(),other.bytes.size(),row);
                             if (!view) continue;
                             rows.emplace_back().bytes.assign(view->data,view->data+view->size);
-                            bytes += view->size;
+                            placement_bytes += view->size;
                         }
                         // Four street variants and one interior at most. Large
                         // overrides still work but are not pinned by the host.
-                        if (cache.packs.size() < 5 && bytes <= 4u*1024u*1024u-cache.bytes) {
-                            cache.bytes += bytes;
+                        if (cache.packs.size() < 5 && placement_bytes <= 4u*1024u*1024u-cache.bytes) {
+                            cache.bytes += placement_bytes;
                             known = cache.packs.emplace(stem,std::move(rows)).first;
                         }
                     }
@@ -24797,9 +24808,9 @@ struct App {
                 feet = shot_center(*fighter);
                 feet[1] -= 0.9f;  // half the body's height
             }
-            const float height = v08_patient(*fighter) ? kV08PatientHeight : 1.8f;
+            const float capsule_height = v08_patient(*fighter) ? kV08PatientHeight : 1.8f;
             const auto hit = openusm::world::weapon::segment_hits_capsule({from[0],from[1],from[2]},{to[0],to[1],to[2]},
-                                                                          {feet[0],feet[1],feet[2]},height,0.36f);
+                                                                          {feet[0],feet[1],feet[2]},capsule_height,0.36f);
             if (hit && *hit < at) {
                 at = *hit;
                 first = fighter;
@@ -28317,7 +28328,7 @@ struct App {
             const auto& source = texture.source;
             if (source.pack.empty() || mods_rows.pixels(texture) != texture.image.get()) continue;
             images.push_back({texture.image.get(),openusm::render::VulkanViewport::TextureKey{source.pack,source.row},
-                              texture.glb || (remaster && mips[i])});
+                              remaster && mips[i]});
         }
     }
 
@@ -28338,13 +28349,11 @@ struct App {
                 std::optional<VulkanViewport::TextureKey>{{source.pack,source.row}} : std::nullopt;
             const auto* pixels=mods_rows.pixels(texture); // MODS: shared resolver
             if (pixels!=texture.image.get()) key.reset(); // MODS: no stale retail GPU key
-            const bool mipmapped=texture.glb || pixels!=texture.image.get() || (options.remaster_edition && mipmaps[i]);
+            const bool mipmapped=options.remaster_edition && mipmaps[i];
             images.push_back({pixels,std::move(key),mipmapped});
         }
-        for (const auto& sprite : effect_images) { // MODS: same resolver and mip policy as scene textures
-            const auto* pixels=mods_rows.pixels(sprite);
-            images.push_back({pixels,std::nullopt,pixels!=sprite.image.get()});
-        }
+        for (const auto& sprite : effect_images)
+            images.push_back({mods_rows.pixels(sprite),std::nullopt,false});
         const auto uploading = bench_clock::now();
         vulkan_view->set_scene(scene.indices,images,std::exchange(prepared_geometry,nullptr),scene.vertices.size());
         g_stream_cost.upload += ms_since(uploading);
@@ -30829,8 +30838,8 @@ struct App {
         summary(series.frame,mean,p50,p95,p99,maximum);
         if (frames) {
             const auto slow_count = (frames+99)/100;
-            const auto slow_ms = std::accumulate(series.frame.end()-slow_count,series.frame.end(),0.0);
-            std::printf("FRONT_BENCH_LOW %s slow_1pct_fps=%.1f\n",label,slow_ms > 0 ? 1000.0*slow_count/slow_ms : 0.0);
+            const auto slow_ms = std::accumulate(series.frame.end()-static_cast<std::ptrdiff_t>(slow_count),series.frame.end(),0.0);
+            std::printf("FRONT_BENCH_LOW %s slow_1pct_fps=%.1f\n",label,slow_ms > 0 ? 1000.0*static_cast<double>(slow_count)/slow_ms : 0.0);
         }
         summary(series.compose,compose,c50,c95,c99,cmax);
         summary(series.upload,upload,u50,u95,u99,umax);
@@ -37191,8 +37200,8 @@ struct App {
                     hero.body.position = ground(2.0f,0);
                     hero.facing = std::atan2(-out[0],-out[2]);
                     walk.rival.body.position = ground(8.0f,0);
-                    const auto height = hero.body.position[1]+2.0f;
-                    for (int i = 0; i < 240 && !(hero.body.wall_normal && hero.body.position[1] > height); ++i)
+                    const auto wall_threshold = hero.body.position[1]+2.0f;
+                    for (int i = 0; i < 240 && !(hero.body.wall_normal && hero.body.position[1] > wall_threshold); ++i)
                         press({-out[0],0,-out[2]},true,CityAttack::None);
                     if (!hero.body.wall_normal) continue;
                     for (int i = 0; i < 20; ++i) press({},true,CityAttack::None);
@@ -39606,17 +39615,17 @@ struct App {
                 const auto& enemy = set->enemies.front();
                 std::size_t saved = 0;
                 for (std::size_t i=0; i<set->clips.size(); ++i) {
-                    auto& own = set->clips[i];
-                    if (!own || !own->frames) continue;
-                    const auto hash = openusm::retail_hash(own->clip_name);
+                    auto& local_clip = set->clips[i];
+                    if (!local_clip || !local_clip->frames) continue;
+                    const auto hash = openusm::retail_hash(local_clip->clip_name);
                     const auto* same = enemy->clip(hash);
-                    if (!same || same->frames != own->frames || same->clip_name != own->clip_name ||
+                    if (!same || same->frames != local_clip->frames || same->clip_name != local_clip->clip_name ||
                         std::count_if(bank.clips.begin(),bank.clips.end(),
                             [hash](const auto& clip) { return clip.name.hash == hash; }) != 1 ||
-                        own->positions != same->positions || own->normals != same->normals) continue;
+                        local_clip->positions != same->positions || local_clip->normals != same->normals) continue;
                     set->borrowed_roles[i] = std::shared_ptr<const PcanimPreview>(enemy,same);
-                    saved += (own->positions.capacity()+own->normals.capacity())*sizeof(Vec);
-                    own.reset();
+                    saved += (local_clip->positions.capacity()+local_clip->normals.capacity())*sizeof(Vec);
+                    local_clip.reset();
                 }
                 if (std::getenv("OPENUSM_TEST_CPU_TRACE")) std::printf("TEST_RHINO_ROLES shared_bytes=%zu\n",saved);
             }
@@ -40695,7 +40704,7 @@ struct App {
             const auto found = find_actor_pack(searched,directory,name,cached);
             pack = campaign.script_actor_packs.emplace(directory,found).first;
             std::string tried;
-            for (const auto& name : searched) tried += (tried.empty() ? "" : ",")+name;
+            for (const auto& pack_name : searched) tried += (tried.empty() ? "" : ",")+pack_name;
             std::printf("CAMPAIGN_SCRIPT_ACTOR type=%s pack=%s searched=%s\n",type.c_str(),found.empty() ? "-" : found.c_str(),
                         tried.c_str());
         }
@@ -47811,13 +47820,13 @@ struct App {
             if (const auto* script = script_state(); walk.death || hero.held_axes || walk.hero_lift.running() ||
                 (walk.roam && walk.roam->hero_hidden) || (script && (script->hero_frozen || !script->controls_enabled))) {
                 walk.fall = {};
-            } else if (const float height = walk.fall.step(dry,body); height > 0 && walk.jump_profile.fall_large_height > 0) {
-                openusm::world::rumble_landing(rumble,height,walk.jump_profile.fall_medium_height,walk.jump_profile.fall_large_height);
-                const float amount = walk.jump_profile.fall_damage(height);
+            } else if (const float fall_height = walk.fall.step(dry,body); fall_height > 0 && walk.jump_profile.fall_large_height > 0) {
+                openusm::world::rumble_landing(rumble,fall_height,walk.jump_profile.fall_medium_height,walk.jump_profile.fall_large_height);
+                const float amount = walk.jump_profile.fall_damage(fall_height);
                 if (amount > 0 && hero.health > 0 && !damage_hero_hp(hero,amount).refused) {
                     raise_on_hero(kDamaged);
                     std::printf("CITY_FALL height=%.2f amount=%.2f health=%d\n",
-                                static_cast<double>(height),static_cast<double>(amount),hero.health);
+                                static_cast<double>(fall_height),static_cast<double>(amount),hero.health);
                 }
             }
             {
@@ -52993,7 +53002,7 @@ int run(HINSTANCE instance) {
 #ifdef OPENUSM_HAS_VULKAN
             {
                 Scene sample;
-                sample.textures.resize(8);
+                sample.textures.resize(16);
                 auto& wall = sample.batches.emplace_back();
                 wall.shader_name = "usbuildingglass";
                 wall.translucent = true;
@@ -53005,9 +53014,32 @@ int run(HINSTANCE instance) {
                 auto& sprite = sample.batches.emplace_back();
                 sprite.texture_index = 7;
                 sprite.translucent = true;
-                const auto flags = scene_material_mipmaps(sample);
-                if (flags != std::vector<bool>{true,true,true,true,true,true,true,false})
-                    fail("Building mip selection missed a facade frame or included a sprite");
+                auto& hero = sample.batches.emplace_back();
+                hero.shader_name = "usperson";
+                hero.texture_index = 8;
+                hero.override_slot = 9;
+                hero.person.emplace().sphere_index = 10;
+                auto& mod = sample.batches.emplace_back();
+                mod.glb_bound = true;
+                mod.texture_index = 11;
+                sample.textures[11].glb = true;
+                sample.batches.emplace_back().texture_index = 12;
+                sample.venom_tube_textures[0] = 13;
+                auto& facade = sample.batches.emplace_back();
+                facade.shader_name = "usbuildingsimple";
+                facade.texture_index = 14;
+                facade.diffuse_frames = {8,9,10,11,13};
+                auto& brick = sample.batches.emplace_back();
+                brick.shader_name = "usm_building";
+                brick.texture_index = 15;
+                const std::vector<bool> expected{true,true,true,true,true,true,true,false,
+                                                 false,false,false,false,false,false,true,true};
+                if (scene_material_mipmaps(sample) != expected)
+                    fail("Mipmaps must be exclusive to building textures");
+                std::reverse(sample.batches.begin(),sample.batches.end());
+                if (scene_material_mipmaps(sample) != expected)
+                    fail("Shared texture mip policy depends on material order");
+                std::puts("CITY_MIP_TEST buildings=1 actors=0 mods=0 props=0 shared=0");
             }
 #endif
             if (app.audio.ready()) {

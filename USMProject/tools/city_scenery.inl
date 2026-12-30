@@ -147,6 +147,10 @@ struct CitySceneryJob {
         const auto mods_held = openusm::mods::snapshot();
         std::vector<std::optional<std::size_t>> picture_of(scene.textures.size());
         std::vector<const openusm::format::DdsImage*> pictures;
+#ifdef OPENUSM_HAS_VULKAN
+        const auto building_mips = scene_material_mipmaps(scene);
+        std::vector<bool> mipmapped;
+#endif
         const auto use = [&](std::optional<std::size_t>& slot) {
             if (!slot) return;
             if (*slot >= scene.textures.size() || !scene.textures[*slot].has_pixels()) { slot.reset(); return; }
@@ -154,6 +158,9 @@ struct CitySceneryJob {
             if (!to) {
                 to = pictures.size();
                 pictures.push_back(rows.pixels(scene.textures[*slot]));
+#ifdef OPENUSM_HAS_VULKAN
+                mipmapped.push_back(building_mips[*slot]);
+#endif
             }
             slot = to;
         };
@@ -209,7 +216,8 @@ struct CitySceneryJob {
             }
         result.triangles = indices.size()/3;
 #ifdef OPENUSM_HAS_VULKAN
-        if (viewport) result.mesh = viewport->prepare_scenery({std::move(vertices),std::move(indices),solid,std::move(pictures)});
+        if (viewport) result.mesh = viewport->prepare_scenery({std::move(vertices),std::move(indices),solid,
+                                                               std::move(pictures),std::move(mipmapped)});
 #endif
     }
 };
