@@ -3,6 +3,7 @@
 
 #include "world/unlockables.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -192,39 +193,46 @@ void unlock_concept(UnlockState& state, const ProgressInputs& in) noexcept {
     }
 }
 
-bool handle_costume_unlocking(UnlockState& state, const ProgressInputs& in, float notify) noexcept {
-    // CITY_ARENA words 0x2621..0x27AE. Three locals start at 0: L0 "a costume
-    // was newly set", L1 the token total, L2 the trick-race total.
-    auto& c = state.costumes;
-    if (!truth(in.story_finished)) return false;  // @262A: BF to the epilogue
-    bool newly = false;
-    if (lnt(c[3])) c[3] = 1.0f;  // @262F: no L0 write for costume 3
+CostumeRequirements costume_requirements(std::size_t index, const ProgressInputs& in) noexcept {
+    // CITY_ARENA words 0x2621..0x27AE. All six slots require a finished story
+    // (@262A). A zero threshold denotes a test absent from that slot's script.
+    struct Rule { float events, tokens, tours, races; bool torch; };
+    static constexpr std::array<Rule, kCostumeCount> rules{{
+        {90, 90, 8 + 12, 0, false},  // @2756
+        {50, 50, 0, 0, true},        // @2698
+        {75, 75, 8, 0, false},       // @26CC
+        {0, 0, 0, 0, false},         // @262F
+        {100, 190, 36, 55, false},   // @2715
+        {30, 30, 0, 0, false},       // @266A
+    }};
+    CostumeRequirements result;
+    if (index >= rules.size()) return result;
+    const auto& rule = rules[index];
+    const auto add = [&](CostumeGoal kind, float value, float target) {
+        if (target > 0) result.goals_[result.count_++] = {kind, value, target};
+    };
+    add(CostumeGoal::Story, truth(in.story_finished) ? 1.0f : 0.0f, 1);
+    add(CostumeGoal::Events, in.shens_successfully_completed, rule.events);
     // @2645: ((t0 + t1) + t2) + t3 -> L1.
     const float tokens = ((in.token_tally[0] + in.token_tally[1]) + in.token_tally[2]) + in.token_tally[3];
-    const float shens = in.shens_successfully_completed;
-    if (lnt(c[5]) && shens >= 30.0f && tokens >= 30.0f) {  // @266A
-        c[5] = 1.0f;
-        newly = true;
-    }
-    if (lnt(c[1]) && shens >= 50.0f && tokens >= 50.0f && truth(in.torch_race_03_done)) {  // @2698
-        c[1] = 1.0f;
-        newly = true;
-    }
-    if (lnt(c[2]) && shens >= 75.0f && tokens >= 75.0f && in.combat_tours_completed >= 8.0f) {  // @26CC
-        c[2] = 1.0f;
-        newly = true;
-    }
+    add(CostumeGoal::Tokens, tokens, rule.tokens);
+    if (rule.torch) add(CostumeGoal::TorchRace, truth(in.torch_race_03_done) ? 1.0f : 0.0f, 1);
+    add(CostumeGoal::CombatTours, in.combat_tours_completed, rule.tours);
     // @2704: ((insane + hard) + medium) + easy -> L2.
     const float races = ((in.insane_trick_races + in.hard_trick_races) + in.medium_trick_races) + in.easy_trick_races;
-    if (lnt(c[4]) && shens >= 100.0f && tokens >= 190.0f && in.combat_tours_completed >= 36.0f &&
-        races >= 55.0f) {  // @2715
-        c[4] = 1.0f;
-        newly = true;
-    }
-    // @2756: the tour threshold is pushed as 8 + 12.
-    if (lnt(c[0]) && shens >= 90.0f && tokens >= 90.0f && in.combat_tours_completed >= 8.0f + 12.0f) {
-        c[0] = 1.0f;
-        newly = true;
+    add(CostumeGoal::Races, races, rule.races);
+    return result;
+}
+
+bool handle_costume_unlocking(UnlockState& state, const ProgressInputs& in, float notify) noexcept {
+    if (!truth(in.story_finished)) return false;  // @262A: BF to the epilogue
+    bool newly = false;
+    for (const auto index : std::array<std::size_t, kCostumeCount>{3, 5, 1, 2, 4, 0}) {
+        if (!lnt(state.costumes[index])) continue;
+        const auto goals = costume_requirements(index, in);
+        if (!std::all_of(goals.begin(), goals.end(), [](const auto& goal) { return goal.met(); })) continue;
+        state.costumes[index] = 1.0f;
+        if (index != 3) newly = true;  // @262F: no L0 write for costume 3
     }
     // @2792: L0 AND arg2 -> bring_up_dialog_box_title(22, 1, 175).
     return newly && truth(notify);

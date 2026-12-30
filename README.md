@@ -48,6 +48,8 @@ You’ll need **64-bit Windows 10 or 11**, a **Vulkan-capable GPU** and your own
 3. Run the included launcher (**`USMProject.exe`** in current builds) and select the folder containing `USM.exe` and `Data`.
 4. After verification, choose **Play Original** or, in the Windows package, **Play Remaster**.
 
+For Steam or Playnite, select `USMProject.exe` and use `--original` in either package or `--remaster` in the dual-mode Windows package. A verified installation starts the selected mode directly. If setup is incomplete, the launcher opens for setup or repair. Start without arguments to check for updates or change settings.
+
 **Português (Brasil)** — No inicializador, escolha **Language → Português (Brasil)** e abra **Jogar Original** ou **Jogar Remaster**. A tradução de textos já vem integrada. O áudio original é mantido. Se você usava um mod de tradução, desative-o antes de jogar. Se um instalador substituiu arquivos da pasta `Data`, restaure os originais da sua cópia e use **Verificar arquivos**.
 
 The portable launcher checks for stable releases and downloads updates in the background. Choose **Updates → Restart and update** to install the launcher, engine and mod manager together. If your launcher has no **Updates** menu, download the Windows ZIP for your edition once. [How updates work](docs/UPDATES.md) · [Antivirus warnings](docs/UPDATES.md#antivirus-warnings)

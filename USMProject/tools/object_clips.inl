@@ -3,9 +3,38 @@
 // is a rigid one of the chapter's packs, played on its own skeleton and kept at
 // its last frame. VERIFIED (data: drgrab, drwin, bdawin, smopenpfdoor...).
 // Included inside the viewer class.
-    // A clip of an object and the skeleton it is for, from the packs the script pushed.
-    std::optional<ObjectClip> find_object_clip(const openusm::world::MissionWorld& world, std::uint32_t anim) const {
+    std::optional<ObjectClip> object_clip_in_pack(const PackImage& pack, std::uint32_t anim) const {
         using namespace openusm::format;
+        for (const auto& row : pack.directory.tl_entries) {
+            if (row.tl_type != 8 || !row.payload_size) continue;
+            const auto bytes = pcpack_payload_view(pack.bytes.data(),pack.bytes.size(),row);
+            if (!bytes) continue;
+            const auto bank = parse_pcanim(bytes->data,bytes->size);
+            if (!bank) continue;
+            for (const auto& clip : bank->clips) {
+                if (clip.name.hash != anim || clip.form != PcanimClipForm::kGeneric || clip.skeleton_index >= bank->skeletons.size()) continue;
+                ObjectClip found;
+                found.rig = bank->skeletons[clip.skeleton_index].hash;
+                std::optional<Payload> rig;
+                for (const auto& item : pack.directory.tl_entries)
+                    if (item.tl_type == 11 && item.name_hash == found.rig && item.payload_size) rig = selected_payload(pack.path,item.vector_index,11);
+                if (!rig) {
+                    const auto& all = pack_row_index(object_clip_root()).skeletons;
+                    if (const auto it = all.find(found.rig); it != all.end()) rig = selected_payload(it->second.first,it->second.second,11);
+                }
+                if (!rig) continue;
+                const PcmeshBytes skeleton{rig->view().data,rig->view().size};
+                auto track = decode_pcanim_rigid_track({bytes->data+clip.range.offset,clip.range.size},skeleton);
+                if (!track || !track->bones || track->poses.empty()) continue;
+                found.track = std::move(*track);
+                if (auto rest = decode_pcanim_rig_rest(skeleton)) found.rest = std::move(*rest);
+                return found;
+            }
+        }
+        return std::nullopt;
+    }
+    // A clip of an object and the skeleton it is for, from the packs the script pushed.
+    std::optional<ObjectClip> find_object_clip(const openusm::world::MissionWorld& world, std::uint32_t anim) {
         auto names = world.pushed_packs();
         if (city->campaign) names.insert(std::string("pk_")+city->campaign->chapter->script);
         else if (city->roam && city->roam->city && city->roam->city->mission()) names.insert(city->roam->city->mission()->pack);
@@ -14,35 +43,45 @@
             const auto file = std::filesystem::path(options.city_root)/(name+".PCPACK");
             std::error_code error;
             if (name.empty() || !std::filesystem::exists(file,error)) continue;
-            const auto pack = read_pack_image(file.wstring());
-            for (const auto& row : pack.directory.tl_entries) {
-                if (row.tl_type != 8 || !row.payload_size) continue;
-                const auto bytes = pcpack_payload_view(pack.bytes.data(),pack.bytes.size(),row);
-                if (!bytes) continue;
-                const auto bank = parse_pcanim(bytes->data,bytes->size);
-                if (!bank) continue;
-                for (const auto& clip : bank->clips) {
-                    if (clip.name.hash != anim || clip.form != PcanimClipForm::kGeneric || clip.skeleton_index >= bank->skeletons.size()) continue;
-                    ObjectClip found;
-                    found.rig = bank->skeletons[clip.skeleton_index].hash;
-                    std::optional<Payload> rig;
-                    for (const auto& item : pack.directory.tl_entries)
-                        if (item.tl_type == 11 && item.name_hash == found.rig && item.payload_size) rig = selected_payload(file.wstring(),item.vector_index,11);
-                    if (!rig) {
-                        const auto& all = pack_row_index(object_clip_root()).skeletons;
-                        if (const auto it = all.find(found.rig); it != all.end()) rig = selected_payload(it->second.first,it->second.second,11);
-                    }
-                    if (!rig) continue;
-                    const PcmeshBytes skeleton{rig->view().data,rig->view().size};
-                    auto track = decode_pcanim_rigid_track({bytes->data+clip.range.offset,clip.range.size},skeleton);
-                    if (!track || !track->bones || track->poses.empty()) continue;
-                    found.track = std::move(*track);
-                    if (auto rest = decode_pcanim_rig_rest(skeleton)) found.rest = std::move(*rest);
-                    return found;
+            if (name == "S04_RHINO_PHASE1" && city->opening_tank && city->opening_tank->assets == openusm::mods::snapshot()) {
+                if (auto node = city->opening_tank->clips.extract(anim); !node.empty()) {
+                    std::printf("S04_TANK_PREFETCH anim=%08X\n",anim);
+                    if (city->opening_tank->clips.empty() && !city->opening_tank->prop) city->opening_tank.reset();
+                    return std::move(node.mapped());
                 }
             }
+            if (auto clip = object_clip_in_pack(read_pack_image(file.wstring()),anim)) return clip;
         }
         return std::nullopt;
+    }
+    S01CutProp read_interaction_model(const PackRowIndex& index, const std::wstring& file,
+                                      std::uint32_t model, std::size_t bones) const {
+        const auto pack = read_pack_image(file);
+        std::optional<PackImage> other;
+        if (const auto it = index.entities.find(model); it != index.entities.end() && it->second != file)
+            other = read_pack_image(it->second);
+        const auto own = city_resource(pack,model,openusm::format::kEntityKeyType,false);
+        S01CutProp prop;
+        build_cut_object(prop,pack,own.data ? &pack : other ? &*other : nullptr,model,
+                         openusm::world::cut_cast::spawn_setup(0),options.texture_mode,bones);
+        return prop;
+    }
+    std::unique_ptr<TankPreview> prepare_opening_tank(const PackImage& stage) const {
+        auto out = std::make_unique<TankPreview>();
+        out->assets = openusm::mods::snapshot();
+        out->texture = options.texture_mode;
+        for (auto anim : {0xE9C5A769u,0xE9C85AE0u}) {
+            auto clip = object_clip_in_pack(stage,anim);
+            if (clip && clip->track.bones == 1 && clip->track.poses.size() <= 180)
+                out->clips.emplace(anim,std::move(*clip));
+        }
+        const auto& index = pack_row_index(object_clip_root());
+        if (const auto mesh = index.meshes.find(TankPreview::model); mesh != index.meshes.end()) {
+            auto prop = read_interaction_model(index,mesh->second.first,TankPreview::model,1);
+            if (prop.model.vertices.size() <= 4096 && prop.model.textures.size() <= 12)
+                out->prop = std::make_unique<S01CutProp>(std::move(prop));
+        }
+        return out;
     }
     std::filesystem::path object_clip_root() const { return std::filesystem::absolute(options.city_root).lexically_normal(); }
     // One that stays as the thing already is asks for nothing (S10's edgecar).
@@ -120,7 +159,6 @@
     }
     // Whether it plays `anim` now.
     bool play_object_clip(openusm::world::MissionWorld& world, const openusm::world::interaction::Session& session, std::uint32_t anim) {
-        namespace cc = openusm::world::cut_cast;
         namespace ia = openusm::world::interaction;
         const auto handle = session.target();
         auto& walk = *city;
@@ -158,13 +196,14 @@
                 const auto mesh = index.meshes.find(model);
                 if (mesh == index.meshes.end()) continue;
                 try {
-                    const auto pack = read_pack_image(mesh->second.first);
-                    std::optional<PackImage> other;
-                    if (const auto it = index.entities.find(model); it != index.entities.end() && it->second != mesh->second.first)
-                        other = read_pack_image(it->second);
-                    const auto own = city_resource(pack,model,openusm::format::kEntityKeyType,false);
-                    build_cut_object(made.prop,pack,own.data ? &pack : other ? &*other : nullptr,model,cc::spawn_setup(0),options.texture_mode,
-                                     clip->track.bones);
+                    auto& tank = walk.opening_tank;
+                    if (tank && tank->prop && model == TankPreview::model && clip->track.bones == 1 &&
+                        tank->texture == options.texture_mode && tank->assets == openusm::mods::snapshot()) {
+                        made.prop = std::move(*tank->prop);
+                        tank->prop.reset();
+                        if (tank->clips.empty()) tank.reset();
+                        std::printf("S04_TANK_PREFETCH model=%08X\n",model);
+                    } else made.prop = read_interaction_model(index,mesh->second.first,model,clip->track.bones);
                     made.model = model;
                     break;
                 } catch (const std::exception& problem) {

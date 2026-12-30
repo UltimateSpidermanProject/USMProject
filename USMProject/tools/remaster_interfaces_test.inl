@@ -168,13 +168,15 @@
             open_page(mix.full);
             set(mix.bits);
             render({});
-            if (ui_new(Part::Menus) && options.remaster_world) {
-                for (int i = 0; i < 6000 && !remaster_world && !remaster_world_failed; ++i) { render({}); Sleep(5); }
-                expect(remaster_world,"the city did not come behind the new menu");
-            } else expect(!city && !remaster_world,"the city stayed behind the original menu");
             if (mix.full) shot(mix.name+L"-1opciones");
             leave_page();
             render({});
+            // The backdrop is installed only on Title or Main. Never wait for
+            // the city swap in a submenu where it is deliberately deferred.
+            if (ui_new(Part::Menus) && menu_city_enabled()) {
+                for (int i = 0; i < 6000 && !remaster_world && !remaster_world_failed; ++i) { render({}); Sleep(5); }
+                expect(remaster_world,"the city did not come behind the new menu");
+            } else expect(!city && !remaster_world,"the city stayed behind the original menu");
             expect(remaster() == ui_new(Part::Menus) && overlay_fit == (ui_new(Part::Menus) ? OverlayFit::Window : OverlayFit::Front),
                    "the main menu has the other look");
             if (mix.full || !options.interfaces.on(Part::Menus)) shot(mix.name+L"-2menu");

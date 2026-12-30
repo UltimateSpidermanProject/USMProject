@@ -22,6 +22,17 @@ OPENUSM_TEST(Campaign, objectives_go_between_playable_chapters) {
     CHECK_FALSE(campaign_needs_objective(play,closing));
 }
 
+OPENUSM_TEST(Campaign, rhino_chase_goes_straight_to_the_tank_before_venom) {
+    using namespace openusm::world;
+    const auto* chase = find_campaign_chapter("s03_rhino_rampage_enc");
+    const auto* tank = find_campaign_chapter("s04_rhino_beatdown");
+    const auto* venom = find_campaign_chapter("v03_opening_igc");
+    CHECK_TRUE(chase && tank && venom);
+    CHECK_EQ(city_break_after(chase->script),0);
+    CHECK_FALSE(campaign_needs_objective(*chase,*tank));
+    CHECK_TRUE(campaign_needs_objective(*tank,*venom));
+}
+
 OPENUSM_TEST(Campaign, a_city_objective_restores_progress_and_ignores_teleports) {
     using openusm::world::CampaignObjective;
     CampaignObjective task;

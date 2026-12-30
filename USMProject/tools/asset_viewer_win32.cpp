@@ -19,6 +19,9 @@
 #include <mmsystem.h>
 #include <wincodec.h>
 #include <intrin.h>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 #undef small  // Windows SDK rpcndr.h
 
 #include <algorithm>
@@ -80,6 +83,7 @@
 #include "format/dds.h"
 #include "format/dds_image.h"
 #include "render_stages.h" // Remaster experiments
+#include "resource_settings.h"
 #include "mods_runtime.h" // MODS: data-only runtime
 #include "collector_session.h" // extras player
 #include "format/pc_ifl.h"
@@ -106,6 +110,7 @@
 #include "performance_capture.h"
 #include "render/body_light.h"
 #include "render/canvas.h"
+#include "render/city_lamps.h"
 #include "render/frame.h"
 #include "world/aeps_sim.h"
 #include "world/walk_controller.h"
@@ -405,11 +410,11 @@ struct Options {
     // Which version runs: the retail one or the remaster (its picture and its
     // interface). Options > Gráficos changes it and starts the program again.
     bool remaster_edition = false;
+    resource_settings::Settings resources;
     // NATIVE, remaster: the suit chosen in the collection, kept between games
     // (retail's lasts until the hero is loaded again). 3 is the usual one.
     unsigned hero_costume = 3;
     unsigned venom_costume = 0; // automatic, classic, spider emblem
-    bool remaster_world = true;  // --no-menu-city: the retail backdrop behind the menus
     bool roam_probe = false;    // --roam-probe: runs the free-roam races (N23)
     bool tour_probe = false;    // --tour-probe: fights a combat tour (U25)
     std::string event_probe;    // --event-probe SCRIPT: only that event with a car (U25)
@@ -471,6 +476,9 @@ struct Options {
     // effects: 0 low (half the rain particles), 1 full.
     unsigned effects_detail = 1;
     unsigned fps_limit = 0;
+    // Separate from SWING_SPEED, which belongs to story progression.
+    static constexpr std::array<unsigned,14> swing_limits{0,60,70,80,90,100,110,120,130,140,150,160,170,180};
+    unsigned swing_limit_kmh = 0;
     bool show_fps = false;
     bool subtitles = true;  // off: the script's and the films' subtitles are not drawn
     // N22: NATIVE HD text; off composes the 2D at 640x480 like retail.
@@ -564,7 +572,7 @@ Options arguments() {
             o.remaster_ui = key == L"--remaster-ui";
             o.remaster_chosen = true;
         }
-        else if (key == L"--no-menu-city") o.remaster_world = false;
+        else if (o.resources.parse(key,[&] { return number(value()); })) continue;
         else if (key == L"--picture") {
             o.picture = static_cast<unsigned>(number(value()));
             o.picture_chosen = true;
@@ -832,10 +840,13 @@ Options arguments() {
         fail("--city-route requires --city, --renderer vulkan and a bounded hidden run without a mission");
     if (o.honest_controls_retry && !o.honest_controls) fail("--play-probe-honest-retry requires --play-probe-honest");
     if (o.honest_controls) { // reject other drivers and out-of-band state changes
-        if (!o.play_probe || !o.hidden || o.capture.empty() || o.play_probe_idle || o.play_probe_natural ||
-            o.play_probe_benchmark || std::getenv("OPENUSM_CHECKPOINT") || std::getenv("OPENUSM_PROBE_FILM") ||
+        // Keep the input-only pilot for S04 when timing all presented
+        // frames. It still runs from the opening, with no state overrides.
+        const bool timed_fight = o.play_probe_benchmark && o.campaign_script == "s04_rhino_beatdown";
+        if (!o.play_probe || (!o.hidden && !timed_fight) || o.capture.empty() || o.play_probe_idle || o.play_probe_natural ||
+            (o.play_probe_benchmark && !timed_fight) || std::getenv("OPENUSM_CHECKPOINT") || std::getenv("OPENUSM_PROBE_FILM") ||
             std::getenv("OPENUSM_FILM_AT") || std::getenv("OPENUSM_PROBE_SKIP_MOVIES") || std::getenv("OPENUSM_TEST_F6") ||
-            std::getenv("OPENUSM_PROBE_NEAR_BOSS")) fail("Honest controls need --play-probe --hidden --capture, without overrides");
+            std::getenv("OPENUSM_PROBE_NEAR_BOSS")) fail("Honest controls need --play-probe --capture with --hidden or S04 benchmark, without overrides");
         o.play_probe_cuts=true;
     }
     if (o.play_probe_natural && !o.play_probe) fail("--play-probe-natural requires --play-probe");
@@ -1111,6 +1122,8 @@ struct ActorClipSet {
                               WebStart, WebTrap, WebBreak, WebPunch, WebKick, WebGrab, WebYank, Walk, Count };
     static constexpr std::size_t Reaction = Count;  // N09: the clip comes from `victim`
     std::array<std::optional<openusm::format::PcanimPreview>,Count> clips;
+    // Aliasing shared owners keep the source alive if a model is copied.
+    std::array<std::shared_ptr<const openusm::format::PcanimPreview>,Count> borrowed_roles;
     std::vector<std::uint32_t> als_categories;  // base machine categories of the actor's ALS
     std::shared_ptr<VictimAls> victim;          // N09: what the actor reacts on
     std::vector<std::shared_ptr<const EnemyActor>> enemies;  // N07: one per weapon variant, usually one
@@ -1119,7 +1132,9 @@ struct ActorClipSet {
     std::size_t attacks = 0;
     std::uint8_t terrain = 0;  // U30: format::entity_terrain of the actor's entity
     const openusm::format::PcanimPreview* get(std::size_t slot) const {
-        return slot < Count && clips[slot] && clips[slot]->frames ? &*clips[slot] : nullptr;
+        if (slot >= Count) return nullptr;
+        if (clips[slot] && clips[slot]->frames) return &*clips[slot];
+        return borrowed_roles[slot].get();
     }
     const openusm::format::PcanimPreview* attack(std::size_t index) const {
         return attacks ? get(Attack1+index%attacks) : nullptr;
@@ -1152,6 +1167,18 @@ struct Scene {
     std::array<double, 3> center{};
     std::vector<std::array<float, 3>> bind_positions;
     std::vector<std::array<float, 3>> bind_normals;
+    // City geometry is an immutable prefix. Keep the two extra float3s
+    // only for moving parts, with global indices unchanged everywhere else.
+    // Standalone models and their portrait buffers use a zero offset.
+    std::size_t bind_begin = 0;
+    std::array<float,3> bind_position(std::size_t index) const {
+        if (index >= bind_begin) return bind_positions[index-bind_begin];
+        const auto& vertex = vertices[index];
+        return {vertex.x,vertex.y,vertex.z};
+    }
+    const std::array<float,3>& bind_normal(std::size_t index) const {
+        return index >= bind_begin ? bind_normals[index-bind_begin] : vertices[index].normal;
+    }
     std::optional<openusm::format::PcanimPreview> animation;
     std::shared_ptr<const ActorClipSet> actor_clips;
     std::string speaker_id;  // the voice of the actor's variant, 0x4DB2A4
@@ -1186,9 +1213,17 @@ std::vector<bool> scene_material_mipmaps(const Scene& scene) {
         if (slot && *slot<enabled.size()) enabled[*slot]=true;
     };
     for (const auto& batch : scene.batches) {
-        if (batch.translucent || batch.shader_name=="uswindowinterior") continue;
+        const bool building = openusm::world::city_gradients::uses_ramps(batch.shader_name);
+        if ((batch.translucent && !building) || batch.shader_name=="uswindowinterior") continue;
         include(batch.texture_index);
         for (const auto& slot : batch.time_textures) include(slot);
+        // The panes and walls need mips together even while a new district
+        // is still waiting for its enhanced materials.
+        if (building) {
+            for (const auto& slot : batch.window_textures) include(slot);
+            for (const auto slot : batch.window_frames) include(slot);
+            for (const auto slot : batch.diffuse_frames) include(slot);
+        }
     }
     return enabled;
 }
@@ -2372,7 +2407,10 @@ struct PackChoice {
     MeshScope mesh_scope = MeshScope::kSingle;
 };
 
-void append_mesh_part(Scene& scene, const Scene& part, bool reuse_textures = false) {
+// A static sector only supplies vertices to the scene builder. Animation
+// poses are needed for moving meshes and for the standalone model viewer.
+enum class BindPose { Store, Static };
+void append_mesh_part(Scene& scene, const Scene& part, bool reuse_textures = false, BindPose pose = BindPose::Store) {
     if (part.vertices.size() > std::numeric_limits<UINT>::max() - scene.vertices.size())
         fail("Too many vertices in the combined model");
     const auto first_vertex = scene.vertices.size();
@@ -2380,6 +2418,7 @@ void append_mesh_part(Scene& scene, const Scene& part, bool reuse_textures = fal
     const auto append_bind_pose = [&](const Vertex& vertex) {
         if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) || !std::isfinite(vertex.z))
             fail("Mesh part position exceeds the viewport range");
+        if (pose == BindPose::Static) return;
         scene.bind_positions.push_back({vertex.x,vertex.y,vertex.z});
         scene.bind_normals.push_back(vertex.normal);
     };
@@ -2452,13 +2491,16 @@ void append_mesh_part(Scene& scene, const Scene& part, bool reuse_textures = fal
 void detach_mesh_part(Scene& scene, std::size_t part) {
     const auto first = scene.parts[part].first_vertex;
     const auto count = scene.parts[part].vertex_count;
-    const auto erase_vertices = [=](auto& vertices) {
-        const auto begin = vertices.begin() + static_cast<std::ptrdiff_t>(first);
+    const auto erase_vertices = [=](auto& vertices, std::size_t offset) {
+        const auto begin = vertices.begin() + static_cast<std::ptrdiff_t>(offset);
         vertices.erase(begin, begin + static_cast<std::ptrdiff_t>(count));
     };
-    erase_vertices(scene.vertices);
-    erase_vertices(scene.bind_positions);
-    erase_vertices(scene.bind_normals);
+    erase_vertices(scene.vertices,first);
+    if (first < scene.bind_begin) scene.bind_begin -= count;
+    else {
+        erase_vertices(scene.bind_positions,first-scene.bind_begin);
+        erase_vertices(scene.bind_normals,first-scene.bind_begin);
+    }
     std::vector<std::uint32_t> indices;
     scene.batches.erase(std::remove_if(scene.batches.begin(), scene.batches.end(),
         [=](const Batch& batch) { return batch.part == part; }), scene.batches.end());
@@ -3629,6 +3671,7 @@ struct CityPropCatalog {
 
 struct CitySectorAssets {
     PackImage pack;
+    std::weak_ptr<const openusm::mods::Bundle> pack_bundle;
     CityPropCatalog props;
 };
 
@@ -4009,6 +4052,12 @@ struct CityFighter {
     float origin_y = 0;
     std::optional<float> bind_origin;  // for the report of --campaign-test
     Vec web_hand{}, web_left_hand{}, head{};
+    bool has_left_wrist = false;
+    std::optional<openusm::world::WebGrip> web_grip;
+    Vec swing_grip() const {
+        if (body.swing.attached && web_grip) return web_grip->hand();
+        return has_left_wrist ? body.swing.grip(web_hand,web_left_hand) : web_hand;
+    }
     // The camera_root bone in the world and shake_root's offset (N14).
     std::optional<Vec> camera_root;
     Vec shake_root{};
@@ -4103,6 +4152,8 @@ struct CityFighter {
     std::optional<openusm::world::ai::EnemyBrain> brain;
     std::vector<openusm::world::weapon::GunState> guns;  // parallel to the profile's weapons
     std::vector<std::size_t> gun_moves;                  // move that pulled each trigger
+    std::optional<Vec> gun_target;                        // hero position when the shot wound up
+    openusm::world::weapon::HeroGunResponse gun_response;
     float brain_aim = 0;                                 // sine of the pitch to the target
     std::optional<Vec> brain_target;                     // where the hero was a frame ago (boss graphs)
     float leap_gravity = 0.0f;                           // N07: in the air of a boss's leap, times 9.8
@@ -4360,10 +4411,10 @@ void pose_s01_prop(Scene& scene, const S01CutProp& prop,
         const auto& b = track.poses[next*track.bones+bone];
         const auto global = part.first_vertex+v;
         auto& vertex = scene.vertices[global];
-        auto point = scene.bind_positions[global];
+        auto point = scene.bind_position(global);
         if (!prop.position_deltas.empty())
             for (std::size_t axis = 0; axis < point.size(); ++axis) point[axis] += prop.position_deltas[v][axis];
-        const auto& normal = scene.bind_normals[global];
+        const auto& normal = scene.bind_normal(global);
         Vec position{}, direction{};
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const auto component = [&](std::size_t row) {
@@ -4385,6 +4436,14 @@ struct ObjectClip {
     std::uint32_t rig = 0;
     openusm::format::PcanimRigidTrack track;
     std::vector<std::array<float,16>> rest;  // the skeleton's own pose
+};
+// One rigid model plus its two one-bone motions during S04's first interaction.
+struct TankPreview {
+    static constexpr std::uint32_t model = 0x3D7C11FDu;
+    std::unique_ptr<S01CutProp> prop;
+    std::map<std::uint32_t,ObjectClip> clips;
+    decltype(openusm::mods::snapshot()) assets;
+    TextureMode texture = TextureMode::kNone;
 };
 struct ObjectPlay {
     openusm::world::EntityHandle entity = 0;
@@ -4537,6 +4596,30 @@ struct IgcPlayback {
     double elapsed = 0;  // NATIVE: accumulate once, then sample the 30 Hz cut clock
     std::size_t stream = 0, packet = std::size_t(-1);
     std::vector<std::optional<openusm::format::PcanimPreview>> poses;
+    // Decoded on the existing mission worker, never visible to gameplay until
+    // the normal cut clock selects stream 0, packet 0.
+    decltype(poses) opening_poses;
+    // Only one packet ahead. The worker reads the immutable streams and actor
+    // meshes, never live poses, sliders or events. Join it before destroying
+    // either input, even on an early skip or a failed scene load.
+    struct NextPoses {
+        const IgcStream* source = nullptr;
+        const std::vector<IgcCast>* actors = nullptr;
+        std::size_t packet_index = 0;
+        decltype(poses) decoded;
+        PTP_WORK work = nullptr;
+        std::atomic<bool> stop{false};
+        static void CALLBACK decode(PTP_CALLBACK_INSTANCE,void*,PTP_WORK) noexcept;
+        ~NextPoses() {
+            if (!work) return;
+            stop.store(true,std::memory_order_relaxed);
+            WaitForThreadpoolWorkCallbacks(work,TRUE);
+            CloseThreadpoolWork(work);
+        }
+    };
+    std::unique_ptr<NextPoses> upcoming;
+    void queue_next_poses() noexcept;
+    void prepare_opening_poses(const std::atomic<bool>& cancelled);
     std::vector<bool> parked;  // in his rest pose, waiting: not drawn
     std::vector<S01CutStream::Camera> cameras;
     std::vector<S01CutStream::Panel> panels;
@@ -4577,7 +4660,8 @@ struct TrackingPanelsOnly : std::runtime_error {
     openusm::format::CutScene cut;
 };
 std::shared_ptr<IgcPlayback> load_igc(const std::filesystem::path& root, const std::string& spec, TextureMode mode,
-                                      const std::map<std::uint32_t,std::uint32_t>* world_models = nullptr);
+                                      const std::map<std::uint32_t,std::uint32_t>* world_models = nullptr,
+                                      std::atomic<std::uint32_t>* opening_sound = nullptr);
 
 struct MissionCutLoad {
     std::filesystem::path root;
@@ -4591,6 +4675,7 @@ struct MissionCutLoad {
     std::atomic<bool> ready{false};
     PTP_WORK work = nullptr;
     PTP_WORK district_work = nullptr;
+    std::atomic<std::uint32_t> opening_sound{0};
     bool rechecked_districts = false;
     double read_ms = 0, district_ms = 0;
     std::atomic<bool> cancelled{false};
@@ -4639,7 +4724,10 @@ struct MissionCutLoad {
     void read() noexcept {
         const auto started = std::chrono::steady_clock::now();
         try {
-            result = load_igc(root,label,mode,&world_models);
+            result = load_igc(root,label,mode,&world_models,work ? &opening_sound : nullptr);
+            if (work && !cancelled.load(std::memory_order_relaxed))
+                try { result->prepare_opening_poses(cancelled); }
+                catch (...) { result->opening_poses.clear(); }  // retry at the normal play point
             if (then)
                 try { then(*result); } catch (const std::exception&) {}  // the main thread loads it and reports
         } catch (const TrackingPanelsOnly& panels) {
@@ -5056,6 +5144,7 @@ struct CityWalk {
     std::vector<std::uint32_t> kept_cut_names;           // of each, as the script finds it
     std::map<std::uint32_t,std::uint32_t> kept_cut_models;  // and by that name, its model and its up axis
     std::map<std::uint32_t,Vec> kept_cut_ups;
+    std::unique_ptr<TankPreview> opening_tank;
     std::vector<ObjectPlay> object_plays;  // the things an interaction moves (object_clips.inl)
     [[nodiscard]] bool object_plays_name(std::uint32_t name) const {
         return std::any_of(object_plays.begin(),object_plays.end(),[&](const auto& play) { return play.name == name; });
@@ -5169,6 +5258,8 @@ struct CityWalk {
     // N36: the boxes the scripts keep the hero in (world/glass_house.h).
     openusm::world::glass_house::Watch glass;
     std::map<std::string,std::optional<openusm::world::glass_house::House>> glass_houses;  // by resource name
+    std::optional<std::string> glass_script;
+    std::weak_ptr<const openusm::mods::Bundle> glass_bundle;
     std::set<std::string> glass_active;
     std::string glass_message;  // global text 102
     openusm::world::zoom_map::Input zoom_input;
@@ -5235,21 +5326,37 @@ struct CityWalk {
     std::map<std::size_t, CitySector> sectors;
     // The preview may predict a few upcoming districts. Keep them outside
     // the resident list so the actual scripts choose what to load as before.
+    struct ChapterPreview {
+        bool arena = false;
+        TextureMode texture = TextureMode::kNone;
+        std::shared_ptr<const openusm::mods::Bundle> bundle;
+        struct Entry { bool interior; CitySector sector; };
+        // FL_INT_B can reappear after its scripted eviction. Its second
+        // pristine decode has a distinct serial and no state from the cut.
+        std::multimap<std::size_t,Entry> spare;
+        struct Layout {
+            std::vector<std::pair<std::size_t,std::uint64_t>> loads;
+            CityStaticScene composed;
+            SceneBounds bounds;
+#ifdef OPENUSM_HAS_VULKAN
+            std::unique_ptr<CityLightIndex> lights;
+#endif
+        };
+        std::vector<Layout> layouts;
+        unsigned passes = 0;
+    };
+    std::optional<ChapterPreview> chapter_preview;
     struct MenuPreview {
         TextureMode texture = TextureMode::kNone;
         std::shared_ptr<const openusm::mods::Bundle> bundle;
         std::map<std::size_t,CitySector> spare;
+        std::unique_ptr<ChapterPreview::Layout> arrival;
     };
     std::optional<MenuPreview> menu_preview;
-    // unopened S03 districts. Never part of the resident set.
-    struct ChapterPreview {
-        TextureMode texture = TextureMode::kNone;
-        std::shared_ptr<const openusm::mods::Bundle> bundle;
-        struct Entry { bool interior; CitySector sector; };
-        std::map<std::size_t,Entry> spare;
-        unsigned passes = 0;
-    };
-    std::optional<ChapterPreview> chapter_preview;
+    SceneBounds chapter_bounds;
+#ifdef OPENUSM_HAS_VULKAN
+    std::unique_ptr<CityLightIndex> chapter_lights;
+#endif
     // Who sinks in the sea: 0x52FE00 and 0x52FFE0 (is_point_under_water) let go
     // whoever is in an interior region (+0x50 bits 0x100 / 0x40000) or in a map
     // volume marked dry: S03's pit, the tunnels, the docks. VERIFIED.
@@ -5458,7 +5565,7 @@ struct CityWalk {
         ULONGLONG tick = 0;
     };
     bool raining = false;
-    float takeoff_height = 0;  // for the rumble of a landing
+    openusm::world::FallTracker fall;
     std::optional<float> jump_top;  // his highest point since the jump state began (0x458A3B)
     std::vector<std::uint32_t> terrain_types;  // GAME TERRAIN_TYPES, by a box face's index
     std::vector<std::size_t> rain_drop_effects, rain_splash_effects;  // into aeps_effects
@@ -5477,6 +5584,7 @@ struct CityWalk {
     std::vector<openusm::world::ai::PoolTable> pool_tables;
     bool pool_tables_sought = false;
     openusm::world::combo::RetailRand enemy_rand{1};  // INFERENCE: CRT default seed
+    openusm::world::combo::RetailRand gun_aim_rand{91}; // sight error must not reroll AI decisions
     struct EnemyBullet {
         openusm::world::weapon::Bullet flight;
         std::shared_ptr<const EnemyActor> owner;
@@ -5585,6 +5693,17 @@ struct CityWalk {
     bool stick_pressed = false, stick_down = false;  // the same button for Spider-Man's own grabs
     openusm::world::web::HandStrands web_strands;
     CityAttack attack_pressed = CityAttack::None;
+    void press_attack(CityAttack button) {
+        // Two physical edges can share a render frame. Keep both the tie and
+        // its strike, independent of keyboard message or pad polling order.
+        if (!venom && !hooded && hero.attack <= 0 && attack_pressed != CityAttack::None &&
+            (button == CityAttack::Special) != (attack_pressed == CityAttack::Special)) {
+            shot_button.ready = true;
+            shot_button.remaining = 0;
+            if (button == CityAttack::Special) return;
+        }
+        attack_pressed = button;
+    }
     bool interior_requested = false;
     bool test_landed = false, test_airborne = false, test_takeoff_pose = false, test_land_pose = false;
     unsigned test_double_jumps = 0;
@@ -5776,7 +5895,7 @@ struct CityWalk {
             player.step_traversal(collision(), input, seconds);
         }
         if (!hero.venom)
-            swing_webs.step(collision(),player.swing,hero.web_hand,
+            swing_webs.step(collision(),player.swing,hero.swing_grip(),
                             {player.momentum[0],player.vertical_speed,player.momentum[2]},seconds);
         if (hero.venom_als && player.wall_normal) {
             // The crawl states' mocomp (0x206) turns the actor on the wall. Only
@@ -6746,8 +6865,8 @@ enum class FrontAction {
     Shaders, Lighting, Preset, Shadows, Outlines, DrawDistance, Effects, FpsLimit, ShowFps,
     Resolution, PickResolution, WindowMode, Mission, Resume, Retry, ToMain, ConfirmExit,
     HdText, Binding, ControlsDefault, ControlsUSMProject, RemasterUi, Edition, Reach, EnemyMarks,
-    Picture, PictureScale, PictureTime, PictureHdr, Subtitles, Language, PickLanguage, UnlockAll, Unlockables, Game,
-    Interfaces, InterfacePart, InterfacesDefault
+    ResourceDisplay, ResourceImage, Picture, PictureScale, PictureTime, PictureHdr, Subtitles, Language, PickLanguage, UnlockAll, Unlockables, Game,
+    Interfaces, InterfacePart, InterfacesDefault, SwingLimit
 };
 enum class FrontLaunch { Workout, Campaign, FreeSpiderMan, FreeVenom };
 
@@ -6857,8 +6976,13 @@ std::wstring unlock_upper(std::string_view text) {
 
 // INFERENCE (each marked): which TL2 row, variant and clip the entity shows.
 std::shared_ptr<const UnlockModel> load_unlock_model(const std::filesystem::path& root, std::string_view file,
-                                                     TextureMode texture_mode) {
+                                                     TextureMode texture_mode, bool stock_suit = false) {
     using namespace openusm::format;
+    // Resolve the stock preview separately from a currently worn add-on.
+    // Other texture replacements stay active. Retain the resolved materials
+    // for the turntable worker after leaving the temporary selection.
+    std::optional<openusm::mods::CostumeScope> preview;
+    if (stock_suit) preview.emplace(root,"spiderman","");
     const auto pack = read_pack_image((root/(L"CH_VWR_"+unlock_upper(file)+L".PCPACK")).wstring());
     const auto entity_hash = openusm::retail_hash(file);
     const auto rows = [&](std::uint8_t type) {
@@ -6989,6 +7113,12 @@ std::shared_ptr<const UnlockModel> load_unlock_model(const std::filesystem::path
         }
     }
     if (result->scene.vertices.empty()) result->scene = load_scene(model);
+    if (preview) {
+        ModsRows rows;
+        result->materials = openusm::mods::snapshot();
+        for (const auto& tx : result->scene.textures)
+            result->costume_pixels.push_back(tx.has_pixels() ? rows.pixels(tx) : nullptr);
+    }
     result->opened = GetTickCount64();
     std::printf("UNLOCK_MODEL %s row=%zu parts=%zu vertices=%zu clip=%s frames=%zu\n",std::string(file).c_str(),
                 mesh->vector_index,result->scene.parts.size(),result->scene.vertices.size(),
@@ -7002,7 +7132,8 @@ std::shared_ptr<const UnlockModel> load_unlock_model(const std::filesystem::path
 // shader (tint, sphere-map ink and highlight, outline hull; model_view.h).
 openusm::format::DdsImage render_unlock_model(const UnlockModel& model, float seconds, unsigned width, unsigned height,
                                               const openusm::render::ModelViewCamera* shot = nullptr,
-                                              const std::vector<const HudImage*>* resolved = nullptr) {
+                                              const std::vector<const HudImage*>* resolved = nullptr,
+                                              std::optional<float> fixed_yaw = {}) {
     const auto& scene = model.pose();
     std::vector<std::array<float,3>> posed, posed_normals, first;
     const auto pose_at = [&](std::size_t frame, std::vector<std::array<float,3>>& points,
@@ -7040,7 +7171,7 @@ openusm::format::DdsImage render_unlock_model(const UnlockModel& model, float se
             }
     }
     auto camera = openusm::render::frame_model(lo,hi,static_cast<float>(width)/static_cast<float>(height));
-    camera.yaw = std::fmod(seconds*kUnlockViewerSpin,6.2831853f);
+    camera.yaw = fixed_yaw.value_or(std::fmod(seconds*kUnlockViewerSpin,6.2831853f));
     if (shot) camera = *shot;
     // The outline hull's extrusion (outline_extrusion): 0.003 * clamp(depth m,
     // 1, 10) in metres, the camera fov ratio taken as 1.
@@ -7050,7 +7181,7 @@ openusm::format::DdsImage render_unlock_model(const UnlockModel& model, float se
     std::vector<openusm::render::ModelViewBatch> batches;
     const auto texture_at = [&](std::optional<std::size_t> slot) -> const openusm::format::DdsImage* {
         if (!slot || *slot >= scene.textures.size() || !scene.textures[*slot].has_pixels()) return nullptr;
-        if (model.costume_pose) return model.costume_pixels.at(*slot);
+        if (model.materials) return model.costume_pixels.at(*slot);
         if (resolved) return resolved->at(*slot);
         static thread_local ModsRows viewer_rows;
         return viewer_rows.pixels(scene.textures[*slot]);
@@ -7087,6 +7218,12 @@ struct UnlockablesUi {
           costume_wheel{{unlock_ui::kCostumeCount,0}}, cover_wheel{{unlock_ui::kCoverCount,0}},
           landmark_wheel{{unlock_ui::kLandmarkCount,0}}, concept_wheel{{unlock_ui::kConceptCount,0}};
     unlock_ui::UnlockState state;
+    bool spider_mod_worn() const {
+        return std::any_of(outfits.begin(),outfits.end(),[](const auto& o){ return o.equipped && o.hero == "spiderman"; });
+    }
+    unlock_ui::ProgressInputs suit_progress{};
+    enum class SuitView { Spin, Back, Front };
+    SuitView suit_view = SuitView::Spin;
     std::optional<std::size_t> wear;  // costume OnCross 0x625FB0 request
     std::string notice;               // NATIVE: pages that are not ported
     // The viewer model of the selected unlocked character / costume.
@@ -8864,44 +9001,108 @@ std::size_t draw_hud_minimap(HudCanvas& canvas, const CityWalk& walk, float yaw,
     // Restore or save the static base before live district sampling.
     if (minimap_cache && first_column<last_column && first_row<last_row)
         minimap_cache->transfer(map_pixels,first_column,first_row,last_column,last_row,minimap_cache_hit);
-    for (auto y = first_row; y < last_row; ++y) {
-        const float layout_y = (static_cast<float>(y)+0.5f)/map_scale;
-        const float vertical = (center[1]-layout_y)/focal_y;
-        const float divisor = height_factor-vertical*depth_factor;
-        if (divisor <= 0) continue;
-        const float forward = vertical*zoom/divisor;
-        const float depth = zoom+forward*depth_factor;
-        for (auto x = first_column; x < last_column; ++x) {
-            const float layout_x = minimap_cache ? minimap_cache->columns[x-first_column] :
-                (static_cast<float>(x)+0.5f)/map_scale-map_margin;
-            const float right = (layout_x-center[0])*depth/focal_x;
-            const float world_x = pos[0]-cs*right-sn*forward, world_z = pos[2]+sn*right-cs*forward;
-            for (auto& tile : tiles) {
-                if (world_x < tile.min_x || world_x > tile.max_x || world_z < tile.min_z || world_z > tile.max_z)
-                    continue;
-                // The tiles are drawn untinted (white vertices) with a bilinear
-                // material. INFERENCE: the texture clamps at its edge.
-                const auto& texture = *tile.image;
-                const auto axis = [](float at, unsigned size) {
-                    const float x0 = std::clamp(at*static_cast<float>(size)-0.5f,0.0f,static_cast<float>(size-1));
-                    const auto first = static_cast<unsigned>(x0);
-                    return std::tuple{first,std::min(first+1,size-1),x0-static_cast<float>(first)};
+    // Adjacent scanlines are independent. Keep per-strip tile flags local
+    // and reduce them after the join. Preserve atlas order and filtering.
+    const auto draw_rows = [&](unsigned begin, unsigned end, std::vector<Tile>& local_tiles) {
+        if (first_column >= last_column) return;
+        // Both world coordinates are monotonic along a row. Cull only
+        // districts outside its endpoint bounds, keeping atlas order and
+        // the exact rounding of the original per-pixel projection.
+        const bool filter_rows = minimap_cache && local_tiles.size() > 2;
+        for (auto y = begin; y < end; ++y) {
+            const float layout_y = (static_cast<float>(y)+0.5f)/map_scale;
+            const float vertical = (center[1]-layout_y)/focal_y;
+            const float divisor = height_factor-vertical*depth_factor;
+            if (divisor <= 0) continue;
+            const float forward = vertical*zoom/divisor;
+            const float depth = zoom+forward*depth_factor;
+            auto row_begin = local_tiles.begin(), row_end = local_tiles.end();
+            if (filter_rows) {
+                const float l = (minimap_cache->columns.front()-center[0])*depth/focal_x;
+                const float r = (minimap_cache->columns.back()-center[0])*depth/focal_x;
+                const float xa = pos[0]-cs*l-sn*forward, za = pos[2]+sn*l-cs*forward;
+                const float xb = pos[0]-cs*r-sn*forward, zb = pos[2]+sn*r-cs*forward;
+                const auto outside = [&](const Tile& tile) {
+                    return std::max(xa,xb) < tile.min_x || std::min(xa,xb) > tile.max_x ||
+                           std::max(za,zb) < tile.min_z || std::min(za,zb) > tile.max_z;
                 };
-                const auto [x0,x1,wx] = axis((tile.max_x-world_x)/(tile.max_x-tile.min_x),texture.width);
-                const auto [y0,y1,wy] = axis((world_z-tile.min_z)/(tile.max_z-tile.min_z),texture.height);
-                const auto texel = [&](unsigned tx, unsigned ty) { return texture.rgba.data()+texture.row_stride*ty+4*tx; };
-                const auto *a = texel(x0,y0), *b = texel(x1,y0), *c = texel(x0,y1), *d = texel(x1,y1);
-                auto* out = map_pixels.rgba.data()+map_pixels.row_stride*y+4*x;
-                for (unsigned k = 0; k < 3; ++k) {
-                    const float top = static_cast<float>(a[k])*(1-wx)+static_cast<float>(b[k])*wx;
-                    const float bottom = static_cast<float>(c[k])*(1-wx)+static_cast<float>(d[k])*wx;
-                    out[k] = static_cast<std::uint8_t>(top*(1-wy)+bottom*wy+0.5f);
+                while (row_begin != row_end && outside(*row_begin)) ++row_begin;
+                if (row_begin == row_end) continue;
+                while (outside(*(row_end-1))) --row_end;
+            }
+            for (auto x = first_column; x < last_column; ++x) {
+                const float layout_x = minimap_cache ? minimap_cache->columns[x-first_column] :
+                    (static_cast<float>(x)+0.5f)/map_scale-map_margin;
+                const float right = (layout_x-center[0])*depth/focal_x;
+                const float world_x = pos[0]-cs*right-sn*forward, world_z = pos[2]+sn*right-cs*forward;
+                for (auto candidate = row_begin; candidate != row_end; ++candidate) {
+                    auto& tile = *candidate;
+                    if (world_x < tile.min_x || world_x > tile.max_x || world_z < tile.min_z || world_z > tile.max_z)
+                        continue;
+                    // The tiles are drawn untinted (white vertices) with a bilinear
+                    // material. INFERENCE: the texture clamps at its edge.
+                    const auto& texture = *tile.image;
+                    const auto axis = [](float at, unsigned size) {
+                        const float x0 = std::clamp(at*static_cast<float>(size)-0.5f,0.0f,static_cast<float>(size-1));
+                        const auto first = static_cast<unsigned>(x0);
+                        return std::tuple{first,std::min(first+1,size-1),x0-static_cast<float>(first)};
+                    };
+                    const auto [x0,x1,wx] = axis((tile.max_x-world_x)/(tile.max_x-tile.min_x),texture.width);
+                    const auto [y0,y1,wy] = axis((world_z-tile.min_z)/(tile.max_z-tile.min_z),texture.height);
+                    const auto texel = [&](unsigned tx, unsigned ty) { return texture.rgba.data()+texture.row_stride*ty+4*tx; };
+                    const auto *a = texel(x0,y0), *b = texel(x1,y0), *c = texel(x0,y1), *d = texel(x1,y1);
+                    auto* out = map_pixels.rgba.data()+map_pixels.row_stride*y+4*x;
+#if defined(_M_X64) || defined(__SSE2__)
+                    // Four component lanes, identical weights and round-half-up
+                    // order. Keep the independent scalar path for the retail
+                    // canvas and the pixel-for-pixel map regression test.
+                    if (minimap_cache) {
+                        const auto channels = [](const std::uint8_t* rgba) {
+                            int pixel;
+                            std::memcpy(&pixel,rgba,4);
+                            const auto zero = _mm_setzero_si128();
+                            const auto words = _mm_unpacklo_epi8(_mm_cvtsi32_si128(pixel),zero);
+                            return _mm_cvtepi32_ps(_mm_unpacklo_epi16(words,zero));
+                        };
+                        const auto left = _mm_set1_ps(1-wx), right_weight = _mm_set1_ps(wx);
+                        const auto top = _mm_add_ps(_mm_mul_ps(channels(a),left),_mm_mul_ps(channels(b),right_weight));
+                        const auto bottom = _mm_add_ps(_mm_mul_ps(channels(c),left),_mm_mul_ps(channels(d),right_weight));
+                        const auto mix = _mm_add_ps(_mm_mul_ps(top,_mm_set1_ps(1-wy)),_mm_mul_ps(bottom,_mm_set1_ps(wy)));
+                        const auto rounded = _mm_cvttps_epi32(_mm_add_ps(mix,_mm_set1_ps(0.5f)));
+                        const auto packed = _mm_packs_epi32(rounded,rounded);
+                        const auto rgba = _mm_cvtsi128_si32(_mm_packus_epi16(packed,packed)) | 0xff000000u;
+                        std::memcpy(out,&rgba,4);
+                        tile.sampled = true;
+                        break;
+                    }
+#endif
+                    for (unsigned k = 0; k < 3; ++k) {
+                        const float top = static_cast<float>(a[k])*(1-wx)+static_cast<float>(b[k])*wx;
+                        const float bottom = static_cast<float>(c[k])*(1-wx)+static_cast<float>(d[k])*wx;
+                        out[k] = static_cast<std::uint8_t>(top*(1-wy)+bottom*wy+0.5f);
+                    }
+                    out[3] = 255;
+                    tile.sampled = true;
+                    break;
                 }
-                out[3] = 255;
-                tile.sampled = true;
-                break;
             }
         }
+    };
+    const auto stripes = minimap_cache && last_row > first_row ?
+        std::min<std::size_t>({4,openusm::parallel::worker_count(),(last_row-first_row)/32u}) : 0;
+    if (stripes <= 1) draw_rows(first_row,last_row,tiles);
+    else {
+        std::array<std::vector<Tile>,4> sets;
+        for (std::size_t i = 1; i < stripes; ++i) sets[i] = tiles;
+        const auto boundary = [&](std::size_t i) {
+            return first_row+static_cast<unsigned>((last_row-first_row)*i/stripes);
+        };
+        openusm::parallel::for_each_index(stripes,[&](std::size_t i) {
+            draw_rows(boundary(i),boundary(i+1),i ? sets[i] : tiles);
+        },1);
+        for (std::size_t i = 1; i < stripes; ++i)
+            for (std::size_t j = 0; j < tiles.size(); ++j)
+                tiles[j].sampled = tiles[j].sampled || sets[i][j].sampled;
     }
     for (const auto name : {"map_frame_black","map_frame_white","compass_base"}) layer(name);
     if (const auto* compass = frame.find("compass_base"))
@@ -9771,7 +9972,10 @@ CitySector decode_city_sector(const PackImage& pack, const CitySectorAssets& ass
         props.parts.push_back({});
         props.parts.back().vertex_count = props.vertices.size();
         for (auto& range : hidden) range.first += sector.scene.vertices.size();
-        append_mesh_part(sector.scene, props, true);
+        // The prop expansion is final. Avoid repeated growth of the index
+        // buffer and two unused float3 arrays for every placed vertex.
+        sector.scene.indices.reserve(sector.scene.indices.size()+props.indices.size());
+        append_mesh_part(sector.scene, props, true, BindPose::Static);
     }
     resolve_city_surface_overlaps(sector);
     for (const auto& [first,count] : hidden)
@@ -9811,7 +10015,7 @@ void CityStreamJob::run() {
     using clock = std::chrono::steady_clock;
     try {
         if (district && !cancelled.load(std::memory_order_relaxed)) {
-            read_district();
+            if (!sector) read_district();
             const auto at = std::find_if(input.sectors.begin(),input.sectors.end(),
                 [&](const auto& item) { return item.first > *district; });
             input.sectors.emplace(at,*district,&*sector);
@@ -10022,9 +10226,10 @@ std::pair<std::size_t,std::size_t> update_city_sectors(CityWalk& walk, TextureMo
     // Discard unused predictions on a changed episode, mod bundle,
     // texture mode or atypical start. No eviction or slot is fabricated.
     if (walk.chapter_preview && (!walk.campaign || !walk.campaign->chapter ||
-        std::string_view(walk.campaign->chapter->script) != "s03_rhino_rampage_enc" ||
+        std::string_view(walk.campaign->chapter->script) !=
+            (walk.chapter_preview->arena ? "s04_rhino_beatdown" : "s03_rhino_rampage_enc") ||
         walk.chapter_preview->texture != texture_mode ||
-        walk.chapter_preview->bundle != openusm::mods::snapshot() || ++walk.chapter_preview->passes > 4)) {
+        walk.chapter_preview->bundle != openusm::mods::snapshot() || ++walk.chapter_preview->passes > 12)) {
         dispose_in_background(std::move(*walk.chapter_preview));
         walk.chapter_preview.reset();
     }
@@ -10112,7 +10317,7 @@ std::pair<std::size_t,std::size_t> update_city_sectors(CityWalk& walk, TextureMo
         const bool preloaded = staged || warm;
         auto sector = [&] {
             if (warm) {
-                if (chapter_hit) std::printf("TEST_S03_HIT name=%s variant=%d\n",name.c_str(),variant);
+                if (chapter_hit) std::printf("TEST_%s_HIT name=%s variant=%d\n",walk.chapter_preview->arena?"S04":"S03",name.c_str(),variant);
                 else std::printf("TEST_MENU_HIT name=%s\n",name.c_str());
                 return std::move(*warm);
             }
@@ -10129,8 +10334,8 @@ std::pair<std::size_t,std::size_t> update_city_sectors(CityWalk& walk, TextureMo
             return decoded;
         }();
         if (chapter_hit) {
-            walk.chapter_preview->spare.erase(district);
-            if (walk.chapter_preview->spare.empty()) walk.chapter_preview.reset();
+            auto& spare = walk.chapter_preview->spare;
+            spare.erase(spare.find(district));
         } else if (warm) walk.menu_preview->spare.erase(district);
         const auto main_thread_ms = ms(clock::now()-started).count();
         g_stream_cost.disk += preloaded ? main_thread_ms : disk;
@@ -10274,13 +10479,13 @@ CityStaticScene compose_city_static(const CityStaticInput& input) {
     count(*input.lod);
     count(*input.landmarks);
     next.vertices.reserve(sizes[0]);
-    next.bind_positions.reserve(sizes[0]);
-    next.bind_normals.reserve(sizes[0]);
+    next.bind_positions.reserve(input.room[0]);
+    next.bind_normals.reserve(input.room[0]);
     next.indices.reserve(sizes[1]);
     next.batches.reserve(sizes[2]);
     result.surface.reserve(triangles);
     for (const auto& [district,sector] : input.sectors) {
-        append_mesh_part(next, sector->scene, true);
+        append_mesh_part(next, sector->scene, true, BindPose::Static);
         next.parts.back().static_vertices = true;
         result.surface.insert(result.surface.end(), sector->surface.begin(), sector->surface.end());
         result.marks.merge(sector->marks);
@@ -10307,7 +10512,7 @@ CityStaticScene compose_city_static(const CityStaticInput& input) {
                 const auto far_off = reach::sized(reach::Reach::Kind::Entity,centre,radius,reach::size_class(radius));
                 for (auto& batch : model.batches) batch.reach = far_off;
             }
-            append_mesh_part(next,model,true);
+            append_mesh_part(next,model,true, BindPose::Static);
             next.parts.back().static_vertices = true;
             for (auto b = first_batch; b < next.batches.size(); ++b) {
                 auto& batch = next.batches[b];
@@ -10324,21 +10529,22 @@ CityStaticScene compose_city_static(const CityStaticInput& input) {
         const auto& sky = (*input.skies)[phase];
         if (sky.parts.empty()) continue;
         result.sky_parts[phase] = next.parts.size();
-        append_mesh_part(next, sky, true);
+        append_mesh_part(next, sky, true, BindPose::Static);
         next.parts.back().static_vertices = true;
         next.parts.back().visible = false;
     }
     if (!input.lod->parts.empty()) {
         result.lod_part = next.parts.size();
         result.lod_first_batch = next.batches.size();
-        append_mesh_part(next, *input.lod, true);
+        append_mesh_part(next, *input.lod, true, BindPose::Static);
         next.parts.back().static_vertices = true;
         next.parts.back().visible = false;  // drawn by the city LOD pass only
     }
     if (!input.landmarks->parts.empty()) {
-        append_mesh_part(next, *input.landmarks, true);
+        append_mesh_part(next, *input.landmarks, true, BindPose::Static);
         next.parts.back().static_vertices = true;
     }
+    next.bind_begin = next.vertices.size();
     result.districts_ms = ms_since(started);
     const auto indexing = std::chrono::steady_clock::now();
     result.collision_grid.rebuild(result.surface);
@@ -10444,9 +10650,53 @@ Scene compose_city(CityWalk& walk, std::pair<std::size_t,std::size_t> residency,
     using ms = std::chrono::duration<double,std::milli>;
     const auto started = clock::now();
     const auto [loaded,unloaded] = residency;
+    walk.chapter_bounds = {};
+#ifdef OPENUSM_HAS_VULKAN
+    if (prepared || loaded || unloaded) walk.chapter_lights.reset();
+#endif
+    const auto use_layout = [&](CityWalk::ChapterPreview::Layout& layout) {
+        if (prepared || layout.loads.size() != walk.sectors.size()) return false;
+        auto next = layout.loads.begin();
+        for (const auto& [id,sector] : walk.sectors) {
+            if (next->first != id || next->second != sector.serial ||
+                std::any_of(sector.breakables.begin(),sector.breakables.end(),
+                            [](const auto& piece) { return piece.broken; })) return false;
+            ++next;
+        }
+        prepared.emplace(std::move(layout.composed));
+        walk.chapter_bounds = std::move(layout.bounds);
+#ifdef OPENUSM_HAS_VULKAN
+        walk.chapter_lights = std::move(layout.lights);
+#endif
+        layout.loads.clear();
+        return true;
+    };
+    if (walk.menu_preview && walk.menu_preview->arrival && (loaded || unloaded)) {
+        auto& preview = *walk.menu_preview;
+        if (preview.bundle == openusm::mods::snapshot() && use_layout(*preview.arrival))
+            std::printf("TEST_MENU_LAYOUT sectors=%zu\n",walk.sectors.size());
+        if (preview.spare.empty()) dispose_in_background(std::move(preview.arrival));
+    }
+    if (walk.chapter_preview && (loaded || unloaded)) {
+        auto& preview = *walk.chapter_preview;
+        if (!prepared && preview.bundle == openusm::mods::snapshot()) {
+            for (auto& layout : preview.layouts) {
+                if (!use_layout(layout)) continue;
+                std::printf("CITY_LAYOUT_HIT sectors=%zu\n",walk.sectors.size());
+                break;
+            }
+        }
+        if (preview.spare.empty()) {
+            dispose_in_background(std::move(preview));
+            walk.chapter_preview.reset();
+        }
+    }
     const bool background = prepared.has_value();
     auto kept = background || loaded || unloaded ? std::nullopt : reuse_city_static(walk);
     const bool reused = walk.static_mark.reused = kept.has_value();
+#ifdef OPENUSM_HAS_VULKAN
+    if (!prepared && !reused) walk.chapter_lights.reset();
+#endif
     if (!prepared && !reused) prepared = compose_city_static(city_static_input(walk));
     if (reused) prepared.emplace();
     Scene next = reused ? std::move(*kept) : std::move(prepared->scene);
@@ -10618,6 +10868,26 @@ Scene compose_city(CityWalk& walk, std::pair<std::size_t,std::size_t> residency,
                 prepared->districts_ms,prepared->grid_ms,ms(clock::now()-static_done).count(),background ? 1 : 0,reused ? 1 : 0,
                 static_cast<double>(city_streaming_point(walk)[0]),static_cast<double>(city_streaming_point(walk)[1]),
                 static_cast<double>(city_streaming_point(walk)[2]));
+    if (std::getenv("OPENUSM_TEST_BIND_POSE")) {
+        // Compare the actor inputs against a full bind pose before animation,
+        // also after a reuse of the static scene or a background sector swap.
+        if (next.bind_begin != static_sizes[0] ||
+            next.bind_begin+next.bind_positions.size() != next.vertices.size() ||
+            next.bind_positions.size() != next.bind_normals.size())
+            fail("City bind-pose range mismatch");
+        for (const auto& part : next.parts) {
+            if (part.first_vertex+part.vertex_count > next.vertices.size() ||
+                (part.vertex_count && part.static_vertices != (part.first_vertex < next.bind_begin)))
+                fail("City bind-pose part mismatch");
+        }
+        for (std::size_t i = 0; i < next.vertices.size(); ++i) {
+            const auto& v = next.vertices[i];
+            if (next.bind_position(i) != Vec{v.x,v.y,v.z} || next.bind_normal(i) != v.normal)
+                fail("City bind-pose vertex mismatch");
+        }
+        std::printf("TEST_CITY_POSE static=%zu dynamic=%zu skipped_bytes=%zu background=%d reused=%d\n",
+                    next.bind_begin,next.bind_positions.size(),next.bind_begin*2*sizeof(Vec),background,reused);
+    }
     walk.static_mark.vertices = next.vertices.data();
     const double spent = ms_since(started);
     g_stream_cost.grid += background ? 0 : prepared->grid_ms;
@@ -11186,6 +11456,10 @@ openusm::Result<openusm::format::PcanimPreview> load_s01_cut_pose(
             pieces.push_back(std::move(*piece));
         }
         std::vector<Vec> positions, normals;
+        std::size_t samples = pose->positions.size();
+        for (const auto& piece : pieces) samples += piece.positions.size();
+        positions.reserve(samples);
+        normals.reserve(samples);
         const auto add = [&](const PcanimPreview& piece, std::size_t frame) {
             const auto count = piece.positions.size()/piece.frames;
             const auto from = static_cast<std::ptrdiff_t>(frame*count), to = static_cast<std::ptrdiff_t>((frame+1)*count);
@@ -11210,6 +11484,96 @@ openusm::Result<openusm::format::PcanimPreview> load_s01_cut_pose(
     }
     // A clip without compatible body channels still uses its original rig.
     return decode(base,source_rig);
+}
+
+// Use the same clip and skinning path on both sides of the worker handoff.
+const openusm::format::SceneClip* igc_actor_clip(const openusm::format::ScenePacket& packet, const IgcCast& member) {
+    using namespace openusm::format;
+    for (const auto& item : packet.clips)
+        if ((item.kind == kSceneClipCharacter || item.kind == kSceneClipRigid) &&
+            item.rig == member.rig && item.instance == member.instance) return &item;
+    return nullptr;
+}
+openusm::Result<openusm::format::PcanimPreview> igc_actor_pose(
+    const IgcStream& stream, const openusm::format::SceneClip& clip, const IgcCast& member) {
+    const S01CutStream::Track track{clip.offset,clip.size,0x50+clip.rig_index*32};
+    openusm::format::PcmeshBytes made_on{};
+    if (member.actor.clip_rig) made_on = {member.actor.clip_rig->view().data,member.actor.clip_rig->view().size};
+    return load_s01_cut_pose(stream.bytes,track,member.actor,made_on,member.morph_set != nullptr);
+}
+void CALLBACK IgcPlayback::NextPoses::decode(PTP_CALLBACK_INSTANCE,void* data,PTP_WORK) noexcept {
+    auto& job = *static_cast<NextPoses*>(data);
+    try {
+        const auto& clips = job.source->parsed.packets.at(job.packet_index);
+        job.decoded.resize(job.actors->size());
+        for (std::size_t i=0; i<job.actors->size(); ++i) {
+            if (job.stop.load(std::memory_order_relaxed)) return;
+            const auto& member = (*job.actors)[i];
+            const auto* clip = igc_actor_clip(clips,member);
+            if (!clip) continue;
+            auto pose = igc_actor_pose(*job.source,*clip,member);
+            if (pose && !pose->partial_pose && pose->frames)
+                job.decoded[i] = std::move(*pose);
+        }
+    } catch (...) {}  // The main thread retries missing poses at their packet boundary.
+}
+void IgcPlayback::queue_next_poses() noexcept {
+    if (cast.empty() || upcoming) return;
+    auto s = stream, p = packet+1;
+    while (s < streams.size() && p >= streams[s].parsed.packets.size()) {
+        ++s;
+        p = 0;
+    }
+    if (s == streams.size()) return;
+    const auto& clips = streams[s].parsed.packets[p];
+    // Bound the extra position/normal buffers. Don't speculate on unusually
+    // long or high-poly tracks, and don't submit camera-only packets.
+    constexpr std::size_t limit = (48u<<20)/(2*sizeof(Vec));
+    std::size_t samples = 0;
+    for (const auto& member : cast) {
+        const auto* clip = igc_actor_clip(clips,member);
+        if (!clip) continue;
+        auto frames = clip->frames;
+        // SceneStream only counts character tracks for timing. A generic
+        // actor (Rhino) has its own PCANIM frame count at +0x44 instead.
+        if (clip->kind == openusm::format::kSceneClipRigid) {
+            const auto& bytes = streams[s].bytes;
+            if (clip->size < 0x48 || clip->offset > bytes.size() || bytes.size()-clip->offset < 0x48) return;
+            std::memcpy(&frames,bytes.data()+clip->offset+0x44,sizeof(frames));
+        }
+        if (!frames || frames > 120) return;
+        auto vertices = member.actor.geometry.vertices.size();
+        for (const auto& piece : member.actor.more) vertices += piece.second.vertices.size();
+        if (vertices > (limit-samples)/frames) return;
+        samples += vertices*frames;
+    }
+    if (!samples) return;
+    try {
+        auto job = std::make_unique<NextPoses>();
+        job->source = &streams[s];
+        job->packet_index = p;
+        job->actors = &cast;
+        job->work = CreateThreadpoolWork(&NextPoses::decode,job.get(),nullptr);
+        if (!job->work) return;
+        SubmitThreadpoolWork(job->work);
+        upcoming = std::move(job);
+    } catch (...) {}  // Speculation is optional.
+}
+void IgcPlayback::prepare_opening_poses(const std::atomic<bool>& cancelled) {
+    if (cast.empty() || streams.empty() || streams.front().parsed.packets.empty()) return;
+    const auto started = std::chrono::steady_clock::now();
+    opening_poses.resize(cast.size());
+    std::size_t prepared = 0;
+    for (std::size_t i = 0; i < cast.size(); ++i) {
+        if (cancelled.load(std::memory_order_relaxed)) return;
+        const auto* clip = igc_actor_clip(streams.front().parsed.packets.front(),cast[i]);
+        if (!clip) continue;
+        auto pose = igc_actor_pose(streams.front(),*clip,cast[i]);
+        if (!pose || pose->partial_pose || !pose->frames) continue;
+        opening_poses[i] = std::move(*pose);
+        ++prepared;
+    }
+    std::printf("IGC_OPENING_POSES actors=%zu worker_ms=%.3f\n",prepared,ms_since(started));
 }
 
 // First TL2 mesh and TL11 skeleton row of every hash in the PC packs, built
@@ -11336,7 +11700,8 @@ void load_igc_face(const IgcPlayback& igc, const PackImage& cut_pack, IgcCast& c
 }
 
 std::shared_ptr<IgcPlayback> load_igc(const std::filesystem::path& root, const std::string& spec, TextureMode mode,
-                                      const std::map<std::uint32_t,std::uint32_t>* world_models) {
+                                      const std::map<std::uint32_t,std::uint32_t>* world_models,
+                                      std::atomic<std::uint32_t>* opening_sound) {
     using namespace openusm::format;
     using openusm::retail_hash;
     const auto colon = spec.find(':');
@@ -11378,6 +11743,10 @@ std::shared_ptr<IgcPlayback> load_igc(const std::filesystem::path& root, const s
                 std::snprintf(label,sizeof label,"%08X",hash);
                 wanted.emplace_back(label,hash,index);
             }
+        // Publish only the sound ID, never the partially built cast or streams.
+        // The game thread can start decoding while this worker loads the models.
+        if (opening_sound && !wanted.empty())
+            opening_sound->store(result->cut->segments[std::get<2>(wanted.front())].sound_hash,std::memory_order_release);
         std::printf("IGC_CUT name=%s segments=%zu streamed=%d skippable=%d hide_hud=%d anchor=%s\n",names[0].c_str(),
                     result->cut->segments.size(),result->cut->streamed ? 1 : 0,result->cut->skippable ? 1 : 0,
                     result->cut->hide_hud ? 1 : 0,result->cut->anchor.c_str());
@@ -13513,7 +13882,21 @@ CampaignView load_campaign_data(const std::filesystem::path& root, const PackIma
             // N01: the pieces of the map by name. The district is the name's
             // first word (KG_INT_A_...: the room of that name); of its
             // variants the first one that has it.
-            host->map_place = [root](const std::string& name) -> std::optional<openusm::world::MissionWorld::MapPlace> {
+            // S03 looks up the broken pole, traffic lights and wrecks in a
+            // single tick. Keep only placement payloads from the last region.
+            // Search order, named transforms and duplicate handling stay intact.
+            struct PlacementRow {
+                std::vector<std::uint8_t> bytes;
+                std::optional<std::vector<openusm::format::PcSceneEntity>> entities;
+            };
+            struct PlacementCache {
+                decltype(openusm::mods::snapshot()) assets;
+                std::string region;
+                std::map<std::string,std::vector<PlacementRow>> packs;
+                std::size_t bytes = 0;
+            };
+            auto lookup_place = [root,cache = PlacementCache{}](const std::string& name, bool preview) mutable
+                -> std::optional<openusm::world::MissionWorld::MapPlace> {
                 const auto cut = name.find('_');
                 if (cut == std::string::npos || cut < 2) return std::nullopt;
                 std::string upper = name;  // V02 asks for dg_int_a_marker_arcade01
@@ -13522,27 +13905,55 @@ CampaignView load_campaign_data(const std::filesystem::path& root, const PackIma
                 std::vector<std::string> packs;
                 if (upper.size() > cut+6 && upper.compare(cut,5,"_INT_") == 0) packs.push_back(region+upper.substr(cut,6));
                 for (const char* variant : {"","_V1","_V2","_V3"}) packs.push_back(region+variant);
+                const auto assets = openusm::mods::snapshot();
+                const auto name_hash = openusm::retail_hash(name);
+                if (cache.assets != assets || cache.region != region) {
+                    cache = {};
+                    cache.assets = assets;
+                    cache.region = region;
+                }
                 for (const auto& stem : packs) {
-                    const auto path = root/(stem+".PCPACK");
-                    std::error_code missing;
-                    if (!std::filesystem::exists(path,missing)) continue;
-                    const auto other = read_pack_image(path);
-                    for (const auto& row : other.directory.generic_entries) {
-                        if (row.key_type != openusm::format::kPlacedEntityResource || !row.payload_size) continue;
-                        const auto view = pcpack_payload_view(other.bytes.data(),other.bytes.size(),row);
-                        const auto found = view ? openusm::format::find_named_placement(view->data,view->size,openusm::retail_hash(name)) : std::nullopt;
+                    auto known = cache.packs.find(stem);
+                    std::vector<PlacementRow> rows;
+                    if (known == cache.packs.end()) {
+                        const auto path = root/(stem+".PCPACK");
+                        std::error_code missing;
+                        if (!std::filesystem::exists(path,missing)) continue;
+                        const auto other = read_pack_image(path);
+                        std::size_t bytes = 0;
+                        for (const auto& row : other.directory.generic_entries) {
+                            if (row.key_type != openusm::format::kPlacedEntityResource || !row.payload_size) continue;
+                            const auto view = pcpack_payload_view(other.bytes.data(),other.bytes.size(),row);
+                            if (!view) continue;
+                            rows.emplace_back().bytes.assign(view->data,view->data+view->size);
+                            bytes += view->size;
+                        }
+                        // Four street variants and one interior at most. Large
+                        // overrides still work but are not pinned by the host.
+                        if (cache.packs.size() < 5 && bytes <= 4u*1024u*1024u-cache.bytes) {
+                            cache.bytes += bytes;
+                            known = cache.packs.emplace(stem,std::move(rows)).first;
+                        }
+                    }
+                    auto& placements = known == cache.packs.end() ? rows : known->second;
+                    for (auto& row : placements) {
+                        const auto found = openusm::format::find_named_placement(row.bytes.data(),row.bytes.size(),name_hash);
                         if (!found) continue;
                         const auto p = found->entity.position(), f = found->entity.facing();
                         float hit_points = 0;  // U20
                         std::map<std::uint32_t,openusm::world::ScriptVector3> members;
-                        if (const auto placed = openusm::format::parse_pc_scene_entities(view->data,view->size))
-                            for (const auto& entity : *placed) {
-                                if (entity.name_hash != openusm::retail_hash(name)) continue;
-                                if (entity.breakable) hit_points = entity.breakable->hit_points;
-                                for (const auto& member : entity.members)
-                                    members.emplace(member.name_hash,openusm::world::ScriptVector3{member.transform[12],member.transform[13],member.transform[14]});
-                            }
-                        std::printf("MISSION_MAP_ENTITY name=%s pack=%s visible=%d at=(%.1f,%.1f,%.1f)\n",name.c_str(),stem.c_str(),found->visible,
+                        if (!row.entities) {
+                            auto placed = openusm::format::parse_pc_scene_entities(row.bytes.data(),row.bytes.size());
+                            if (placed) row.entities = std::move(*placed);
+                            else row.entities.emplace();
+                        }
+                        for (const auto& entity : *row.entities) {
+                            if (entity.name_hash != name_hash) continue;
+                            if (entity.breakable) hit_points = entity.breakable->hit_points;
+                            for (const auto& member : entity.members)
+                                members.emplace(member.name_hash,openusm::world::ScriptVector3{member.transform[12],member.transform[13],member.transform[14]});
+                        }
+                        if (!preview) std::printf("MISSION_MAP_ENTITY name=%s pack=%s visible=%d at=(%.1f,%.1f,%.1f)\n",name.c_str(),stem.c_str(),found->visible,
                                     static_cast<double>(p[0]),static_cast<double>(p[1]),static_cast<double>(p[2]));
                         const auto& m = found->entity.matrix;
                         std::optional<openusm::world::ScriptVector3> crooked;
@@ -13551,6 +13962,15 @@ CampaignView load_campaign_data(const std::filesystem::path& root, const PackIma
                     }
                 }
                 return std::nullopt;
+            };
+            // The first pole query brings all three GK directories and the
+            // placement table into the bounded cache. No entity is created.
+            if (std::string_view(result.chapter->script) == "s03_rhino_rampage_enc") {
+                try { static_cast<void>(lookup_place("GK_powerpole_broken",true)); }
+                catch (const std::exception&) { } // normal lookup can still retry
+            }
+            host->map_place = [lookup = std::move(lookup_place)](const std::string& name) mutable {
+                return lookup(name,false);
             };
             // The named volumes of the map (S04_CEMENT_00, V10_PIT03 ...).
             for (const auto& row : arena.directory.generic_entries) {
@@ -14486,6 +14906,7 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
         const std::string name = openusm::world::game_pack_name(language);
         return HudLocale{read_pack_image(pack_path("GLOBALTEXT_"+name)),"globaltext_"+name+"_PS2",language};
     };
+    const auto city_pack_bundle = openusm::mods::snapshot();
     auto city_pack = read_pack_image(pack_path(level->name));
     const auto city_hash = retail_hash(level->name);
     const auto scn = city_resource(city_pack, city_hash, 10);
@@ -14515,6 +14936,7 @@ std::pair<Scene, CityWalk> load_city(const Options& options) {
     const auto& transform = *marker->marker_transform;
     auto sector_assets = std::make_shared<CitySectorAssets>();
     sector_assets->pack = std::move(city_pack);
+    sector_assets->pack_bundle = city_pack_bundle;
     sector_assets->props = city_prop_catalog(sector_assets->pack);
     walk.sector_assets = std::move(sector_assets);
     // us_lighting_switch_time_of_day 0x408790 creates the four domes named by
@@ -15515,14 +15937,17 @@ struct App {
     openusm::world::input::Bindings bindings;  // N22: the PC control bindings
     std::optional<CityWalk> city;
     std::optional<Frontend> frontend;
+    struct ActorJob;
     struct CityLoad {
         Options options;
+        std::unique_ptr<ActorJob> opening_actor;
         unsigned checkpoint = 0;
         std::optional<std::pair<Scene,CityWalk>> result;
         std::exception_ptr error;
         std::atomic<bool> ready{false};
         PTP_WORK work = nullptr;
 
+        bool beds_requested = false;  // game thread, after acquiring ready
         bool prefetch_spawn = false;
 #ifdef OPENUSM_HAS_VULKAN
         std::optional<std::vector<openusm::render::VulkanViewport::SceneImage>> texture_batches;
@@ -15555,18 +15980,48 @@ struct App {
             cache.bundle = openusm::mods::snapshot();
             cache.texture = options.texture_mode;
             const auto started = std::chrono::steady_clock::now();
-            for (std::size_t i = 0; i < std::min(wanted.size(),walk.streamer.slots().size()) && cache.spare.size()<3; ++i) {
-                const auto district = wanted[i].district;
-                if (walk.sectors.count(district) || (walk.district_flags[district]&0x22u)) continue;
+            const auto prepare = [&](std::size_t district) {
+                if (walk.sectors.count(district) || cache.spare.count(district) || (walk.district_flags[district]&0x22u)) return;
                 const auto variant = walk.district_variant(district);
                 const auto pack = read_pack_image(walk.district_pack(district,variant));
                 cache.spare.emplace(district,decode_city_sector(pack,*walk.sector_assets,
                     walk.districts[district].name,variant,cache.texture,false));
-            }
+            };
+            // The first streamed slot still belongs to the starting street
+            // (KG asks for KH before the arena moves the player to LF).
+            // Predict it on a copy, leaving the live ranking and slots intact.
+            auto opening = walk.streamer;
+            const auto first = opening.advance(true);
+            if (first.kind == openusm::world::DistrictStreamer::Action::Kind::Load) prepare(first.district);
+            for (std::size_t i = 0; i < std::min(wanted.size(),walk.streamer.slots().size()) && cache.spare.size()<3; ++i)
+                prepare(wanted[i].district);
             if (cache.bundle != openusm::mods::snapshot()) return;
             std::printf("TEST_MENU_PREFETCH target=%s sectors=%zu worker_ms=%.3f\n",
                         walk.districts[*center].name.c_str(),cache.spare.size(),ms_since(started));
-            if (!cache.spare.empty()) walk.menu_preview.emplace(std::move(cache));
+            if (cache.spare.empty()) return;
+            // Compose the neighbourhood only after decoding its three new
+            // sectors. Use the same sorted serial check as for chapter loads.
+            // Drop an unused prediction when the spawn point changes.
+            if (cache.spare.size() == 3 && walk.sectors.size() == 2) {
+                try {
+                    auto input = city_static_input(walk);
+                    for (const auto& [id,sector] : cache.spare) input.sectors.emplace_back(id,&sector);
+                    std::sort(input.sectors.begin(),input.sectors.end(),[](const auto& a,const auto& b) {
+                        return a.first < b.first;
+                    });
+                    auto arrival = std::make_unique<CityWalk::ChapterPreview::Layout>();
+                    for (const auto& [id,sector] : input.sectors)
+                        arrival->loads.emplace_back(id,sector->serial);
+                    arrival->composed = compose_city_static(input);
+                    const auto& scene = arrival->composed.scene;
+                    for (const auto& part : scene.parts)
+                        arrival->bounds.parts.push_back(scan_part_bounds(scene,part));
+                    for (const auto& batch : scene.batches)
+                        arrival->bounds.batches.push_back(scan_batch_bounds(scene,batch));
+                    cache.arrival = std::move(arrival);
+                } catch (...) {}  // the original live composition remains available
+            }
+            walk.menu_preview.emplace(std::move(cache));
         }
         ~CityLoad() {
             if (!work) return;
@@ -15687,6 +16142,7 @@ struct App {
     std::shared_ptr<openusm::render::VulkanViewport::Geometry> prepared_geometry;  // of the scene to show next
     std::unique_ptr<CityLightIndex> prepared_lights;
     bool vulkan_scene_dirty = true;
+    bool covered_staged = false;
 #endif
     int last_x = 0, last_y = 0;
     float yaw = 0.65f, pitch = 0.25f, distance = 4.5f;
@@ -15981,6 +16437,7 @@ struct App {
         const auto root = std::filesystem::path(city->sector_assets->pack.path).parent_path().parent_path().parent_path();
         if (!options.audio_wav.empty()) audio.record(options.audio_wav);
         audio.start(root / L"Sound/pc",options.hidden);
+        preload_city_beds(*city);
     }
     std::array<float,2> fit_display(float aspect) const {
         const auto w = static_cast<float>(width), h = static_cast<float>(height);
@@ -16026,7 +16483,13 @@ struct App {
         return std::max(HudCanvas::width,layout);
     }
 
+    // Remaster can present only the independent cards. A previous menu or
+    // subtitle texture may still be resident but must not be sampled then.
+    bool hud_without_overlay = false;
+    std::uint64_t overlay_uploads = 0;
     void upload_overlay(const openusm::format::DdsImage& image) {
+        ++overlay_uploads;
+        hud_without_overlay = false;
 #ifdef OPENUSM_HAS_VULKAN
         if (vulkan_view) {
             vulkan_view->set_overlay(image);
@@ -16326,13 +16789,15 @@ struct App {
         using Meter = openusm::world::ChaseMeter;
         const auto* target = art.find(Meter::kTarget);
         const std::string_view icon = meter.hero_icon();
+#if OPENUSM_REMASTER
         if (canvas.sink) {
             const auto* hero = canvas.sink->hero_portrait;
             if (!hero) hero = remaster_portrait(city->hero_gauge,false);
             canvas.sink->chase(meter.pos(),meter.panel_time()/Meter::kSlideSeconds,icon == Meter::kVenomIcon,
-                               hero,remaster_chase_portrait(meter.panel()));
+                               hero,remaster_chase_portrait(meter.panel()),meter.unknown_quarry());
             return;
         }
+#endif
         draw_keyed_quads(canvas,art,meter.panel_time(),[&](std::string_view name) {
             return name == icon || (name != Meter::kSpiderIcon && name != Meter::kVenomIcon); },
             [&](const auto& quad, auto& key) {
@@ -16624,6 +17089,7 @@ struct App {
         return {};
     }
     void prepare_s01_hud() {
+        const CostSpan hud_cost("hud");
         update_thug_health();
         const auto& walk = *city;
         const auto guidance = !walk.zoom_map.active() && !walk.credits && !walk.death
@@ -17675,6 +18141,21 @@ struct App {
             job->interior = (walk.district_flags[*district]&0x22u) != 0;
             job->path = walk.district_pack(*district,job->variant);
             job->name = walk.districts[*district].name;
+            // Hand the same detached sector to the normal async job. It
+            // still composes against the live city and follows the regular
+            // upload, cancellation, collision and slot-commit paths.
+            if (walk.roam && !walk.campaign && !walk.igc && !walk.interior_return && !job->interior &&
+                walk.menu_preview && walk.menu_preview->texture == options.texture_mode &&
+                walk.menu_preview->bundle == openusm::mods::snapshot()) {
+                auto& spare = walk.menu_preview->spare;
+                const auto hit = spare.find(*district);
+                if (hit != spare.end() && hit->second.variant == job->variant) {
+                    job->sector.emplace(std::move(hit->second));
+                    job->minimap_preview = job->sector->minimap;
+                    spare.erase(hit);
+                    std::printf("TEST_MENU_STREAM_HIT name=%s\n",job->name.c_str());
+                }
+            }
         }
         job->texture_mode = options.texture_mode;
 #ifdef OPENUSM_HAS_VULKAN
@@ -17738,7 +18219,11 @@ struct App {
         prepared_bounds = std::move(job->bounds);
 #ifdef OPENUSM_HAS_VULKAN
         prepared_geometry = std::move(job->geometry);
-        prepared_lights = std::move(job->lighting);
+        // Keep just the index of the current static prefix. The next actor
+        // spawn or cut can reuse it until compose_city invalidates the prefix.
+        walk.chapter_lights = std::move(job->lighting);
+        if (walk.chapter_lights)
+            prepared_lights = std::make_unique<CityLightIndex>(*walk.chapter_lights);
 #endif
         if (job->district) {
             const auto& sector = walk.sectors.at(*job->district);
@@ -17758,8 +18243,14 @@ struct App {
         const CostSpan span("apply_scene");
 #ifdef OPENUSM_HAS_VULKAN
         vulkan_scene_dirty = true;
+        covered_staged = false;
         prepared_geometry.reset();
         prepared_lights.reset();
+        // Actor-only recomposition reuses the very same static prefix. Supply
+        // the same index as a streamed sector, leaving appended actors live.
+        if (city && city->chapter_lights &&
+            (city->static_mark.reused || !city->chapter_bounds.batches.empty()))
+            prepared_lights = std::make_unique<CityLightIndex>(*city->chapter_lights);
 #endif
         SceneBounds of_districts;
         if (city && city->static_mark.reused) {
@@ -17771,6 +18262,10 @@ struct App {
                 of_districts = {first(part_load_bounds,mark.parts.size()),first(batch_bounds,mark.sizes[4])};
             else if (bounds_stale && prepared_bounds.batches.size() == mark.sizes[4]) of_districts = std::move(prepared_bounds);
         }
+        if (city && !city->chapter_bounds.batches.empty() &&
+            city->chapter_bounds.batches.size() <= next.batches.size() &&
+            city->chapter_bounds.parts.size() <= next.parts.size())
+            of_districts = std::exchange(city->chapter_bounds,{});
         prepared_bounds = std::move(of_districts);
         if (city) {
             city->static_mark.reused = false;
@@ -17827,6 +18322,8 @@ struct App {
         const auto time = animation_time;
         const bool paused = animation_paused;
         const auto sprite_cue = effect_start_frame;
+        if (city && options.vulkan && streams_in_background() && !scene.vertices.empty())
+            dispose_in_background(std::move(scene));
         scene = std::move(next);
         if (next_options) {
             next_options->vulkan = options.vulkan;
@@ -18035,6 +18532,12 @@ struct App {
             vulkan_view = std::make_unique<openusm::render::VulkanViewport>(panel.viewport ? panel.viewport : window,
                 options.remaster_edition && !safe,safe);
             vulkan_view->set_graphics(options.msaa,options.vsync);
+            if (!options.hidden && (frontend || city)) {
+                const auto start = std::chrono::steady_clock::now();
+                vulkan_view->set_hdr(options.picture_hdr && picture_level());
+                const bool ready = vulkan_view->prepare_surface(width,height);
+                std::printf("VULKAN_SURFACE_LOAD ready=%d ms=%.3f\n",ready,ms_since(start));
+            }
             if (frontend) {
                 // The overlay needs the Vulkan descriptor pool before a mission is loaded.
                 vulkan_view->set_scene({},{});
@@ -18042,6 +18545,8 @@ struct App {
                 title();
                 return;
             }
+            warm_campaign_ui();
+            if (city && city->chapter_preview) vulkan_view->set_scene({},{});
             Scene current = std::move(scene);
             apply_scene(std::move(current));
             return;
@@ -18401,9 +18906,14 @@ struct App {
             map.close |= pressed(InAction::Kick);             // 0x63
             return;
         }
-        if (pressed(InAction::Punch)) city->attack_pressed = CityAttack::Primary;
-        if (pressed(InAction::Kick)) city->attack_pressed = CityAttack::Secondary;
-        if (pressed(InAction::BlackButton)) city->attack_pressed = CityAttack::Special;
+        if (pressed(InAction::Punch)) city->press_attack(CityAttack::Primary);
+        if (pressed(InAction::Kick)) city->press_attack(CityAttack::Secondary);
+        if (pressed(InAction::BlackButton)) city->press_attack(CityAttack::Special);
+        // A short grapple tap can begin and end between two polls.
+        if (pressed(InAction::StickToWalls)) {
+            if (city->venom) city->grab_pressed = true;
+            else city->stick_pressed = true;
+        }
         if (pressed(InAction::Jump)) city->jump_pressed = true;
         if (pressed(InAction::CameraCenter)) city->camera.center_pressed = true;
     }
@@ -18585,7 +19095,7 @@ struct App {
                 const auto vertex_index = part.first_vertex+i;
                 auto& vertex = scene.vertices[vertex_index];
                 vertex.x = p[0]; vertex.y = p[1]; vertex.z = p[2];
-                vertex.normal = motion->normals.empty() ? scene.bind_normals[vertex_index] : motion->normals[base+i];
+                vertex.normal = motion->normals.empty() ? scene.bind_normal(vertex_index) : motion->normals[base+i];
             }
         }
         sync_transport();
@@ -20239,6 +20749,8 @@ struct App {
     static const openusm::format::PcanimPreview* city_als_clip(CityFighter& fighter, std::uint32_t anim) {
         auto& shadow = *fighter.als;
         if (const auto cached = shadow.cache.find(anim); cached != shadow.cache.end()) return cached->second.get();
+        const CostSpan clip_cost("hero_clip");
+        const auto start = g_cost_parts ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         auto& slot = shadow.cache[anim];
         auto source = shadow.clip_source;
         if (const auto index = shadow.anim_index.find(anim); index != shadow.anim_index.end()) source.clip = index->second;
@@ -20251,6 +20763,8 @@ struct App {
                 for (std::size_t axis = 0; axis < p.size(); ++axis)
                     p[axis] = static_cast<float>(static_cast<double>(p[axis])*fighter.model.scale+fighter.model.center[axis]);
         slot = std::move(clip);
+        if (g_cost_parts && ms_since(start) > 4.0 && std::getenv("OPENUSM_TEST_CPU_TRACE"))
+            std::printf("TEST_HERO_DECODE hash=%08X clip=%s ms=%.2f\n",anim,slot->clip_name.c_str(),ms_since(start));
         if (g_city_als_trace && !slot->events.empty()) {
             std::printf("CITY_ALS_SIGNALS clip=%s",slot->clip_name.c_str());
             for (const auto& event : slot->events)
@@ -20337,8 +20851,8 @@ struct App {
                                v[0]*m[2]+v[1]*m[6]+v[2]*m[10]+w*m[14]};
                 };
                 auto& vertex = scene.vertices[i];
-                const auto at = in_world(turned(scene.bind_positions[i],1));
-                const auto normal = in_world(turned(scene.bind_normals[i],0));
+                const auto at = in_world(turned(scene.bind_position(i),1));
+                const auto normal = in_world(turned(scene.bind_normal(i),0));
                 vertex.x = at[0];
                 vertex.y = at[1];
                 vertex.z = at[2];
@@ -20627,6 +21141,8 @@ struct App {
                     static_cast<float>(interaction_clip->frames-1) :
                 reaction ? reaction_frame(*reaction,reaction_anim,victim.last_time) :
                 !layers.empty() ? layer_cursor(*current) : current ? sample_of(*current,slot,pose_seconds) : 0;
+            if (current && current != fighter.actor_presented && v08_patient(fighter))
+                std::printf("V08_POSE actor=%u clip=%s\n",static_cast<unsigned>(fighter.enemy_id),current->clip_name.c_str());
             fighter.actor_presented = current;
             fighter.actor_presented_frame = cursor;
             const float blend = reaction_prior ? victim.blend :
@@ -20723,9 +21239,9 @@ struct App {
             float lowest = std::numeric_limits<float>::infinity();
             for (std::size_t i = 0; i < part.vertex_count; ++i) {
                 const auto index = part.first_vertex+i;
-                auto p = current ? at(*current,current->positions,cursor,part.vertex_count,i) : scene.bind_positions[index];
+                auto p = current ? at(*current,current->positions,cursor,part.vertex_count,i) : scene.bind_position(index);
                 auto n = current && !current->normals.empty() ?
-                    at(*current,current->normals,cursor,part.vertex_count,i) : scene.bind_normals[index];
+                    at(*current,current->normals,cursor,part.vertex_count,i) : scene.bind_normal(index);
                 for (std::size_t l = 1; l < layers.size(); ++l) {  // running weighted mean
                     float before = 0;
                     for (std::size_t j = 0; j < l; ++j) before += layers[j].weight;
@@ -21005,7 +21521,8 @@ struct App {
                 fighter.shake_root = rotate(shake);
             }
         }
-        if (!current.left_hand.empty()) pose_wrist(&PcanimPreview::left_hand,fighter.web_left_hand,{});
+        fighter.has_left_wrist = !current.left_hand.empty();
+        if (fighter.has_left_wrist) pose_wrist(&PcanimPreview::left_hand,fighter.web_left_hand,{});
         for (auto& [name,place] : fighter.script_bones)
             if (auto node = script_bone_node(current,sample,name); !node.empty()) {
                 if (!cut_pose)
@@ -21061,13 +21578,41 @@ struct App {
                 return openusm::format::pose_deformation(als.pose_rig,now);
             }();
         if (!blended.empty()) ++fighter.als->joint_blends;
+        fighter.web_grip.reset();
+        if (!cut_pose && fighter.body.swing.attached) {
+            // A joint blend rotates the arm. Lerping the two wrist positions
+            // instead leaves the line inside the arm while the clips change.
+            const auto joint = [&](std::size_t slot, Vec fallback) {
+                if (blended.empty()) return fallback;
+                const auto bone = static_cast<std::size_t>(fighter.als->ragdoll_bones[slot]);
+                if (bone >= blended.size()) return fallback;
+                const auto& bind = fighter.als->pose_rig.bind[bone];
+                const auto& skin = blended[bone];
+                Vec p{};
+                for (std::size_t k = 0; k < 3; ++k)
+                    p[k] = bind[12]*skin[k]+bind[13]*skin[4+k]+bind[14]*skin[8+k]+skin[12+k];
+                p = rotate(p);
+                for (std::size_t k = 0; k < 3; ++k) p[k] += actor_origin[k];
+                return p;
+            };
+            // BIP01 R HAND / L HAND and their forearms (ragdoll::kBones).
+            const auto r = joint(7,fighter.web_hand);
+            const auto l = fighter.has_left_wrist ? joint(14,fighter.web_left_hand) : r;
+            const auto wrist = fighter.body.swing.grip(r,l);
+            const bool left = wrist != r;
+            const auto forearm = left ? &PcanimPreview::left_forearm : &PcanimPreview::right_forearm;
+            Vec elbow = wrist;
+            if (!(current.*forearm).empty()) pose_wrist(forearm,elbow,{});
+            fighter.web_grip = openusm::world::WebGrip{wrist,joint(left ? 13 : 6,elbow),
+                left ? Vec{-right[0],-right[1],-right[2]} : right};
+        }
         // His local pose at a vertex, every blend applied.
         const auto body_pose = [&](std::size_t i) {
             if (!blended.empty()) {
                 const auto posed = openusm::format::skin_vertex(current,blended,i);
                 return std::pair{posed.position,posed.normal};
             }
-            const auto& bind = scene.bind_normals[part.first_vertex+i];
+            const auto& bind = scene.bind_normal(part.first_vertex+i);
             auto p = interpolate(current.positions, sample, current.frames, i, {});
             auto n = interpolate(current.normals, sample, current.frames, i, bind);
             if (meta_second && meta_weight > 0) {
@@ -21086,7 +21631,7 @@ struct App {
         const auto face_frame = face ? std::min(cut_pose->frames-1,static_cast<std::size_t>(std::max(0.0f,sample))) : 0;
         for (std::size_t i = 0; i < part.vertex_count; ++i) {
             const auto index = part.first_vertex + i;
-            const auto& bind = scene.bind_normals[index];
+            const auto& bind = scene.bind_normal(index);
             auto p = interpolate(current.positions, sample, current.frames, i, {});
             auto n = interpolate(current.normals, sample, current.frames, i, bind);
             auto& vertex = scene.vertices[index];
@@ -21163,8 +21708,19 @@ struct App {
         feet[1] += 1.05f;
         return feet;
     }
+    // The two ULTIMATE_SPIDEY_V08 clips are both prone (under 0.9 m in
+    // PcanimChannelsCorpus). Keep aim, impact volume and blast range together.
+    static bool v08_patient(const CityFighter& fighter) {
+        return fighter.model.mesh_hash == openusm::retail_hash("ULTIMATE_SPIDEY_V08");
+    }
+    static constexpr float kV08PatientHeight = 0.8f;
     // What a shot aims at: the chest, or the actor's own point on a wall.
     static Vec shot_center(const CityFighter& fighter) {
+        if (v08_patient(fighter)) {
+            auto at = fighter.body.position;
+            at[1] += kV08PatientHeight*0.5f;
+            return at;
+        }
         return fighter.body.wall_normal ? city_actor_origin(fighter,fighter.presented_up) : city_chest(fighter.body.position);
     }
     static Vec city_forward(const CityFighter& fighter) {
@@ -22932,9 +23488,8 @@ struct App {
         }
     }
     // The ambient beds of the audio boxes around the listener.
-    void update_city_beds(float seconds) {
+    static std::vector<openusm::world::city_audio::BedWeight> listener_beds(const CityWalk& walk) {
         namespace ca = openusm::world::city_audio;
-        auto& walk = *city;
         const auto& at = walk.hero.body.position;
         std::vector<ca::BedWeight> beds;
         // INFERENCE: the hero's own district first. Retail asks the smallest
@@ -22943,6 +23498,32 @@ struct App {
             beds = ca::select_beds(own->second.audio_boxes,at,43200);
         for (auto it = walk.sectors.begin(); beds.empty() && it != walk.sectors.end(); ++it)
             beds = ca::select_beds(it->second.audio_boxes,at,43200);
+        return beds;
+    }
+    void preload_city_beds(const CityWalk& walk) {
+        if (!audio.ready() || !streams_in_background()) return;
+        const auto beds = listener_beds(walk);
+        const auto first = std::find_if(beds.begin(),beds.end(),[](const auto& b) { return b.weight > 0; });
+        if (first != beds.end()) audio.preload(first->sound,AudioLayer::Ambience);
+        // The free-roam script first uses the spawn box, then the neighbourhood
+        // respawn point. Read only the preview already prepared by the loader.
+        if (!walk.roam || !walk.menu_preview || walk.active_district >= walk.district_sin_ids.size() ||
+            walk.menu_preview->bundle != openusm::mods::snapshot()) return;
+        namespace vitals = openusm::world::vitals;
+        const auto region = walk.district_sin_ids[walk.active_district];
+        const auto point = vitals::respawn_point(walk.venom,vitals::neighborhood_of_district(region));
+        const Vec target{point.x,point.y,point.z};
+        for (const auto& [id,sector] : walk.menu_preview->spare) {
+            if (id >= walk.districts.size() || !walk.districts[id].contains(target)) continue;
+            for (const auto& bed : openusm::world::city_audio::select_beds(sector.audio_boxes,target,43200)) {
+                if (bed.weight <= 0 || (first != beds.end() && first->sound == bed.sound)) continue;
+                audio.preload(bed.sound,AudioLayer::Ambience,true);
+                return;
+            }
+        }
+    }
+    void update_city_beds(float seconds) {
+        const auto beds = listener_beds(*city);
         const auto before = city_beds.tracks();
         city_beds.update(seconds,beds);
         for (const auto& track : before)
@@ -23068,6 +23649,7 @@ struct App {
         rumble_speed = speed;
     }
     void update_city_audio() {
+        const CostSpan audio_cost("city_audio");
         if (!audio.ready() || !city) return;
         namespace ca = openusm::world::city_audio;
         const auto now = GetTickCount64();
@@ -23594,6 +24176,7 @@ struct App {
         if (h.venom && h.attack > 0 &&
             (h.combo_category == openusm::retail_hash("Crawl_2_Flying_Claw") ||
              h.combo_category == openusm::retail_hash("Crawl_2_Flying_Tent"))) controls.climb = false;
+        controls.swing_speed_limit = static_cast<float>(options.swing_limit_kmh)/3.6f;
         city->step(controls,seconds);
     }
 
@@ -23904,20 +24487,22 @@ struct App {
         write_feed_hp(hero,city->hero_poison.advance({city_hp(hero),0,static_cast<float>(hero.max_health)},seconds));
     }
     void enemy_hurts_hero(const openusm::world::combo::ComboMove& move, float amount, const char* how, const Vec& attacker,
-                          openusm::world::combat::EnemyId by = 0) {
+                          openusm::world::combat::EnemyId by = 0,
+                          openusm::world::weapon::GunImpact impact = openusm::world::weapon::GunImpact::Heavy) {
         auto& hero = city->hero;
         // 0x471593 -> vtable+0xD8: a directed blow asks for its reaction even
         // when its row takes no hit points (Carnage's tentacle_blast).
         const bool only_reacts = amount <= 0.0f && openusm::world::combat::reacts_unhurt(move);
-        if (!hero.health || (amount <= 0.0f && !only_reacts)) return;
+        if (!hero.health || hero.unhurt || (amount <= 0.0f && !only_reacts) || !hero.gun_response.takes(impact)) return;
+        const bool interrupt = impact == openusm::world::weapon::GunImpact::Heavy || amount >= city_hp(hero);
         const auto* script = script_world();
         using Place = openusm::world::victim::HeroPlace;
         const auto& body = hero.body;
-        hero.hit_react = openusm::world::victim::hero_reacts(
+        if (interrupt) hero.hit_react = openusm::world::victim::hero_reacts(
             hero.attack > 0 || hero.victim.showing ? Place::Other : body.swing.attached ? Place::Swing :
                 body.zip ? Place::Zip : body.wall_normal || body.grounded ? Place::Other : Place::Jump,
             script && script->hero_ai_int("loco_allow_aerial_hit_react").value_or(0) != 0);
-        const auto reaction = react_city_victim(hero,attacker,move);
+        const auto reaction = interrupt ? react_city_victim(hero,attacker,move) : VictimHit::Takes;
         if (reaction == VictimHit::Blocks || (only_reacts && reaction == VictimHit::Unhandled)) return;
         if (only_reacts) {
             hero.attack = 0;
@@ -23928,7 +24513,7 @@ struct App {
         openusm::world::rumble_damage(rumble,amount);
         hero.health = whole_health(left);
         hero.health_carry = left-static_cast<float>(hero.health);
-        hero.attack = 0;
+        if (interrupt) hero.attack = 0;
         if (reaction == VictimHit::Unhandled) {  // NATIVE: no such category on the hero's ALS
             hero.reaction = CityMotion::Hit;
             hero.hurt = kCityHurtSeconds;
@@ -23942,16 +24527,28 @@ struct App {
     std::vector<CityFighter*> shot_victims(openusm::world::combat::EnemyId shooter) {
         std::vector<CityFighter*> out;
         if (city->hero.health > 0) out.push_back(&city->hero);
+        // The V08 target has a script machine and no fighting brain. Only
+        // Electro can target him, including bolts already in flight when
+        // Electro changes focus. No new targets for other shooters.
+        const auto can_hit = [&](const CityFighter& f) {
+            if (f.health <= 0 || f.enemy_id == shooter) return false;
+            if (!v08_patient(f)) return static_cast<bool>(f.brain);
+            const auto* owner = enemy_by_id(shooter);
+            return !f.in_limbo && owner && owner->brain && owner->brain->is_electro() && charge_of_v08(*owner) == &f;
+        };
         auto& rival = city->rival;
-        if (rival.health > 0 && rival.brain && rival.enemy_id != shooter && !city->rival_consumed && rival_slot_filled())
+        if (can_hit(rival) && !city->rival_consumed && rival_slot_filled())
             out.push_back(&rival);
         for (auto& fighter : city->extra_fighters)
-            if (fighter.health > 0 && fighter.brain && fighter.shown && fighter.enemy_id != shooter) out.push_back(&fighter);
+            if (fighter.shown && can_hit(fighter)) out.push_back(&fighter);
         return out;
     }
     std::optional<openusm::world::ai_team::Team> team_of(const CityFighter& fighter) const {
         using openusm::world::ai_team::Team;
         if (&fighter == &city->hero) return fighter.venom ? Team::Venom : Team::Spiderman;
+        // Both raw entities carry BOSS. For projectile team checks the
+        // mission's protected target is on the player's side.
+        if (v08_patient(fighter)) return Team::Spiderman;
         // His entity's (0x6BDB10): a mercenary's AI resource names none.
         const auto* fight = script_fight();
         const auto* entity = fight && fight->world ? fight->world->entity(script_handle_of(fighter)) : nullptr;
@@ -24156,7 +24753,26 @@ struct App {
             enemy_hurts_hero(move,amount,how,from,by);
             return;
         }
-        if (react_city_victim(victim,from,move) == VictimHit::Blocks) {
+        // Electro's ordinary damage rows request a wound that maps back to
+        // the unconscious idle in V08. Ask the protected actor's own ALS
+        // for its shock state without changing the attack or invulnerability.
+        const auto* attacker = by && v08_patient(victim) ? enemy_by_id(by) : nullptr;
+        const bool shock = attacker && attacker->brain && attacker->brain->is_electro() && charge_of_v08(*attacker) == &victim;
+        const auto reaction = [&] {
+            if (!shock) return react_city_victim(victim,from,move);
+            auto electric = move;
+            electric.results_field_8 = openusm::retail_hash("Shocked");
+            return react_city_victim(victim,from,electric);
+        }();
+        if (shock) std::printf("V08_SHOCK source=%s by=%u victim=%u blocked=%d als=%d\n",how,
+                               static_cast<unsigned>(by),static_cast<unsigned>(victim.enemy_id),
+                               reaction == VictimHit::Blocks,reaction == VictimHit::Reacts);
+        // V08 keeps the prone actor invulnerable. The charge can still
+        // animate the hit, but it must not bypass the script's damage gate.
+        if (shock && (victim.unhurt || reaction == VictimHit::Unhandled) && victim.model.actor_clips)
+            if (const auto* hit = victim.model.actor_clips->get(ActorClipSet::Hit))
+                victim.hurt = hit->duration;
+        if (reaction == VictimHit::Blocks) {
             std::printf("ENEMY_SHOT_BLOCKED by=%u victim=%u unhurt=%d avoid=%d react=%d category=%08X avoids=%08X class=%d state=%d\n",
                         static_cast<unsigned>(by),static_cast<unsigned>(victim.enemy_id),victim.unhurt,victim.hit_avoid,victim.hit_react,
                         move.category_hash,move.results_field_c,static_cast<int>(move.move_class),static_cast<int>(victim.motion));
@@ -24181,8 +24797,9 @@ struct App {
                 feet = shot_center(*fighter);
                 feet[1] -= 0.9f;  // half the body's height
             }
+            const float height = v08_patient(*fighter) ? kV08PatientHeight : 1.8f;
             const auto hit = openusm::world::weapon::segment_hits_capsule({from[0],from[1],from[2]},{to[0],to[1],to[2]},
-                                                                          {feet[0],feet[1],feet[2]},1.8f,0.36f);
+                                                                          {feet[0],feet[1],feet[2]},height,0.36f);
             if (hit && *hit < at) {
                 at = *hit;
                 first = fighter;
@@ -24190,11 +24807,9 @@ struct App {
         }
         return first;
     }
-    openusm::world::weapon::Vec3 enemy_gun_aim(const CityFighter& enemy, std::size_t weapon, const Vec& muzzle) {
-        const auto target = shot_center(foe_of(enemy));
-        const auto forward = city_forward(enemy);
-        return openusm::world::weapon::aim_direction(enemy.enemy->profile->weapons[weapon]->gun,
-            {target[0]-muzzle[0],target[1]-muzzle[1],target[2]-muzzle[2]},{forward[0],forward[1],forward[2]});
+    static openusm::world::weapon::GunImpact gun_impact_of(const openusm::world::ai::EnemyProfile& profile, std::size_t weapon) {
+        const auto item = weapon < profile.weapon_records.size() ? profile.weapon_records[weapon].entity : 0u;
+        return openusm::world::weapon::gun_impact(profile.weapons[weapon]->gun,item,profile.boss);
     }
     // 0x5007B0 -> 0x4F65A0: every pellet gets its own spread; a flying bullet is
     // spawned (0x4DCEE0), a hit ray lands at once.
@@ -24203,9 +24818,15 @@ struct App {
         const auto& profile = *enemy.enemy->profile;
         const auto& gun = profile.weapons[weapon]->gun;
         const auto muzzle = enemy_muzzle(enemy,weapon);
-        const auto target = shot_center(foe_of(enemy));
+        const auto& foe = foe_of(enemy);
+        const auto target = shot_center(foe);
         const wp::Vec3 to{target[0]-muzzle[0],target[1]-muzzle[1],target[2]-muzzle[2]};
-        const auto aim = enemy_gun_aim(enemy,weapon,muzzle);
+        const auto impact = &foe == &city->hero ? gun_impact_of(profile,weapon) : wp::GunImpact::Heavy;
+        const auto& sight = impact != wp::GunImpact::Heavy && enemy.gun_target ? *enemy.gun_target : target;
+        const auto forward = city_forward(enemy);
+        const auto aim = enemy.guns[weapon].burst_aim(impact,wp::aim_direction(gun,
+            {sight[0]-muzzle[0],sight[1]-muzzle[1],sight[2]-muzzle[2]},
+            {forward[0],forward[1],forward[2]}),city->gun_aim_rand);
         const float off = std::acos(std::clamp(dot(unit(Vec{aim[0],aim[1],aim[2]}),unit(Vec{to[0],to[1],to[2]})),-1.0f,1.0f));
         play_fire_event(*enemy.enemy,weapon,muzzle_owner(enemy,weapon),muzzle,{aim[0],aim[1],aim[2]},enemy.enemy_id,0);
         ++city->enemy_shots;
@@ -24259,10 +24880,14 @@ struct App {
                     openusm::retail_hash("BODY_BULLET_HIT"),
                     openusm::retail_hash(victim->venom ? "VENOM" : victim == &city->hero ? "SPIDERMAN" : "DEFAULT")),at);
             // INFERENCE: a friend stops the bullet; 0x4C3270 only spares him.
-            if (wp::bullet_may_hit((gun.flags & wp::GunData::kTeamCheck) != 0,bullet.team,team_of(*victim)))
+            if (wp::bullet_may_hit((gun.flags & wp::GunData::kTeamCheck) != 0,bullet.team,team_of(*victim))) {
                 // 0x4FDBD0: the gun's damage plus combat's 0.5 (0x4C8D70).
-                shot_hurts(*victim,wp::bullet_hit(profile.table.moves[bullet.move]),gun.damage+0.5f,"bullet",
-                           shooter_position(bullet.shooter,bullet.fired_from),bullet.shooter);
+                const auto move = wp::bullet_hit(profile.table.moves[bullet.move]);
+                const auto from_shooter = shooter_position(bullet.shooter,bullet.fired_from);
+                if (victim == &city->hero)
+                    enemy_hurts_hero(move,gun.damage+0.5f,"bullet",from_shooter,bullet.shooter,gun_impact_of(profile,bullet.weapon));
+                else shot_hurts(*victim,move,gun.damage+0.5f,"bullet",from_shooter,bullet.shooter);
+            }
             return true;
         }
         if (!wall) return false;
@@ -25318,7 +25943,7 @@ struct App {
         auto& brain = *enemy.brain;
         auto& foe = foe_of(enemy);
         const bool on_hero = &foe == &hero;
-        const auto chest = city_chest(enemy.body.position), target = city_chest(foe.body.position);
+        const auto chest = city_chest(enemy.body.position), target = v08_patient(foe) ? shot_center(foe) : city_chest(foe.body.position);
         ai::BrainInput in;
         in.self = enemy.enemy_id;
         // INFERENCE: the places in a ring are kept round the hero only.
@@ -25405,6 +26030,10 @@ struct App {
         }
         if (!enemy.enemy) in.bone = {};
         auto out = brain.step(in,city->enemy_tokens,city->enemy_rand);
+        // Wind-up commits the street gunner to a spot. Moving away during
+        // the telegraph can avoid the shot before its ATTACK marker.
+        if (!on_hero || !in.can_act || !brain.holds_trigger()) enemy.gun_target.reset();
+        else if (out.started) enemy.gun_target = shot_center(foe);
         if (on_hero && in.can_act) {
             const float warning = out.warns_target ?
                 std::max(out.sense,openusm::world::ai::kSenseRefresh) : out.sense;
@@ -26025,7 +26654,8 @@ struct App {
         if (city->feeding) release_city_food();
         if (looped) begin_city_action(hero,CityMotion::Release);
     }
-    void step_city_combat(float seconds, Vec movement) {
+    void step_city_combat(float seconds, Vec movement, bool link_shot = false) {
+        city->hero.gun_response.advance(seconds);
         step_city_debris(seconds);
         if (rival_slot_filled()) update_actor_limbo(city->rival,"rival");
         else city->rival.in_limbo = false;
@@ -26146,7 +26776,7 @@ struct App {
         if (city->attack_pressed != CityAttack::None || city->grab_pressed || stick_grab || city->web_attack_held) {
             if (hero.attack > 0 && hero.combo_table && hero.combo_move && hero.combo_table->moves[*hero.combo_move].keep_target)
                 targets.quick = hero.combo_state.current_target_id() == 1 && rival_loaded ? &rival : nullptr;
-            else targets = find_hero_targets(movement,rival_loaded);
+            else targets = find_hero_targets(movement,rival_loaded,link_shot);
         }
         const auto* combat_opponent = targets.quick;
         // Nothing to feed on in a thing: his web button looks past it.
@@ -26174,9 +26804,12 @@ struct App {
             if (hero.attack <= 0) start_combo_move(hero,false);
             return true;
         };
+        const float web_hold = city->web_attack_held ? city->web_hold_time : -1.0f;
+        if (link_shot && !hero.venom && hero.attack <= 0 && hero.hurt <= 0 && hero.health &&
+            interaction == Interaction::None && (city->attack_pressed != CityAttack::None || stick_grab))
+            choose_move(CityAttack::Special,web_hold,false,combat_opponent,nullptr);
         const bool in_web_tie = !hero.venom && hero.attack > 0 && interaction == Interaction::None &&
             hero.combo_category == openusm::world::web::kFdWebTie;
-        const float web_hold = city->web_attack_held ? city->web_hold_time : -1.0f;
         // Venom's specials go through his BASE_AI table (VENOM, 27 moves): the
         // web button is Fd_Feed (tap, 0..10 m) and Feed_Loop (held, linked
         // 0.01..0.2 s after Fd_Feed's signal), the grab button Grab_Out_of_Range
@@ -26210,7 +26843,7 @@ struct App {
                 (hero.attack > 0 && interaction == Interaction::None && !hero.venom_entry)) {
                 // The links out of the move that plays: the punch and kick chains,
                 // Fd_Web_Tie -> Fd_Web_Punch / Kick, Grab1 -> Claw_* / Grab2...
-                choose_move(city->attack_pressed,web_hold,city->grab_pressed && (in_web_tie || in_venom_special),
+                choose_move(city->attack_pressed,web_hold,(city->grab_pressed || stick_grab) && (in_web_tie || in_venom_special),
                             combat_opponent,nullptr);
             } else if (interaction == Interaction::None && hero.attack <= 0) {
                 // A rejected press has no movement to apply (0x476B60).
@@ -26220,12 +26853,13 @@ struct App {
                         choose_move(city->attack_pressed,web_hold,false,nullptr,&*food);
             }
         } else if (in_web_tie && city->attack_pressed == CityAttack::None && hero.hurt <= 0 && hero.health &&
-                   (web_hold >= openusm::world::web::kHeldSeconds || city->grab_pressed)) {
+                   (web_hold >= openusm::world::web::kHeldSeconds || city->grab_pressed || stick_grab)) {
             // A held web is combat input on its own (0x446810): held >= 0.2 s
             // with the stick away or to the side picks Fd_Web_Yank (33..35).
             // The grab button (game control 0x62, PC action StickToWalls) picks
             // Fd_Web_Grab (31).
-            choose_move(CityAttack::None,web_hold,city->grab_pressed || stick_grab,combat_opponent,nullptr);
+            const bool grab = city->grab_pressed || stick_grab;
+            choose_move(CityAttack::None,grab ? -1.0f : web_hold,grab,combat_opponent,nullptr);
         } else if (stick_grab && city->attack_pressed == CityAttack::None && hero.hurt <= 0 && hero.health &&
                    hero.body.grounded && !hero.body.wall_normal && interaction == Interaction::None) {
             // Grab1 (0..3 m), Grab2 (3..7 m) or, with nobody, Fd_Grab_Out_of_Range.
@@ -26524,7 +27158,7 @@ struct App {
             vertex.x = p[0]+pedestrian.position[0];
             vertex.y = p[1]-origin_y+pedestrian.position[1];
             vertex.z = p[2]+pedestrian.position[2];
-            const auto& n = clip.normals.empty() ? scene.bind_normals[index] :
+            const auto& n = clip.normals.empty() ? scene.bind_normal(index) :
                 clip.normals[first*slice.vertex_count+i];
             vertex.normal = rotate(n);
         }
@@ -27108,7 +27742,7 @@ struct App {
             for (std::size_t group = 0; group < model.wheel_offsets.size(); ++group) {
                 const auto first = group ? model.wheel_offsets[group-1] : 0;
                 for (auto i = first; i < model.wheel_offsets[group]; ++i) {
-                    auto p = scene.bind_positions[part.first_vertex+i];
+                    auto p = scene.bind_position(part.first_vertex+i);
                     if (group) {
                         const auto& pivot = model.wheel_pivots[group-1];
                         p = {p[0]+pivot[0],p[1]*wc-p[2]*ws+pivot[1],p[1]*ws+p[2]*wc+pivot[2]};
@@ -27197,9 +27831,9 @@ struct App {
         if (pad.pressed & XINPUT_GAMEPAD_LEFT_THUMB) yaw = walk.hero.facing+3.14159265f;
         }
         if (pad.pressed & XINPUT_GAMEPAD_A) walk.jump_pressed = true;
-        if (pad.pressed & XINPUT_GAMEPAD_X) walk.attack_pressed = CityAttack::Primary;
-        if (pad.pressed & XINPUT_GAMEPAD_Y) walk.attack_pressed = CityAttack::Secondary;
-        if (pad.pressed & XINPUT_GAMEPAD_B) walk.attack_pressed = CityAttack::Special;
+        if (pad.pressed & XINPUT_GAMEPAD_X) walk.press_attack(CityAttack::Primary);
+        if (pad.pressed & XINPUT_GAMEPAD_Y) walk.press_attack(CityAttack::Secondary);
+        if (pad.pressed & XINPUT_GAMEPAD_B) walk.press_attack(CityAttack::Special);
         if (pad.pressed & XINPUT_GAMEPAD_BACK) {
             if (options.debug_interior_teleport) walk.interior_requested = true;  // N17 NATIVE
             else walk.zoom_input.toggle = true;
@@ -27209,6 +27843,11 @@ struct App {
             title();
         }
     }
+    bool menu_city_enabled() const { return options.remaster_edition && options.resources[resource_settings::MenuCity]; }
+    bool paused_for_streaming() const {
+        return !remaster_world && pause_over_world() && !photo_active();
+    }
+
     bool front_visible() const { return frontend && frontend->page != FrontPage::Loading && !frontend->in_game; }
     // In-game menus draw over the frozen game instead of a blank backdrop.
     bool pause_over_world() const {
@@ -27273,6 +27912,10 @@ struct App {
     FrontRow unlock_row() const {
         return {std::string("DESBLOQUEAR TODO   ")+(options.unlock_all ? "S" "\xCD" : "NO"),FrontAction::UnlockAll};
     }
+    FrontRow swing_limit_row() const {
+        const auto value = options.swing_limit_kmh ? std::to_string(options.swing_limit_kmh)+" km/h" : "ORIGINAL";
+        return {"L\xCDMITE DE BALANCEO   "+value,FrontAction::SwingLimit};
+    }
     // The menus change at once; a city already open keeps the texts it was
     // loaded with until the next load.
     void choose_language(openusm::world::GameLanguage language) {
@@ -27333,10 +27976,11 @@ struct App {
             if (options.remaster_edition) rows.push_back({"INTERFACES",FrontAction::Interfaces});
             rows.push_back(language_row());
             rows.push_back(unlock_row());
+            rows.push_back(swing_limit_row());
             rows.push_back({"VOLVER",FrontAction::Back});
             return rows;
         }
-        case FrontPage::Game: return {language_row(),unlock_row(),{"VOLVER",FrontAction::Back}};
+        case FrontPage::Game: return {language_row(),unlock_row(),swing_limit_row(),{"VOLVER",FrontAction::Back}};
         case FrontPage::Language: return language_rows();
         case FrontPage::Resolution: return resolution_rows();
         case FrontPage::Audio:
@@ -27375,17 +28019,31 @@ struct App {
             if (OPENUSM_REMASTER && vulkan_view->enhanced_available()) {
                 rows.push_back({std::string("VERSI" "\xD3" "N (REINICIA EL JUEGO)   ")+(options.remaster_edition ? "REMASTER" : "ORIGINAL"),FrontAction::Edition});
             }
+            if (options.remaster_edition) {
+                for (const auto id : {resource_settings::MenuCity,resource_settings::MenuFps,resource_settings::PauseFps,
+                                      resource_settings::BackgroundFps,resource_settings::ReleaseOnMenu})
+                    rows.push_back({options.resources.label(id),FrontAction::ResourceDisplay,id});
+            }
             if (options.remaster_edition && vulkan_view->enhanced_available()) {
                 static constexpr std::array picture_names{"ORIGINAL","ALTA","ULTRA","TRAZADO DE RAYOS"};
                 rows.push_back({std::string("CALIDAD DEL REMASTER   ")+picture_names[picture_level()],FrontAction::Picture});
                 rows.push_back({"ESCALADO INTELIGENTE   "+(options.picture_scale >= 100 ? std::string("NO") : !options.picture_scale ? std::string("AUTOM" "\xC1" "TICO") :
                                 std::to_string(options.picture_scale)+"%"),FrontAction::PictureScale,0,picture_level() != 0});
+                for (const auto id : {resource_settings::AutoHeight,resource_settings::VolumetricFog,
+                                      resource_settings::ShadowBlur,resource_settings::FullBloom}) {
+                    const bool available = picture_level() && (id != resource_settings::AutoHeight || !options.picture_scale);
+                    rows.push_back({options.resources.label(id),FrontAction::ResourceImage,id,available});
+                }
                 static constexpr std::array hour_names{"LA DEL JUEGO","CICLO D" "\xCD" "A Y NOCHE","D" "\xCD" "A","ATARDECER","NOCHE","LLUVIA"};
                 rows.push_back({std::string("HORA EN MODO LIBRE   ")+hour_names[std::min<std::size_t>(options.picture_time,5)],
                                 FrontAction::PictureTime,0,picture_level() != 0});
                 rows.push_back({std::string("PANTALLA HDR   ")+(!vulkan_view->hdr_available() ? "NO DISPONIBLE" : options.picture_hdr ? "S" "\xCD" : "NO"),
                                 FrontAction::PictureHdr,0,picture_level() != 0 && vulkan_view->hdr_available()});
                 if (remaster()) render_stages::settings(rows,FrontAction::RenderStageOption,picture_level()!=0); // session controls
+            }
+            if (options.remaster_edition) {
+                for (const auto id : {resource_settings::SceneryMb,resource_settings::UploadMb})
+                    rows.push_back({options.resources.label(id),FrontAction::ResourceImage,id});
             }
             const std::vector<FrontRow> retail{
                     {std::string("CALIDAD GENERAL   ")+(preset ? preset : "PERSONALIZADA"),FrontAction::Preset},
@@ -27471,7 +28129,9 @@ struct App {
     void front_show(FrontPage page) {
         frontend->show(page);
         front_wheel_remainder = 0;
+#if OPENUSM_REMASTER
         remaster_zones.clear();
+#endif
         if (page == FrontPage::Main && !frontend->latest_profile()) frontend->selected = 1;
         if (!frontend->in_game && (page == FrontPage::Title || page == FrontPage::Main))
             audio.play("FE_MUSIC_MAINMENU",1,0,1,AudioLayer::Music,true);
@@ -27494,8 +28154,11 @@ struct App {
         auto& front = *frontend;
         front.title_panel.reset();
         front.title_tag.clear();
+        // A story break loads the open city, but a random comic here can
+        // announce an unrelated mission. Keep the outgoing chapter's cover.
         const std::string script = front.launch == FrontLaunch::Workout ? "s02_workout" :
-            front.launch == FrontLaunch::Campaign ? front.launch_script : std::string();
+            front.launch == FrontLaunch::Campaign ? front.launch_script :
+            front.intermission && ui_new(Part::Loading) ? front.intermission->after : std::string();
         const auto lower = [](std::string text) {
             for (auto& c : text) c = openusm::retail_ascii_lower(c);
             return text;
@@ -27565,7 +28228,7 @@ struct App {
     }
 
     void front_launch(std::optional<std::size_t> slot, std::optional<FrontLaunch> wanted = std::nullopt,
-                      bool resume = true) {
+                      bool resume = true, std::optional<StoryIntermission> pending = std::nullopt) {
         auto& front = *frontend;
         bool credits = false;
         auto launch = wanted.value_or(FrontLaunch::Campaign);
@@ -27595,7 +28258,8 @@ struct App {
         front.launch_credits = credits;
         front.launch_story.reset();
         front.intermission.reset();
-        if (resume && launch == FrontLaunch::Campaign && slot && front.profiles[*slot].intermission)
+        if (pending) set_front_intermission(std::move(*pending));
+        else if (resume && launch == FrontLaunch::Campaign && slot && front.profiles[*slot].intermission)
             set_front_intermission(*front.profiles[*slot].intermission);
         if (frontend->active_profile != slot) {
             g_logged_hints.clear();
@@ -27643,6 +28307,91 @@ struct App {
         };
         if (!wipe_defer(go)) go();
     }
+#ifdef OPENUSM_HAS_VULKAN
+    void collect_city_images(std::vector<openusm::render::VulkanViewport::SceneImage>& images,
+                             const Scene& next, bool remaster) {
+        const auto mips = scene_material_mipmaps(next);
+        images.reserve(next.textures.size());
+        for (std::size_t i = 0; i < next.textures.size(); ++i) {
+            const auto& texture = next.textures[i];
+            const auto& source = texture.source;
+            if (source.pack.empty() || mods_rows.pixels(texture) != texture.image.get()) continue;
+            images.push_back({texture.image.get(),openusm::render::VulkanViewport::TextureKey{source.pack,source.row},
+                              texture.glb || (remaster && mips[i])});
+        }
+    }
+
+    // The covered interior-to-street transition may finish while a script
+    // dialog waits for input. Install the scene before the first pause or
+    // visible street frame instead of retaining both sets of textures.
+    void install_vulkan_scene() {
+        const CostSpan scene_upload("scene_upload");
+        using openusm::render::VulkanViewport;
+        using bench_clock = std::chrono::steady_clock;
+        std::vector<VulkanViewport::SceneImage> images;
+        images.reserve(scene.textures.size()+effect_images.size());
+        const auto mipmaps=scene_material_mipmaps(scene);
+        for (std::size_t i=0; i<scene.textures.size(); ++i) {
+            const auto& texture=scene.textures[i];
+            const auto& source = texture.source;
+            auto key = city && !source.pack.empty() ?
+                std::optional<VulkanViewport::TextureKey>{{source.pack,source.row}} : std::nullopt;
+            const auto* pixels=mods_rows.pixels(texture); // MODS: shared resolver
+            if (pixels!=texture.image.get()) key.reset(); // MODS: no stale retail GPU key
+            const bool mipmapped=texture.glb || pixels!=texture.image.get() || (options.remaster_edition && mipmaps[i]);
+            images.push_back({pixels,std::move(key),mipmapped});
+        }
+        for (const auto& sprite : effect_images) { // MODS: same resolver and mip policy as scene textures
+            const auto* pixels=mods_rows.pixels(sprite);
+            images.push_back({pixels,std::nullopt,pixels!=sprite.image.get()});
+        }
+        const auto uploading = bench_clock::now();
+        vulkan_view->set_scene(scene.indices,images,std::exchange(prepared_geometry,nullptr),scene.vertices.size());
+        g_stream_cost.upload += ms_since(uploading);
+        hud_state.reset();
+        ++light_scene;
+        vulkan_scene_dirty = false;
+        bounds_stale = true;
+        // set_scene preserves overlay pixels and rebuilds their descriptor
+        // even when the pool grows. A newly streamed building doesn't change
+        // menu labels or selection. Keep the normal UI invalidation keys.
+        if (!remaster_world) {
+            remaster_front_key.clear();
+            if (pause_over_world()) refresh_front_overlay(GetTickCount64());
+        }
+    }
+
+    // Use actual covered presentations to stage the next city's textures.
+    // Rebuild from live pixels on each pass, never retain pointers across a
+    // scene swap or a mod change. A cut can end early, set_scene handles it.
+    void stage_covered_city() {
+        const CostSpan stage_cost("stage");
+        if (!city || !streams_in_background()) return;
+        const bool arrival = city->roam && !city->campaign && !city->igc && city->roam->state &&
+                             city->roam->state->dialog && !front_overlay();
+        // S04's opening VM flush has consumed the district cache by now.
+        // The screen stays covered while it sets up the two combatants.
+        const bool arena = city->campaign && city->campaign->chapter && !city->igc &&
+            std::string_view(city->campaign->chapter->script) == "s04_rhino_beatdown";
+        if ((arrival || arena) && covered_staged) {
+            // set_scene must follow the presentation which uploaded the
+            // last batch. Index lighting on a separate covered frame.
+            if (vulkan_scene_dirty) install_vulkan_scene();
+#if OPENUSM_REMASTER
+            else if (picture_level() && options.shaders && textured && !wire)
+                light_index_scene();
+#endif
+            return;
+        }
+        if (!vulkan_scene_dirty || covered_staged ||
+            (!arrival && !arena && (!city->chapter_preview || city->chapter_preview->passes == 0))) return;
+        std::vector<openusm::render::VulkanViewport::SceneImage> images;
+        collect_city_images(images,scene,options.remaster_edition);
+        const auto mb = options.remaster_edition ? options.resources[resource_settings::UploadMb] : 4u;
+        covered_staged = vulkan_view->upload_ahead(images,mb<<20,mb < 4 ? 8u*mb : 12u*mb);
+        if (covered_staged) std::printf("CITY_COVERED_STAGED images=%zu\n",images.size());
+    }
+#endif
     bool front_city_textures_ready(CityLoad& load) {
 #ifdef OPENUSM_HAS_VULKAN
         if (!vulkan_view || !load.result || load.error ||
@@ -27651,15 +28400,7 @@ struct App {
         if (!load.texture_batches) {
             auto& images = load.texture_batches.emplace();
             const auto& next = load.result->first;
-            const auto mips = scene_material_mipmaps(next);
-            images.reserve(next.textures.size());
-            for (std::size_t i = 0; i < next.textures.size(); ++i) {
-                const auto& texture = next.textures[i];
-                const auto& source = texture.source;
-                if (source.pack.empty() || mods_rows.pixels(texture) != texture.image.get()) continue;
-                images.push_back({texture.image.get(),openusm::render::VulkanViewport::TextureKey{source.pack,source.row},
-                                  texture.glb || (load.options.remaster_edition && mips[i])});
-            }
+            collect_city_images(images,next,load.options.remaster_edition);
         }
         // The next presentation submits this batch. Even the final batch
         // must present before set_scene moves its resident images by key.
@@ -27678,7 +28419,13 @@ struct App {
         if (!remaster_release_world()) return;
         if (!pending_city) begin_front_city_load(!options.hidden || options.frontend_benchmark);
         if (!pending_city->ready.load(std::memory_order_acquire)) return;
+        // Decode alongside the texture batches and wipe, before the first
+        // simulation tick. The bed mixer still starts voices at its usual tick.
+        if (pending_city->result && !pending_city->error && !std::exchange(pending_city->beds_requested,true))
+            preload_city_beds(pending_city->result->second);
         if (!front_city_textures_ready(*pending_city)) return;
+        // Keep pumping the loading screen until the opening actor is ready.
+        if (pending_city->opening_actor && !pending_city->opening_actor->finished.load(std::memory_order_acquire)) return;
         if (wipes_on() && wipe.step != WipeStep::Hold) {  // the game appears from under the shadow
             if (wipe.step == WipeStep::None) {
                 wipe_start(true);
@@ -27694,11 +28441,13 @@ struct App {
             mods_wait.reset(); // MODS: requests belong to one session
             city = std::move(next.second);
             actor_jobs.clear();  // they read the options
+            if (load->opening_actor) actor_jobs.emplace(rhino_actor_key(),std::move(load->opening_actor));
             options = std::move(load->options);
             apply_scene(std::move(next.first));
             box = false;
             reset_city();
             if (city->campaign) prepare_scripted_campaign(true);
+            warm_campaign_ui();
             if (city->hooded && checkpoint == 1) set_story_checkpoint(kStreetCheckpoint);
             front.in_game = true;
             wipe.frames = 0;
@@ -27735,6 +28484,7 @@ struct App {
 
     void begin_front_city_load(bool asynchronous, bool menu_preview = false) {
         read_profile_hours();
+        if (!menu_preview) audio.release_preloads();
         const auto& front = *frontend;
         auto load = std::make_unique<CityLoad>();
         load->prefetch_spawn = menu_preview || (options.vulkan && streams_in_background() && !front.launch_story &&
@@ -27784,6 +28534,8 @@ struct App {
             for (const auto& [name,version] : launch_options.district_versions) std::printf(" %s=%d",name.c_str(),version);
             std::puts("");
         }
+        if (asynchronous && streams_in_background() && launch_options.campaign_script == "s04_rhino_beatdown")
+            load->opening_actor = prepare_rhino_actor(true);
         if (asynchronous)
             load->work = CreateThreadpoolWork(&CityLoad::callback,load.get(),nullptr);
         pending_city = std::move(load);
@@ -27905,6 +28657,13 @@ struct App {
             choose_language(static_cast<openusm::world::GameLanguage>(row.value));
             break;
         case FrontAction::UnlockAll: options.unlock_all = !options.unlock_all; break;
+        case FrontAction::SwingLimit: {
+            const auto& limits = options.swing_limits;
+            const auto it = std::find(limits.begin(),limits.end(),options.swing_limit_kmh);
+            options.swing_limit_kmh = limits[cycle(static_cast<unsigned>(it-limits.begin()),limits.size(),direction)];
+            save_graphics_settings();
+            break;
+        }
         case FrontAction::Unlockables:
             front_show(FrontPage::Unlockables);
             unlock_open();
@@ -27954,6 +28713,10 @@ struct App {
         case FrontAction::Lighting: options.level_lighting = !options.level_lighting; break;
 #ifdef OPENUSM_HAS_VULKAN
         case FrontAction::Edition: restart_edition(!options.remaster_edition); break;
+        case FrontAction::ResourceDisplay:
+        case FrontAction::ResourceImage:
+            options.resources.adjust(row.value,direction);
+            break;
         case FrontAction::Picture:  // 1 high, 2 ultra, 3 ray tracing
             options.picture = 1+cycle(std::max(picture_level(),1u)-1,vulkan_view->rays_available() ? 3 : 1,direction);
             break;
@@ -28045,7 +28808,11 @@ struct App {
             city.reset();
             scene = {};
 #ifdef OPENUSM_HAS_VULKAN
-            if (options.hidden && vulkan_view && std::getenv("OPENUSM_TEST_DROP_SCENE"))
+            if (options.remaster_edition && options.resources[resource_settings::ReleaseOnMenu] && vulkan_view) {
+                audio.release_preloads();
+                release_scenery();
+                vulkan_view->release_game_scene();
+            } else if (options.hidden && vulkan_view && std::getenv("OPENUSM_TEST_DROP_SCENE"))
                 vulkan_view->set_scene({},{}); // compare keeping and retiring the GPU scene
             // The frontend only draws an overlay. Keep the most recent GPU
             // scene until the next scene replaces it and reuses shared images.
@@ -28088,7 +28855,7 @@ struct App {
         if (row.action == FrontAction::Preset || row.action == FrontAction::Shadows ||
             row.action == FrontAction::Outlines || row.action == FrontAction::Effects ||
             row.action == FrontAction::DrawDistance || row.action == FrontAction::Reach || row.action == FrontAction::Lighting || row.action == FrontAction::Shaders ||
-            row.action == FrontAction::Picture || row.action == FrontAction::PictureScale || row.action == FrontAction::PictureTime ||
+            row.action == FrontAction::ResourceImage || row.action == FrontAction::Picture || row.action == FrontAction::PictureScale || row.action == FrontAction::PictureTime ||
             row.action == FrontAction::PictureHdr || row.action == FrontAction::RenderStageOption) // redraw
             vulkan_view->invalidate_frozen_world();
 #endif
@@ -28208,6 +28975,7 @@ struct App {
             << "resolution_height " << options.resolution[1] << '\n'
             << "language " << static_cast<int>(options.language) << '\n'
             << "mouse_sensitivity " << options.mouse_sensitivity << '\n'
+            << "swing_limit_kmh " << options.swing_limit_kmh << '\n'
             << "invert_x " << (options.invert_x ? 1 : 0) << '\n'
             << "invert_y " << (options.invert_y ? 1 : 0) << '\n'
             << "unlock_all " << (options.unlock_all ? 1 : 0) << '\n'
@@ -28219,6 +28987,7 @@ struct App {
             << "picture_scale " << options.picture_scale << '\n'
             << "picture_time " << options.picture_time << '\n'
             << "picture_hdr " << options.picture_hdr << '\n';
+        options.resources.write(out);
         options.interfaces.write(out);
     }
 
@@ -28230,6 +28999,7 @@ struct App {
         unsigned value = 0;
         bool known = false;  // written since the two versions are one program
         std::optional<unsigned> saved_edition, saved_picture;
+        bool migrate_resources = false;
         const bool draw_far_given = options.draw_far.has_value();  // --draw-far
         while (in >> key >> value) {
             if (key == "shadow_level" && value <= 3) options.shadow_detail = value;
@@ -28239,6 +29009,10 @@ struct App {
             else if (key == "outlines" && value <= 2) options.outline_detail = value;
             else if (key == "effects" && value <= 1) options.effects_detail = value;
             else if (key == "mouse_sensitivity" && value <= 100) options.mouse_sensitivity = value;
+            else if (key == "swing_limit_kmh") {
+                const auto& limits = options.swing_limits;
+                options.swing_limit_kmh = std::find(limits.begin(),limits.end(),value) != limits.end() ? value : 0;
+            }
             else if (key == "invert_x" && value <= 1) options.invert_x = value == 1;
             else if (key == "invert_y" && value <= 1) options.invert_y = value == 1;
             else if (key == "msaa" && (value == 1 || value == 2 || value == 4 || value == 8)) options.msaa = value;
@@ -28272,6 +29046,8 @@ struct App {
                 options.draw_far = std::max(1u,openusm::world::draw_reach::kDrawFarDefault);
             // --remaster-ui passes over the old switch, as it always did.
             else if (options.interfaces.read(key,value,!(options.remaster_chosen && options.remaster_ui))) continue;
+            else if (key == "remaster_lite") migrate_resources = value == 1;  // pre-split graphics.txt
+            else if (options.resources.read(key,value)) continue;
             else if (key == "picture" && value <= 3) saved_picture = value;
             else if (key == "picture_hdr") options.picture_hdr = value != 0;
             else if (key == "picture_time" && value <= 5) options.picture_time = value;
@@ -28280,6 +29056,8 @@ struct App {
         if (!options.picture_chosen && saved_picture &&
             (!options.picture_default || *saved_picture || saved_edition == 1))
             options.picture = *saved_picture;
+        // The old runtime caps were temporary. Preserve the player's shared reach and quality.
+        if (migrate_resources) options.resources.migrate();
         if (options.resolution[0] < 640 || options.resolution[1] < 480) options.resolution = {};
         // The remaster on its own kept its outlines here (past 20 m, NATIVE).
         if (!known) options.outline_detail = std::min(options.outline_detail,1u);
@@ -28421,17 +29199,20 @@ struct App {
     const char* draw_far_name() const {
         static constexpr std::array<const char*,openusm::world::draw_reach::kDrawFar.size()> names{
             "ORIGINAL","MEDIA","LEJANA","MUY LEJANA","M" "\xC1" "XIMA"};
-        return names[std::min<std::size_t>(options.draw_far.value_or(openusm::world::draw_reach::kDrawFarDefault),names.size()-1)];
+        return names[configured_draw_far_level()];
     }
-    const char* graphics_hint(FrontAction action) const {
-        switch (action) {
+    const char* graphics_hint(const FrontRow& row) const {
+        switch (row.action) {
         case FrontAction::Language: return "EN UNA PARTIDA ABIERTA, LOS TEXTOS CAMBIAN AL VOLVER A ENTRAR";
         case FrontAction::UnlockAll: return "ABRE PERSONAJES, TRAJES, PORTADAS Y MISIONES. NO TOCA TU PARTIDA";
+        case FrontAction::SwingLimit: return "LIMITA LA VELOCIDAD HORIZONTAL SOLO AL BALANCEARTE";
         case FrontAction::EnemyMarks: return "VIDA Y TELARA" "\xD1" "A SOBRE CADA ENEMIGO, CON LOS DIBUJOS DEL JUEGO";
         case FrontAction::HdText: return "TEXTO A LA RESOLUCI" "\xD3" "N DE LA PANTALLA (EL ORIGINAL LO DIBUJA A 640x480)";
         case FrontAction::Interfaces: return "ELIGE QU" "\xC9" " PANTALLAS USAN EL DISE" "\xD1" "O NUEVO Y CU" "\xC1" "LES EL ORIGINAL";
         case FrontAction::RemasterUi: return "TODAS LAS PANTALLAS DE UNA VEZ";
         case FrontAction::InterfacesDefault: return "TODAS LAS INTERFACES NUEVAS, CON SUBT" "\xCD" "TULOS E INDICADORES";
+        case FrontAction::ResourceDisplay:
+        case FrontAction::ResourceImage: return resource_settings::controls[row.value].help;
         case FrontAction::Picture: return "LUZ, SOMBRAS Y MATERIALES NUEVOS. ORIGINAL: LA IMAGEN DEL JUEGO DE 2005";
         case FrontAction::PictureHdr: return "BRILLOS M" "\xC1" "S INTENSOS: ACTIVA HDR EN WINDOWS PRIMERO";
         case FrontAction::PictureTime: return "SOLO CAMBIA LA IMAGEN: LAS MISIONES CONSERVAN SU HORA";
@@ -28629,9 +29410,18 @@ struct App {
             openusm::world::progression::new_game_vars(front.game_variables.initial_data).bytes();
         ui.state.read_from_gv_block(gv);
         if (!profile || profile->game_vars.empty()) unlock_ui::init_new_game(ui.state);
-        unlock_ui::handle_unlockables(ui.state,unlock_ui::progress_from_gv_block(gv),0);
+        ui.suit_progress = unlock_ui::progress_from_gv_block(gv);
+        unlock_ui::handle_unlockables(ui.state,ui.suit_progress,0);
         if (options.unlock_all) unlock_ui::unlock_everything(ui.state);
         mods_outfits(ui); // MODS: append without changing retail flags
+        ui.suit_view = UnlockablesUi::SuitView::Spin;
+#if OPENUSM_REMASTER
+        if (ui_new(Part::Gallery)) {
+            const auto worn = remaster_worn(options.hero_costume,ui.outfits);
+            const auto equipped = city && city->venom && front.in_game ? worn.venom : worn.spider;
+            if (equipped < ui.costume_wheel.at.count) ui.costume_wheel.at.selected = equipped;
+        } else
+#endif
         if (city && city->venom && front.in_game) {
             for (std::size_t i=0;i<ui.outfits.size();++i)
                 if (ui.outfits[i].hero=="venom" && ui.outfits[i].equipped)
@@ -28668,7 +29458,11 @@ struct App {
             }
             if (extra) return; // Extra indices are outside the stock viewer table.
         }
-        if (ui.screen == UnlockScreen::Costumes && ui.state.costume(ui.costume_wheel.at.selected))
+        // A new profile can be wearing the default costume before the game
+        // allows outfit changes. Preview it without changing any unlock flags.
+        if (ui.screen == UnlockScreen::Costumes && (ui.state.costume(ui.costume_wheel.at.selected) ||
+            (ui_new(Part::Gallery) && ui.costume_wheel.at.selected == 3 && options.hero_costume == 3 &&
+             !ui.spider_mod_worn())))
             file = unlock_ui::kCostumeViewerFiles[ui.costume_wheel.at.selected];
         if (file.empty()) {
             ui.model.reset();
@@ -28677,7 +29471,8 @@ struct App {
         if (ui.model && ui.model->file == file) return;
         const auto root = std::filesystem::absolute(options.city_root).lexically_normal();
         try {
-            ui.model = load_unlock_model(root,file,options.texture_mode);
+            ui.model = load_unlock_model(root,file,options.texture_mode,
+                ui_new(Part::Gallery) && ui.screen == UnlockScreen::Costumes && ui.spider_mod_worn());
         } catch (const std::exception& error) {
             ui.model.reset();
             std::printf("UNLOCK_MODEL %s failed: %s\n",file.c_str(),error.what());
@@ -29119,9 +29914,11 @@ struct App {
         if (action >= FrontAction::Sound && action <= FrontAction::ShowFps) return true;
         switch (action) {
         case FrontAction::HdText: case FrontAction::Language: case FrontAction::Resolution: case FrontAction::WindowMode:
-        case FrontAction::RemasterUi: case FrontAction::InterfacePart: case FrontAction::Picture: case FrontAction::PictureScale: case FrontAction::PictureTime:
+        case FrontAction::RemasterUi: case FrontAction::InterfacePart: case FrontAction::ResourceImage: case FrontAction::ResourceDisplay:
+        case FrontAction::Picture: case FrontAction::PictureScale: case FrontAction::PictureTime:
         case FrontAction::PictureHdr: case FrontAction::Subtitles: case FrontAction::RenderStageOption: // arrows
-        case FrontAction::Reach: case FrontAction::EnemyMarks: case FrontAction::UnlockAll: return true;
+        case FrontAction::Reach: case FrontAction::EnemyMarks: case FrontAction::UnlockAll:
+        case FrontAction::SwingLimit: return true;
         default: return false;
         }
     }
@@ -29365,6 +30162,8 @@ struct App {
         // Only the directions repeat, so a held shoulder changes tabs once.
         else if ((pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) && remaster()) front_key('Q');
         else if ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) && remaster()) front_key('E');
+        else if ((pressed & XINPUT_GAMEPAD_X) && remaster() && unlock_shown() &&
+                 front.unlock->screen == unlock_ui::UnlockScreen::Costumes) front_key('R');
         else if (pressed & XINPUT_GAMEPAD_DPAD_UP) front_key(VK_UP);
         else if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) front_key(VK_DOWN);
         else if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) front_key(VK_LEFT);
@@ -29558,7 +30357,7 @@ struct App {
             } else if ((front.page == FrontPage::Graphics || front.page == FrontPage::Options || front.page == FrontPage::Interfaces) &&
                        front.selected < rows.size()) {
                 const auto& row = rows[front.selected];
-                if (const auto* hint = row.action == FrontAction::InterfacePart ? openusm::remaster::kParts[row.value].hint : graphics_hint(row.action))
+                if (const auto* hint = row.action == FrontAction::InterfacePart ? openusm::remaster::kParts[row.value].hint : graphics_hint(row))
                     frontend_label(canvas,front,hint,380,417,0xffded8d8,0.62f,1,0);
             }
             // Long pages show where the visible window sits in the list.
@@ -29699,7 +30498,16 @@ struct App {
         if (!limit && frontend && front_overlay()) limit = 144;
         // Keep presenting for desktop capture without competing for every GPU
         // cycle with the foreground app. Preserve lower user frame limits.
-        if ((city || frontend) && GetForegroundWindow() != window && (!limit || limit > 60)) limit = 60;
+        const bool background = (city || frontend) && GetForegroundWindow() != window;
+        const bool ordinary_overlay = frontend && front_overlay() && !photo_active();
+        if (options.remaster_edition && ordinary_overlay) {
+            const auto cap = options.resources[frontend->in_game ? resource_settings::PauseFps : resource_settings::MenuFps];
+            limit = std::min(limit,cap);
+        }
+        if (background) {
+            const auto cap = options.remaster_edition ? options.resources[resource_settings::BackgroundFps] : 60u;
+            limit = limit ? std::min(limit,cap) : cap;
+        }
         if (!limit) {
             next_frame_at = {};
             return;
@@ -29841,6 +30649,7 @@ struct App {
     std::size_t lod_stand_ins = 0;  // far buildings kept for a district that is not here (last frame)
 
     void update_batch_bounds() {
+        const CostSpan bounds_cost("bounds");
         const std::array<std::size_t,3> shape{scene.batches.size(),scene.vertices.size(),scene.indices.size()};
         if (bounds_stale || shape != bounds_shape) {
             const auto measuring = std::chrono::steady_clock::now();
@@ -30018,6 +30827,11 @@ struct App {
         const auto max_frame = std::max_element(series.frame.begin(),series.frame.end())-series.frame.begin();
         double mean, p50, p95, p99, maximum, compose, c50, c95, c99, cmax, upload, u50, u95, u99, umax;
         summary(series.frame,mean,p50,p95,p99,maximum);
+        if (frames) {
+            const auto slow_count = (frames+99)/100;
+            const auto slow_ms = std::accumulate(series.frame.end()-slow_count,series.frame.end(),0.0);
+            std::printf("FRONT_BENCH_LOW %s slow_1pct_fps=%.1f\n",label,slow_ms > 0 ? 1000.0*slow_count/slow_ms : 0.0);
+        }
         summary(series.compose,compose,c50,c95,c99,cmax);
         summary(series.upload,upload,u50,u95,u99,umax);
         double simulate, s50, s95, s99, smax, assemble, a50, a95, a99, amax, submit, g50, g95, g99, gmax;
@@ -30048,8 +30862,9 @@ struct App {
     // Bounded, hidden timing run for the menus, gameplay and the pause menu.
     void benchmark_frontend(std::size_t frames) {
         using clock = std::chrono::steady_clock;
-        if (options.benchmark_1080 && !set_display_size(kDisplay1080Width,kDisplay1080Height))
-            fail("Could not set the benchmark to 1920x1080");
+        if (!set_display_size(options.benchmark_1080 ? kDisplay1080Width : kDisplay720Width,
+                              options.benchmark_1080 ? kDisplay1080Height : kDisplay720Height))
+            fail("Could not size the menu benchmark window");
         std::printf("FRONT_BENCH_SETUP resolution=%ux%u workers=%u vsync=%d msaa=%u visible=%d\n",width,height,
                     openusm::parallel::worker_count(),options.vsync ? 1 : 0,options.msaa,IsWindowVisible(window) != FALSE);
 #if OPENUSM_REMASTER
@@ -30059,11 +30874,11 @@ struct App {
             const bool warm = std::string_view(std::getenv("OPENUSM_BENCH_GALLERY")) == "warm";
             const auto await_backdrop = [&]() {
                 const auto deadline = clock::now()+std::chrono::seconds(35);
-                while (options.remaster_world && !remaster_world && !remaster_world_failed && clock::now() < deadline) {
+                while (menu_city_enabled() && !remaster_world && !remaster_world_failed && clock::now() < deadline) {
                     if (!render({})) fail("Cannot present menu background");
                     Sleep(2);
                 }
-                if (options.remaster_world && !remaster_world) fail("Menu background did not finish loading");
+                if (menu_city_enabled() && !remaster_world) fail("Menu background did not finish loading");
             };
             front_show(FrontPage::Main);
             if (warm) await_backdrop();
@@ -30117,28 +30932,53 @@ struct App {
             BenchSeries series;
             bench_series = &series;
             std::size_t attempts = 0;
+            const bool trace = std::getenv("OPENUSM_TEST_CPU_TRACE") != nullptr;
             while (series.frame.size() < frames && attempts++ < frames*4) {
+                const auto before = series.compose.size();
+                const auto prior = series.simulate.size();
                 step(series.frame.size());
                 if (force_redraw && frontend) frontend->dirty = true;
                 const auto started = clock::now();
-                if (render_with_capture({},started))
-                    series.frame.push_back(std::chrono::duration<double,std::milli>(clock::now()-started).count());
+                if (render_with_capture({},started)) {
+                    const auto ms = std::chrono::duration<double,std::milli>(clock::now()-started).count();
+                    if (trace && ms > 16.666) {
+                        double wait = 0, record = 0, present = 0;
+#ifdef OPENUSM_HAS_VULKAN
+                        if (vulkan_view) {
+                            const auto timing = vulkan_view->last_timing();
+                            wait = timing.wait;
+                            record = timing.record;
+                            present = timing.present;
+                        }
+#endif
+                        const bool sampled = series.simulate.size() > prior;
+                        std::printf("TEST_FRONT_STALL page=%s frame=%zu ms=%.3f paint=%.3f upload=%.3f step=%.3f build=%.3f wait=%.3f record=%.3f present=%.3f\n",
+                            label,series.frame.size(),ms,series.compose.size()>before?series.compose.back():0.0,
+                            series.upload.size()>before?series.upload.back():0.0,sampled?series.simulate.back():0.0,
+                            sampled?series.assemble.back():0.0,wait,record,present);
+                    }
+                    series.frame.push_back(ms);
+                }
             }
             bench_series = nullptr;
             report_bench(label,std::move(series));
         };
         const auto navigate = [&](std::size_t frame) { if (frame%20 == 19) front_key(VK_DOWN); };
         front_show(FrontPage::Main);
+        const auto cold_started = clock::now();
+        if (!render({})) fail("Cannot present the first menu frame");
+        std::printf("FRONT_BENCH_COLD_MENU ms=%.3f\n",
+                    std::chrono::duration<double,std::milli>(clock::now()-cold_started).count());
 #if OPENUSM_REMASTER
         // Include the real, animated city. A fast offscreen benchmark used to
         // finish all the menu phases before its asynchronous load completed.
         const auto backdrop_deadline = clock::now()+std::chrono::seconds(35);
-        while (options.remaster_world && ui_new(Part::Menus) && !remaster_world &&
+        while (menu_city_enabled() && ui_new(Part::Menus) && !remaster_world &&
                !remaster_world_failed && clock::now() < backdrop_deadline) {
             render({});
             Sleep(2);
         }
-        if (options.remaster_world && ui_new(Part::Menus) && !remaster_world)
+        if (menu_city_enabled() && ui_new(Part::Menus) && !remaster_world)
             fail("Could not load the Remaster backdrop for the menu benchmark");
 #endif
         measure("menu-main",true,navigate);
@@ -30254,6 +31094,38 @@ struct App {
         std::puts("CAMERA_INVERSION_TEST pad=1 legacy=1 reload=10,11,01,00");
     }
 
+    template<class Frame>
+    void verify_swing_limit(const std::wstring& prefix, const Frame& frame) {
+        const auto kept = options;
+        const auto selected = frontend->selected, first = frontend->first;
+        settings_probe = std::filesystem::temp_directory_path() /
+            (L"usmproject-swing-"+std::to_wstring(GetCurrentProcessId())+L".txt");
+        front_select([](const FrontRow& r) { return r.action == FrontAction::SwingLimit; });
+        options.swing_limit_kmh = 0;
+        front_gamepad(XINPUT_GAMEPAD_DPAD_LEFT);
+        if (options.swing_limit_kmh != 180) fail("Swing limit did not wrap with the pad");
+        front_key(VK_RIGHT);
+        if (options.swing_limit_kmh) fail("Could not restore the original swing setting");
+        for (int i = 0; i < 5; ++i) front_key(VK_RIGHT);
+        if (options.swing_limit_kmh != 100) fail("Cannot set a swing limit with the keyboard");
+        options.swing_limit_kmh = 0;
+        load_graphics_settings();
+        if (options.swing_limit_kmh != 100 || options.swing_speed != kept.swing_speed)
+            fail("Swing limit failed to reload independently of story upgrades");
+        frame(prefix+L"swing-limit");
+        std::ofstream(settings_probe) << "swing_limit_kmh 999\n";
+        load_graphics_settings();
+        if (options.swing_limit_kmh) fail("Invalid swing limit accepted");
+        std::error_code error;
+        std::filesystem::remove(settings_probe,error);
+        settings_probe.clear();
+        options = kept;
+        frontend->selected = selected;
+        frontend->first = first;
+        frontend->dirty = true;
+        std::puts("SWING_LIMIT_TEST pad=1 keyboard=1 reload=100 original=1");
+    }
+
     void verify_frontend(const std::wstring& capture_file) {
         const auto frame = [&](std::wstring_view suffix) {
             auto target = std::filesystem::path(capture_file);
@@ -30327,6 +31199,7 @@ struct App {
         }
         choose(FrontAction::Options);
         if (frontend->page != FrontPage::Options) fail("Options did not open");
+        verify_swing_limit(L"",frame);
         front_key(VK_RETURN);
         front_key(VK_LEFT);
         if (frontend->page != FrontPage::Audio || frontend->sound != 9) fail("Game volume did not change");
@@ -30929,6 +31802,62 @@ struct App {
             options.remaster_chosen = options.picture_chosen = false;
             old_file("edition 0\n");
             if (options.remaster_edition) fail("Could not restore the saved Original");
+            if (OPENUSM_REMASTER) {
+                namespace rs = resource_settings;
+                options.resources = {};
+                old_file("edition 1\npicture 3\ndraw_far 4\nremaster_lite 1\n");
+                if (menu_city_enabled() || options.resources[rs::AutoHeight] != 720 || options.resources[rs::ShadowBlur] ||
+                    options.picture != 3 || configured_draw_far_level() != 4)
+                    fail("The old graphics file did not migrate to editable options");
+                save_graphics_settings();
+                options.remaster_chosen = options.picture_chosen = true;
+                options.remaster_edition = false;
+                options.picture = 0;
+                if (reread(std::nullopt) != 4u || options.remaster_edition || options.picture)
+                    fail("Migrating Remaster graphics changed Play Original");
+                options.remaster_chosen = options.picture_chosen = false;
+                if (reread(std::nullopt) != 4u || !options.remaster_edition || options.picture != 3)
+                    fail("Migrating graphics changed the saved Remaster preferences");
+                options.resources = {};
+                options.resources.parse(L"--menu-fps",[] { return 60u; });
+                old_file("edition 1\nmenu_fps 30\npause_fps 500\nbackground_fps 20\n");
+                if (options.resources[rs::MenuFps] != 60 || options.resources[rs::PauseFps] != 144 ||
+                    options.resources[rs::BackgroundFps] != 20) fail("Invalid graphics override handling");
+                options.draw_far = 4;
+                options.picture = 3;
+                options.picture_scale = 0;  // auto scaling makes the height control editable
+                front_show(FrontPage::Graphics);
+                const auto rows = retail_front_rows();
+                std::array<bool,rs::Count> seen{};
+                for (const auto& row : rows) {
+                    if (row.action != FrontAction::ResourceDisplay && row.action != FrontAction::ResourceImage) continue;
+                    if (row.value >= seen.size() || seen[row.value] || !row.enabled)
+                        fail("Invalid, duplicate or disabled graphics control");
+                    seen[row.value] = true;
+                    const auto before = options.resources[row.value];
+                    front_action(row);
+                    if (options.resources[row.value] == before) fail("An adjustable graphics row was inert");
+                    front_action(row,-1,true);
+                    if (options.resources[row.value] != before) fail("The graphics row did not reverse");
+                }
+#ifdef OPENUSM_HAS_VULKAN
+                const bool enhanced = vulkan_view->enhanced_available();
+                for (std::size_t i = 0; i < rs::Count; ++i) {
+                    const bool needs_effects = i == rs::AutoHeight || i == rs::VolumetricFog ||
+                                               i == rs::ShadowBlur || i == rs::FullBloom;
+                    if (seen[i] != (!needs_effects || enhanced)) fail("Incorrect graphics controls for renderer");
+                }
+#endif
+                const auto expected = options.resources;
+                save_graphics_settings();
+                options.resources = {};
+                load_graphics_settings();
+                for (std::size_t i = 0; i < rs::Count; ++i)
+                    if (expected[i] != options.resources[i]) fail("A graphics preference was lost on reload");
+                if (configured_draw_far_level() != 4 || options.picture != 3)
+                    fail("An independent setting changed draw distance or lighting");
+                std::puts("RESOURCE_SETTINGS_TEST graphics=1 persistence=1 migration=1 cli=1 reach=1");
+            }
             std::puts("EDITION_TEST original=1 remaster=1 saved=1");
             std::filesystem::remove(graphics_settings_file(),ignored);
             options = kept;
@@ -31860,7 +32789,17 @@ struct App {
                     break;
                 }
             }
+            const CostSpan packet_cost("igc_packet");
             const auto morph_rig = openusm::retail_hash("morph");
+            auto ready_poses = std::move(igc.upcoming);
+            const bool hit = ready_poses && ready_poses->source == &stream && ready_poses->packet_index == packet;
+            if (hit) {
+                const CostSpan wait("igc_packet_wait");
+                WaitForThreadpoolWorkCallbacks(ready_poses->work,FALSE);
+            }
+            auto* prepared = hit ? &ready_poses->decoded :
+                (stream_id == 0 && packet == 0 ? &igc.opening_poses : nullptr);
+            std::size_t reused = 0;
             for (std::size_t i = 0; i < igc.cast.size(); ++i) {
                 igc.poses[i].reset();
                 auto& member = igc.cast[i];
@@ -31873,16 +32812,13 @@ struct App {
                         else std::printf("IGC_FACE slider %08X: %s\n",item.instance,openusm::to_string(poses.error()));
                         break;
                     }
-                const auto clip = std::find_if(scene_packet.clips.begin(),scene_packet.clips.end(),
-                    [&](const auto& item) {
-                        return (item.kind == kSceneClipCharacter || item.kind == kSceneClipRigid) &&
-                            item.rig == member.rig && item.instance == member.instance;
-                    });
-                if (clip == scene_packet.clips.end()) continue;
-                const S01CutStream::Track track{clip->offset,clip->size,0x50+clip->rig_index*32};
-                openusm::format::PcmeshBytes made_on;
-                if (member.actor.clip_rig) made_on = {member.actor.clip_rig->view().data,member.actor.clip_rig->view().size};
-                auto pose = load_s01_cut_pose(stream.bytes,track,igc.cast[i].actor,made_on,member.morph_set != nullptr);
+                const auto* clip = igc_actor_clip(scene_packet,member);
+                if (!clip) continue;
+                const bool available = prepared && i < prepared->size() && (*prepared)[i];
+                reused += available;
+                auto pose = available
+                    ? openusm::Result<PcanimPreview>(std::move(*(*prepared)[i]))
+                    : igc_actor_pose(stream,*clip,member);
                 if (pose && !pose->partial_pose && pose->frames) {
                     std::printf("IGC_POSE packet=%zu instance=%08X rig=%08X bones=%zu+%zu torso=%d fk_arms=%d ik_arms=%d ik_legs=%d fingers=%d\n",
                                 packet,member.instance,member.rig,pose->animated_bones,pose->animated_auxiliary_bones,pose->torso_head ? 1 : 0,
@@ -31904,6 +32840,12 @@ struct App {
                 else std::printf("IGC_POSE unavailable stream=%s packet=%zu rig=%08X error=%s\n",stream.name.c_str(),
                                  packet,igc.cast[i].rig,pose ? "partial or empty pose" : openusm::to_string(pose.error()));
             }
+            igc.opening_poses.clear();  // also discard if playback skipped the opening packet
+            ready_poses.reset();
+            if (streams_in_background()) igc.queue_next_poses();
+            if (g_cost_parts && !igc.cast.empty())
+                std::printf("TEST_IGC_PACKET stream=%zu packet=%zu hit=%d reused=%zu queued=%d\n",
+                            stream_id,packet,hit?1:0,reused,igc.upcoming?1:0);
             for (auto& marker : igc.markers) {
                 marker.track.reset();
                 marker.sent = 0;
@@ -32354,6 +33296,8 @@ struct App {
             state.cut_playing = state.pending_cut.has_value();
         }
         if (state.cut_load) {
+            if (const auto sound = state.cut_load->opening_sound.exchange(0,std::memory_order_acquire))
+                audio.preload(sound,AudioLayer::Scene);
             if (state.cut_load->ready.load(std::memory_order_acquire)) finish_mission_cut_load(state);
             return;
         }
@@ -32585,7 +33529,13 @@ struct App {
     bool plan_cut_districts(MissionCutLoad& load) const {
         const auto& walk = *city;
         auto streamer = walk.streamer;
-        const auto wanted = blocking_city_targets(walk,streamer);
+        auto wanted = blocking_city_targets(walk,streamer);
+        // The phase-two exit places the player across the GM boundary.
+        // Decode only the FL bytes alongside the cut. The streamer's actual
+        // requests still determine whether this sector can ever be consumed.
+        if (load.label == "S04_RHINO_PHASE2:#122720C3")
+            for (std::size_t i=0; i<walk.districts.size(); ++i)
+                if (walk.districts[i].name == "FL") { wanted.insert(i); break; }
         const auto bundle = openusm::mods::snapshot();
         auto& jobs = load.initial_districts;
         for (auto it = jobs.begin(); it != jobs.end();) {
@@ -32715,12 +33665,34 @@ struct App {
             }
             if (load->district) city->cut_district = std::move(*load->district);
             const auto residency = update_city_sectors(*city,options.texture_mode,false,load.get());
+            if (load->label == "S04_RHINO_PHASE2:#122720C3" && !city->chapter_preview &&
+                load->district_bundle == openusm::mods::snapshot()) {
+                for (auto& [id,job] : load->initial_districts) {
+                    if (job->name != "FL" || !job->sector || job->error || city->sectors.count(id) ||
+                        job->path != city->district_pack(id,job->variant)) continue;
+                    CityWalk::ChapterPreview prepared;
+                    prepared.arena = true;
+                    prepared.texture = job->texture_mode;
+                    prepared.bundle = load->district_bundle;
+                    prepared.spare.emplace(id,CityWalk::ChapterPreview::Entry{job->interior,std::move(*job->sector)});
+                    city->chapter_preview.emplace(std::move(prepared));
+                    break;
+                }
+            }
 #ifdef OPENUSM_HAS_VULKAN
             // The existing city vertices, collision index, and part IDs
             // remain valid when only the cinematic cast has changed.
             if (vulkan_view && !residency.first && !residency.second) {
                 appended = true;
+                // Appending cast members does not invalidate the static
+                // district prefix, even when the vertex vector grows.
+                const bool retained = city_static_kept(*city) && city->static_mark.live == &scene;
                 append_igc_parts(scene,*city->igc);
+                if (retained) {
+                    city->static_mark.vertices = scene.vertices.data();
+                    if (city->chapter_lights && city->chapter_lights->surfaces.size() == city->static_mark.sizes[4])
+                        prepared_lights = std::make_unique<CityLightIndex>(*city->chapter_lights);
+                }
                 show_map_pieces(scene,*city);
                 vulkan_scene_dirty = true;
             } else
@@ -32892,7 +33864,10 @@ struct App {
                 std::printf("IGC_HERO_RELEASE pos=%.3f,%.3f,%.3f\n",static_cast<double>(position[0]),
                             static_cast<double>(position[1]),static_cast<double>(position[2]));
             }
-        walk.igc.reset();
+        // Release the decoded streams and skinned frames off the render thread.
+        // Scene-owned geometry and the actor release decisions above are final.
+        if (streams_in_background()) dispose_in_background(std::move(walk.igc));
+        else walk.igc.reset();
         walk.cut_point.reset();
         walk.cut_regions.clear();  // N05: 0x740478..0x7404FF unforce the segment's regions
         if (const auto home = std::exchange(walk.cut_home,std::nullopt); home && walk.districts[*home].contains(walk.hero.body.position))
@@ -33294,6 +34269,7 @@ struct App {
         city->camera.clear_look_input();
         city->gamepad.buttons.reset();
         city->jump_pressed = false;
+        city->stick_pressed = city->grab_pressed = false;
         city->attack_pressed = CityAttack::None;
         city->interior_requested = false;
         city->zip_pressed = city->zip_down = false;
@@ -33369,8 +34345,9 @@ struct App {
                 shot(("film"+std::to_string(film_tick)).c_str());
                 if (const auto& swing = walk.hero.body.swing; swing.attached) {  // how much of the web is in sight
                     const auto eye = camera_eye();
+                    const auto hand = walk.hero.swing_grip();
                     const auto curve = openusm::world::web_tube_curve(
-                        openusm::world::swing_line_controls(swing,walk.hero.web_hand),10);
+                        openusm::world::swing_line_controls(swing,hand),10);
                     std::size_t seen = 0;
                     for (const auto& p : curve) {
                         const Vec near_point{p[0]+(eye[0]-p[0])*0.02f,p[1]+(eye[1]-p[1])*0.02f,p[2]+(eye[2]-p[2])*0.02f};
@@ -33378,8 +34355,8 @@ struct App {
                     }
                     std::printf("SWING_WEB tick=%u extension=%.2f hand=%.2f,%.2f,%.2f anchor=%.2f,%.2f,%.2f eye=%.2f,%.2f,%.2f "
                                 "in_sight=%zu/%zu\n",film_tick,static_cast<double>(swing.web_extension),
-                                static_cast<double>(walk.hero.web_hand[0]),static_cast<double>(walk.hero.web_hand[1]),
-                                static_cast<double>(walk.hero.web_hand[2]),static_cast<double>(swing.visual_point[0]),
+                                static_cast<double>(hand[0]),static_cast<double>(hand[1]),
+                                static_cast<double>(hand[2]),static_cast<double>(swing.visual_point[0]),
                                 static_cast<double>(swing.visual_point[1]),static_cast<double>(swing.visual_point[2]),
                                 static_cast<double>(eye[0]),static_cast<double>(eye[1]),static_cast<double>(eye[2]),
                                 seen,curve.size());
@@ -33593,7 +34570,7 @@ struct App {
         auto& body = walk.hero.body;
         using Request = openusm::world::SwingRequest;
         struct Trick { const char* name; float speed; int ticks; };
-        for (const Trick& trick : {Trick{"boost",10,420},Trick{"reel",10,420},Trick{"wall",14,1500}}) {
+        for (const Trick& trick : {Trick{"boost",10,420},Trick{"reel",10,420},Trick{"wall",14,1500},Trick{"limited",10,420}}) {
             const auto timer = body.swing.no_swing_timer;
             body = {};
             body.position = from;
@@ -33609,7 +34586,8 @@ struct App {
                 c.forward = aim;
                 c.ability = true;
                 c.movement = aim;
-                c.swing_boost = name == "boost" && i%60 == 30;
+                c.swing_boost = (name == "boost" || name == "limited") && i%60 == 30;
+                if (name == "limited") c.swing_speed_limit = 20.0f;
                 c.swing_reel_up = name == "reel" && i > 90 && i < 260;
                 if (name == "wall") {  // steer at the nearest wall across the way he flies
                     if (i%30 == 0) {
@@ -33637,6 +34615,9 @@ struct App {
                 attached += swing.attached;
                 const float speed = std::hypot(body.momentum[0],body.vertical_speed,body.momentum[2]);
                 if (swing.attached) top_speed = std::max(top_speed,speed);
+                if (swing.attached && name == "limited" &&
+                    std::hypot(body.momentum[0],body.momentum[2]) > c.swing_speed_limit+0.01f)
+                    fail("Swing limit did not hold during a boost");
                 bounces += swing.request == Request::BounceLeft || swing.request == Request::BounceRight;
                 hangs += swing.request == Request::StickyHangLeft || swing.request == Request::StickyHangRight;
                 const auto* st = walk.hero.als ? walk.hero.als->machine->base().current_state() : nullptr;
@@ -33823,7 +34804,9 @@ struct App {
     // the visible surfaces that are drawn without a texture.
     void probe_city_shots(const std::wstring& capture_file) {
         auto& walk = *city;
-        if (!set_display_size(kDisplay720Width,kDisplay720Height)) fail("City shots could not use 1280x720");
+        if (!set_display_size(options.benchmark_1080 ? kDisplay1080Width : kDisplay720Width,
+                              options.benchmark_1080 ? kDisplay1080Height : kDisplay720Height))
+            fail("City shots could not set the requested resolution");
         for (int i = 0; i < 600 && walk.roam && (i < 30 || walk.roam->state->screen.opacity()); ++i)
             update_free_roam(1.0f/30);
         std::map<std::string,std::pair<std::size_t,std::size_t>> bare;  // batches, triangles
@@ -33880,10 +34863,13 @@ struct App {
                 const auto path = capture_file.empty() ? std::wstring{} :
                     capture_file.substr(0,dot)+L"-"+std::wstring(label.begin(),label.end())+L".bmp";
                 bench_probe_start = std::chrono::steady_clock::now();
-                if (!render(path)) fail("City shots could not render "+label);
+                if (!render({})) fail("City shots could not render "+label);
                 const auto started = std::chrono::steady_clock::now();
                 for (int k = 0; k < 10; ++k) if (!render({})) fail("City shots could not render "+label);
                 slowest = std::max(slowest,ms_since(started)/10);
+                // Keep capture readback outside the timing and let temporal
+                // AA settle after each 90 degree change in camera direction.
+                if (!path.empty() && !render(path)) fail("City shots could not capture "+label);
                 bench_probe_start.reset();
             }
             if (options.city_shots != "all") shoot_furniture(i,name,capture_file);
@@ -36197,18 +37183,30 @@ struct App {
                 walk.attack_pressed = CityAttack::None;
             };
             if (c.climbs) {
-                for (const auto& next : walls) {  // the first he can climb
+                bool found = false;
+                for (const auto& next : walls) {
                     hero = hero0;
+                    walk.rival = rival0;
                     take_wall(next);
                     hero.body.position = ground(2.0f,0);
                     hero.facing = std::atan2(-out[0],-out[2]);
                     walk.rival.body.position = ground(8.0f,0);
-                    for (int i = 0; i < 240 && !(hero.body.wall_normal && hero.body.position[1] > hero0.body.position[1]+2); ++i)
+                    const auto height = hero.body.position[1]+2.0f;
+                    for (int i = 0; i < 240 && !(hero.body.wall_normal && hero.body.position[1] > height); ++i)
                         press({-out[0],0,-out[2]},true,CityAttack::None);
-                    if (hero.body.wall_normal) break;
+                    if (!hero.body.wall_normal) continue;
+                    for (int i = 0; i < 20; ++i) press({},true,CityAttack::None);
+                    if (!hero.body.wall_normal) continue;
+                    // A low ledge can leave him attached to a different wall.
+                    // The alternate target search accepts an obscured enemy at
+                    // rank 5, but a directed blow must have a clear path.
+                    const auto rise = hero.body.position[1]-walk.rival.body.position[1];
+                    if (rise < 1.0f || rise > 5.0f ||
+                        !city_line_clear(city_chest(hero.body.position),city_chest(walk.rival.body.position))) continue;
+                    found = true;
+                    break;
                 }
-                for (int i = 0; i < 20; ++i) press({},true,CityAttack::None);
-                if (!hero.body.wall_normal) fail("Spider-Man found no wall to climb");
+                if (!found) fail("No climbable wall with a clear strike at a target below");
             } else {
                 hero.body.position = ground(4.0f,0);
                 walk.rival.body.position = ground(4.0f,5.0f);
@@ -36491,6 +37489,7 @@ struct App {
         walk.rival = rival0;
     }
     std::vector<Vec> probe_street_route(const Vec& player,const Vec& objective) const {
+        const CostSpan pilot_cost("probe_route");
         const auto& roads = city->traffic_graph.lanes;
         struct Node { Vec position; std::vector<std::size_t> links; };
         std::vector<Node> nodes;
@@ -36664,13 +37663,21 @@ struct App {
         std::vector<Vec> street_route;
         std::size_t route_node = 0;
         BenchSeries traversal;
+        struct CostScope {
+            std::map<std::string,double>* previous = g_cost_parts;
+            std::map<std::string,double> times;
+            ~CostScope() { g_cost_parts = previous; }
+        } costs;
+        if (options.play_probe_benchmark && std::getenv("OPENUSM_TEST_CPU_TRACE"))
+            g_cost_parts = &costs.times;
         using clock = std::chrono::steady_clock;
         auto measured_from = clock::now();
         const Vec origin = walk.hero.body.position;
         std::size_t districts_crossed = 0;
         if (options.play_probe_benchmark) {
-            if (options.benchmark_1080 && !set_display_size(kDisplay1080Width,kDisplay1080Height))
-                fail("Could not set the traversal benchmark to 1920x1080");
+            if (!set_display_size(options.benchmark_1080 ? kDisplay1080Width : kDisplay720Width,
+                                  options.benchmark_1080 ? kDisplay1080Height : kDisplay720Height))
+                fail("Could not size the traversal benchmark window");
             std::printf("TRAVERSAL_BENCH_SETUP resolution=%ux%u vsync=%d msaa=%u ticks_per_frame=2 visible=%d\n",
                         width,height,options.vsync ? 1 : 0,options.msaa,IsWindowVisible(window) != FALSE);
             bench_series = &traversal;
@@ -36809,7 +37816,7 @@ struct App {
                     const auto shot = gauge && boss.health<boss.max_health && boss.health>0 ? "life" :
                         boss.own_interaction && boss.interaction_anim && boss.interaction_anim_time>0.5f ? "tank" :
                         campaign.world->entity(boss.rhino_fx[1]) ? "cement" : boss.rhino_fx[0] && boss.brain->attack_time()>0.5f ? "impact" : nullptr;
-                    if (shot && !capture_file.empty() && probe_cut_shots.insert(shot).second) {
+                    if (shot && !options.play_probe_benchmark && !capture_file.empty() && probe_cut_shots.insert(shot).second) {
                         auto label=capture_file;
                         label.insert(label.rfind(L'.'),std::wstring(L"-")+std::wstring(shot,shot+std::strlen(shot)));
                         std::printf("S04_SHOT tick=%zu ok=%d\n",ticks,render(label)?1:0);
@@ -37106,6 +38113,17 @@ struct App {
                                     traversal.frame.size(),walk.districts[walk.active_district].name.c_str(),
                                     static_cast<bool>(walk.igc) || mission_movie,total,ms(simulated-measured_from).count(),
                                     ms(submitted-simulated).count());
+                    if (total > 33.333 && options.honest_controls)
+                        std::printf("FIGHT_STALL tick=%zu frame=%zu hp=%d boss=%d gauge=%d movie=%d\n",
+                                    ticks,traversal.frame.size(),walk.hero.health,walk.rival.health,
+                                    campaign_boss_visible()?1:0,mission_movie?1:0);
+                    if (total > 33.333 && !costs.times.empty()) {
+                        std::printf("TRAVERSAL_COST frame=%zu",traversal.frame.size());
+                        for (const auto& [name,value] : costs.times)
+                            if (value > 0.5) std::printf(" %s=%.2f",name.c_str(),value);
+                        std::printf("\n");
+                    }
+                    costs.times.clear();
                     traversal.frame.push_back(total);
                 }
                 bench_probe_start.reset();
@@ -37132,9 +38150,14 @@ struct App {
             std::printf("TRAVERSAL_BENCH_ROUTE ticks=%zu frames=%zu district_changes=%zu displacement=%.2f\n",
                         ticks,measured_frames,districts_crossed,static_cast<double>(traffic_distance(origin,at)));
             report_bench("traversal",std::move(traversal));
-            if (measured_frames != options.frames || districts_crossed == 0)
-                fail("Traversal benchmark did not present the requested frames and cross a district");
-            return;
+            if (!options.honest_controls) {
+                if (measured_frames != options.frames || districts_crossed == 0)
+                    fail("Traversal benchmark did not present the requested frames and cross a district");
+                return;
+            }
+            // A boss arena need not cross a district. Preserve the audit
+            // verdict and its final screenshot after closing the frame series.
+            if (measured_frames == 0) fail("No frames presented during the boss fight");
         }
         const auto& opponent = walk.rival.body.position;
         const auto& target = objective;
@@ -37622,6 +38645,24 @@ struct App {
                     saved_script != front.launch_script)
                     fail("Campaign did not queue the next chapter");
                 const auto* next = &front.story_missions[chapter_index+1];
+                if (entry.matches("s03_rhino_rampage_enc")) {
+                    // Test the live transition independently of the predicate
+                    // used to decide which other missions need a city objective.
+                    if (saved_script != "s04_rhino_beatdown" || front.launch != FrontLaunch::Campaign ||
+                        front.intermission || front.city_break || front.profiles[0].intermission ||
+                        !front.title_panel || openusm::retail_hash(front.title_tag) != openusm::retail_hash("s04_rhino_beatdown"))
+                        fail("Rhino chase did not start the boss fight directly");
+                    FrontProfile loaded;
+                    if (!front.load_retail_profile(0,loaded) || loaded.campaign_script != saved_script || loaded.intermission)
+                        fail("Rhino chase autosave did not resume at the boss fight");
+                    // Old builds saved S04 with a pending patrol in CITY1.
+                    auto legacy = loaded;
+                    legacy.intermission = StoryIntermission{entry.script,openusm::world::CampaignObjective(1000)};
+                    if (!front.write_profile(1,legacy,true) || !front.load_retail_profile(1,loaded) ||
+                        loaded.campaign_script != saved_script || loaded.intermission)
+                        fail("Legacy Rhino patrol prevented resuming at S04");
+                    std::puts("CAMPAIGN_RHINO_TRANSITION direct=1 cover=1 saved=1 legacy=1");
+                }
                 if (next_story_intermission(*campaign.chapter,next)) {
                     const int gap = openusm::world::city_break_after(entry.script);
                     const bool venom = campaign.chapter->venom && !gap;
@@ -37728,13 +38769,29 @@ struct App {
         return std::nullopt;
     }
 
+    // A speculative decode owns all its output. World effects and the random
+    // decisions that dress the actor belong to the script's actual spawn.
+    struct ActorChoice {
+        Scene scene;
+        std::optional<SceneTexture> web_tile;
+        std::vector<std::pair<openusm::world::weapon::WeaponData,openusm::world::weapon::WeaponEffects>> weapons;
+    };
+    struct ActorPreview {
+        std::unique_ptr<TankPreview> tank;
+        std::map<std::vector<std::size_t>,ActorChoice> choices;
+        // Used until spawn for the script's own variant and texture selection.
+        std::optional<PackImage> stage;
+        TextureMode texture = TextureMode::kNone;
+    };
+
     // N07 / N10: the actor's retail combat data. One EnemyActor, or one per
     // weapon for a mesh whose entities differ only there (PK_V03_THROW_DOWN has
     // GMU_SABLE_MERC_GRENADE / _SHOTGUN / _SAW but no GMU_SABLE_MERC).
     void load_enemy_actors(ActorClipSet& set, const PackImage& pack, const char* actor, const std::string& entity,
                            const openusm::format::PcanimBank& bank,
                            const std::function<std::optional<openusm::format::PcanimPreview>(std::size_t)>& decode,
-                           const std::function<std::shared_ptr<const EnemyActor::AimPoses>(const std::array<std::size_t,4>&)>& decode_aim) {
+                           const std::function<std::shared_ptr<const EnemyActor::AimPoses>(const std::array<std::size_t,4>&)>& decode_aim,
+                           ActorChoice* preparing) {
         namespace ai = openusm::world::ai;
         namespace wp = openusm::world::weapon;
         const auto has_row = [&](std::uint32_t name, std::uint32_t type) {
@@ -37828,7 +38885,8 @@ struct App {
                                   static_cast<double>(data->projectile.radius),static_cast<double>(data->projectile.fuse));
                 else std::snprintf(text,sizeof(text)," melee");
                 weapons += text;
-                load_weapon_effects(pack,*data,profile->weapon_effects[i]);
+                if (preparing) preparing->weapons.emplace_back(*data,profile->weapon_effects[i]);
+                else load_weapon_effects(pack,*data,profile->weapon_effects[i]);
             }
             std::printf("ENEMY_AI actor=%s ai=%08X als=%08X boss=%d hp=%.0f chains=%zu clips=%zu engage=%.2f..%.2f weapons=%s\n",
                         actor,profile->ai_name,profile->als_name,profile->boss,static_cast<double>(profile->hit_points),
@@ -37915,7 +38973,7 @@ struct App {
     }
     // The web suit named by an actor's web interface, from the same pack.
     std::shared_ptr<ActorWebSuit> load_web_suit(const PackImage& pack, std::uint32_t actor, const openusm::format::Pcmesh& wearer,
-                                                openusm::format::PcmeshBytes wearer_bytes) {
+                                                openusm::format::PcmeshBytes wearer_bytes, ActorChoice* preparing) {
         using namespace openusm::format;
         const auto name = openusm::retail_hash("fx_websuit");
         const auto own = city_resource(pack,actor,kEntityKeyType,false);
@@ -37937,11 +38995,12 @@ struct App {
         if (!binds) return nullptr;
         out->wearer_bind.resize(source.bone_count());
         std::memcpy(out->wearer_bind.data(),binds->data,std::min(binds->size,out->wearer_bind.size()*sizeof(std::array<float,16>)));
-        if (!city->web_suit_texture && options.texture_mode != TextureMode::kNone)
+        auto& web_tile = preparing ? preparing->web_tile : city->web_suit_texture;
+        if (!web_tile && options.texture_mode != TextureMode::kNone)
             if (const auto* tile = unique_tl1(pack,openusm::retail_hash("fx_webtile")))
                 if (const auto bytes = pcpack_payload_view(pack.bytes.data(),pack.bytes.size(),*tile))
                     if (auto image = try_decode_tl1_dds(bytes->data,bytes->size))
-                        city->web_suit_texture = SceneTexture{std::move(*image),{pack.path,tile->vector_index}};
+                        web_tile = SceneTexture{std::move(*image),{pack.path,tile->vector_index}};
         return out;
     }
     // The muzzle, impact and explosion entities of a weapon, with their decal.
@@ -38026,7 +39085,8 @@ struct App {
     std::shared_ptr<const ActorClipSet> campaign_actor_clips(const PackImage& pack, const PackImage* resident,
                                                              bool resident_mesh, std::size_t mesh_row,
                                                              const char* actor, const Scene& loaded,
-                                                             const std::string& entity = {}, std::uint32_t wears = 0) {
+                                                             const std::string& entity, std::uint32_t wears,
+                                                             ActorChoice* preparing) {
         using namespace openusm::format;
         using openusm::world::ActorClipRole;
         auto set = std::make_shared<ActorClipSet>();
@@ -38155,7 +39215,6 @@ struct App {
                 if (pieces.empty() || total != wanted || !pieces.front().frames) return std::nullopt;
                 combined.frames = pieces.front().frames;
                 combined.looping = pieces.front().looping;
-                combined.fakeroot = pieces.front().fakeroot;
                 combined.fakeroot_end = pieces.front().fakeroot_end;
                 combined.fakeroot_scalar = std::move(pieces.front().fakeroot_scalar);
                 combined.duration = pieces.front().duration;
@@ -38179,7 +39238,16 @@ struct App {
                 combined.fakeroot = std::move(pieces.front().fakeroot);
                 const bool with_normals = std::all_of(pieces.begin(),pieces.end(),
                     [](const auto& piece) { return piece.normals.size() == piece.positions.size(); });
+                // A single PCMESH piece is already frame-major. Transfer the
+                // decoded arrays without retaining a second full clip during
+                // assembly. Multiple pieces still interleave in draw order.
+                if (pieces.size() == 1 && pieces.front().positions.size() == total*combined.frames) {
+                    combined.positions = std::move(pieces.front().positions);
+                    if (with_normals) combined.normals = std::move(pieces.front().normals);
+                    return combined;
+                }
                 combined.positions.reserve(total*combined.frames);
+                if (with_normals) combined.normals.reserve(total*combined.frames);
                 for (std::size_t f = 0; f < combined.frames; ++f)
                     for (const auto& piece : pieces) {
                         const auto count = piece.positions.size()/piece.frames;
@@ -38221,7 +39289,8 @@ struct App {
                 return join_pieces(made,target.vertices.size());
             };
             std::optional<ActorInputCache> eager;
-            if (const auto* enabled = std::getenv("OPENUSM_TEST_ACTOR_CACHE"); enabled && std::string_view(enabled) == "1")
+            if (const auto* enabled = std::getenv("OPENUSM_TEST_ACTOR_CACHE");
+                (preparing && entity == "rhino_phase2") || (enabled && std::string_view(enabled) == "1"))
                 eager.emplace();
             const auto clip_start = std::chrono::steady_clock::now();
             const auto decode = [&](std::size_t clip_index) {
@@ -38296,10 +39365,15 @@ struct App {
                 return filled;
             };
             const auto actor_hash = openusm::retail_hash(actor);
-            // PK_V01_FEEDING_TIME has the child's own ALS but no BASE_AI for
-            // him. The other clips, melee AI and knife belong to GANG_SKIN_BASE.
-            const bool balloon_child = actor_hash == openusm::retail_hash("GMU_CHILD_MALE");
-            if (!balloon_child) {
+            // Mixed packs (S03_TAM1, PK_V01_FEEDING_TIME) also carry a gang
+            // member. Its melee brain, knife and role-ranked clips must never
+            // become the default for the people waiting to be rescued.
+            const auto entity_hash = openusm::retail_hash(own_entity);
+            const bool civilian = actor_hash == openusm::retail_hash("GMU_CHILD_MALE") ||
+                openusm::world::ai_team::entity_team(pack.bytes.data(),pack.bytes.size(),pack.directory,entity_hash) ==
+                    openusm::world::ai_team::Team::Civilian;
+            const bool electro_victim = actor_hash == openusm::retail_hash("ULTIMATE_SPIDEY_V08");
+            if (!civilian && !electro_victim) {
                 fill(ActorClipRole::Idle,ActorClipSet::Idle,1);
                 fill(ActorClipRole::Move,ActorClipSet::Move,1);
                 set->attacks = fill(ActorClipRole::Attack,ActorClipSet::Attack1,3);
@@ -38324,7 +39398,6 @@ struct App {
             // The entity's own machine goes first: S11's Sable has SABLE's mesh and
             // SABLE_S11's machine, and V01's bikers are gang_skin_base_vm in a pack
             // that also holds gang_skin_base, whose machine has no Grab3_By_Venom.
-            const auto entity_hash = openusm::retail_hash(own_entity);
             if (entity_hash != actor_hash)
                 if (const auto own_machine = std::find_if(machines.begin(),machines.end(),
                         [&](const auto* entry) { return entry->name_hash == entity_hash; }); own_machine != machines.end()) {
@@ -38360,11 +39433,18 @@ struct App {
                 };
                 // Direct states measured in the PC packs. This binds poses
                 // to the viewer's current transitions and combat events.
-                if (balloon_child && entry->name_hash == actor_hash) {
+                if (civilian && !set->victim) {
                     from_state(ActorClipSet::Idle,"idle");
                     from_state(ActorClipSet::Move,"RUN");
                     from_state(ActorClipSet::Walk,"Walk");
                     from_state(ActorClipSet::Down,"lie_subdued");
+                } else if (electro_victim && entry->name_hash == actor_hash) {
+                    from_state(ActorClipSet::Idle,"idle");
+                    // PK_V08_ELECTRO_FINALE's Wounded_Upper is the unconscious
+                    // idle too. Its separate electric reaction is usmgetshockelc.
+                    for (std::size_t i = 0; i < bank.clips.size(); ++i)
+                        if (bank.clips[i].name.hash == openusm::retail_hash("usmgetshockelc"))
+                            if (auto clip = decode(i)) set->clips[ActorClipSet::Hit] = std::move(*clip);
                 } else if (actor_hash == rhino) {
                     const bool fight = entry->name_hash == rhino_phase2;
                     from_state(ActorClipSet::Move,fight ? "RUN" : "ChgRun");
@@ -38461,8 +39541,9 @@ struct App {
                     // The type's own entity and AI, where they differ from the mesh's
                     // (gmu_sable_merc_usm: 20 hit points, 7 of subdual).
                     if (!entity.empty()) read_victim_actor(*set->victim,pack,openusm::retail_hash(entity));
-                    set->victim->suit = load_web_suit(pack,entity.empty() ? actor_hash : openusm::retail_hash(entity),*parsed,{payload->view().data,payload->view().size});
-                    if (city && city->venom) venom_victim(*set->victim,actor);
+                    set->victim->suit = load_web_suit(pack,entity.empty() ? actor_hash : openusm::retail_hash(entity),*parsed,
+                        {payload->view().data,payload->view().size},preparing);
+                    if (!preparing && city && city->venom) venom_victim(*set->victim,actor);
                     if (set->victim->suit && !meshes.empty())
                         set->victim->suit->decode = [payload,parsed,sources,mesh = meshes.front()](std::size_t index, const Scene& target)
                             -> std::optional<PcanimPreview> {
@@ -38487,7 +39568,8 @@ struct App {
                 for (const auto& [slot,state_name] : web_states) from_state(slot,state_name);
                 break;
             }
-            if (!balloon_child) load_enemy_actors(*set,pack,actor,entity,bank,decode,decode_aim);
+            if (civilian && !set->get(ActorClipSet::Idle)) fill(ActorClipRole::Idle,ActorClipSet::Idle,1);
+            if (!civilian && !electro_victim) load_enemy_actors(*set,pack,actor,entity,bank,decode,decode_aim,preparing);
             // An actor whose idle has no telling name (GREEN_GOBLIN) stands in his
             // machine's own rest state, and runs in its RUN state.
             if (!set->enemies.empty()) {
@@ -38517,6 +39599,54 @@ struct App {
                 std::printf("TEST_ACTOR_INPUTS actor=%s entity=%s reads=%zu hits=%zu decodes=%zu reused=%zu bytes=%zu clip_ms=%.3f\n",
                     actor,entity.c_str(),eager->reads,eager->hits,eager->decodes,eager->reused,eager->used,ms_since(clip_start));
             if (!set->get(ActorClipSet::Idle)) return nullptr;
+            if (entity == "rhino_phase2" && set->enemies.size() == 1) {
+                // The role table and the attack graph are built independently
+                // from this exact bank/mesh by decode(). Share only unique
+                // entries with identical frame data, never similarly named mods.
+                const auto& enemy = set->enemies.front();
+                std::size_t saved = 0;
+                for (std::size_t i=0; i<set->clips.size(); ++i) {
+                    auto& own = set->clips[i];
+                    if (!own || !own->frames) continue;
+                    const auto hash = openusm::retail_hash(own->clip_name);
+                    const auto* same = enemy->clip(hash);
+                    if (!same || same->frames != own->frames || same->clip_name != own->clip_name ||
+                        std::count_if(bank.clips.begin(),bank.clips.end(),
+                            [hash](const auto& clip) { return clip.name.hash == hash; }) != 1 ||
+                        own->positions != same->positions || own->normals != same->normals) continue;
+                    set->borrowed_roles[i] = std::shared_ptr<const PcanimPreview>(enemy,same);
+                    saved += (own->positions.capacity()+own->normals.capacity())*sizeof(Vec);
+                    own.reset();
+                }
+                if (std::getenv("OPENUSM_TEST_CPU_TRACE")) std::printf("TEST_RHINO_ROLES shared_bytes=%zu\n",saved);
+            }
+            if (preparing && set->victim) {
+                // S03 holds the worker in injured_idle_floor and the storeowner
+                // in Pinned_Struggle. Decode only the observed bank entries.
+                // hold_pose still picks its own state, clip and clock at runtime.
+                const auto warm_motion = [&](std::uint32_t motion) {
+                    const auto ordinal = set->victim->index.find(motion);
+                    if (ordinal == set->victim->index.end()) return;
+                    try {
+                        if (auto warmed = decode(ordinal->second); warmed && warmed->frames) {
+                            set->victim->cache.emplace(motion,std::move(warmed));
+                            std::printf("CAMPAIGN_MOTION_PREFETCH actor=%s anim=%08X\n",actor,motion);
+                        }
+                    } catch (const std::exception&) {
+                        // Do not cache misses. VictimAls::clip can retry on demand.
+                    }
+                };
+                if (entity == "GMU_UtilityWorker_Male") warm_motion(0xB640E469u);
+                else if (entity == "GMU_storeowner") warm_motion(0x61977973u);
+                else if (entity == "rhino_phase2" && loaded.vertices.size() <= 10000) {
+                    // The three actor animations requested by the S04 gas tank.
+                    // The session still selects and starts each one at its own tick.
+                    for (const auto motion : {0x0A284189u,0x0A2AD9DCu,0x0A2AF500u}) {
+                        const auto time = set->victim->durations.find(motion);
+                        if (time != set->victim->durations.end() && time->second <= 6.0f) warm_motion(motion);
+                    }
+                }
+            }
             return set;
         } catch (const std::exception& error) {
             std::printf("CAMPAIGN_CLIPS actor=%s unavailable=%s%s",actor,error.what(),"\n");
@@ -38542,6 +39672,7 @@ struct App {
         const auto key = actor_key(actor_pack,actor,entity_name,variant);
         if (const auto cached = actor_models().find(key); cached != actor_models().end())
             return cached->second;
+        std::unique_ptr<ActorPreview> preview;
         if (const auto pending = actor_jobs.find(key); pending != actor_jobs.end() &&
             pending->second->finished.load(std::memory_order_acquire)) {
             auto ready = std::move(pending->second);
@@ -38550,9 +39681,12 @@ struct App {
                 std::printf("CAMPAIGN_ACTOR_PREFETCH reused=%s\n",actor.c_str());
                 return actor_models().emplace(key,std::move(*ready->model)).first->second;
             }
+            if (ready->preview && !ready->failed && !city->venom && ready->assets == openusm::mods::snapshot() &&
+                ready->preview->texture == options.texture_mode)
+                preview = std::move(ready->preview);
         }
         return actor_models().emplace(key,build_campaign_actor(actor_pack,actor,entity_name,
-            [this] { return city->pedestrian_rand(); },variant)).first->second;
+            [this] { return city->pedestrian_rand(); },variant,preview.get())).first->second;
     }
     struct ScriptVehicle {
         std::optional<CityTrafficModel> model;
@@ -38567,8 +39701,11 @@ struct App {
         std::string pack, searched;
         std::uint32_t variant = 0;
         std::optional<Scene> model;
+        std::unique_ptr<ActorPreview> preview;
         decltype(openusm::mods::snapshot()) assets;
         std::optional<ScriptVehicle> car;  // script_vehicle_model's
+        std::shared_ptr<const CitySectorAssets> arena;
+        TextureMode car_textures = TextureMode::kNone;
         bool failed = false;
         std::atomic<bool> finished{false};
         PTP_WORK work = nullptr;
@@ -38584,23 +39721,83 @@ struct App {
         }
     };
     std::map<std::string,std::unique_ptr<ActorJob>> actor_jobs;  // by entity type or prepared model
+    static std::string rhino_actor_key() { return actor_key("S04_RHINO_PHASE1","rhino","rhino_phase2"); }
+    std::unique_ptr<ActorJob> prepare_rhino_actor(bool asynchronous) {
+        // Both S04 spawns use this entity in PHASE1. The live script still
+        // resolves the pack, variant and textures, then consumes this preview.
+        auto job = std::make_unique<ActorJob>();
+        job->assets = openusm::mods::snapshot();
+        job->preview = std::make_unique<ActorPreview>();
+        job->preview->texture = options.texture_mode;
+        job->body = [this](ActorJob& self) {
+            build_campaign_actor("S04_RHINO_PHASE1","rhino","rhino_phase2",{},0,self.preview.get(),true);
+            if (self.preview->stage) {
+                try { self.preview->tank = prepare_opening_tank(*self.preview->stage); }
+                catch (...) {}  // A missing prediction leaves the ordinary interaction intact.
+            }
+        };
+        if (asynchronous) {
+            job->work = CreateThreadpoolWork(&ActorJob::callback,job.get(),nullptr);
+            if (!job->work) return {};
+            SubmitThreadpoolWork(job->work);
+        } else {
+            ActorJob::callback(nullptr,job.get(),nullptr);
+        }
+        return job;
+    }
+    // S03 pushes these packs before creating the ambulance beside the
+    // worker. This is a prediction only: script_vehicle_model verifies the
+    // live search order, texture mode and unmodified shape at spawn.
+    static const std::vector<std::string>& s03_opening_packs() {
+        static const std::vector<std::string> packs = {"s03_fx_pack","s03_tam1_pack","PK_s03_rhino_rampage_enc"};
+        return packs;
+    }
+    void prefetch_s03_ambulance() {
+        const std::string key = "s03/vcl_ambulance";
+        if (!city->sector_assets || actor_jobs.count(key)) return;
+        auto job = std::make_unique<ActorJob>();
+        job->arena = city->sector_assets;
+        job->assets = openusm::mods::snapshot();
+        job->car_textures = options.texture_mode;
+        job->body = [this](ActorJob& self) {
+            self.car = read_script_vehicle(self.arena->pack,s03_opening_packs(),"vcl_ambulance",-1,std::nullopt);
+        };
+        job->work = CreateThreadpoolWork(&ActorJob::callback,job.get(),nullptr);
+        if (!job->work) return;
+        auto& queued = actor_jobs.emplace(key,std::move(job)).first->second;
+        SubmitThreadpoolWork(queued->work);
+    }
+    struct OpeningRival { const char* chapter; const char* pack; const char* actor; const char* entity; };
     void prefetch_campaign_rival() {
         if (!streams_in_background()) return;
-        // These fixed models arrive just after a cut. Leave the spawn and
+        // These models arrive just after a cut. Leave the spawn and
         // the choice of any modified variant to the mission script.
-        struct OpeningRival { const char* chapter; const char* pack; const char* actor; const char* entity; };
         static constexpr OpeningRival rivals[] = {
+            {"s03_rhino_rampage_enc","S03_TAM1_PACK","GMU_UtilityWorker_Male","GMU_UtilityWorker_Male"},
             {"s07_gg_vs_spidey","PK_S07_GG_VS_SPIDEY","green_goblin","green_goblin"},
             {"v09_great_escape","V09_EXTRA_PACK","sable","sable_v09"},
         };
         const auto chapter = fight_script();
         const auto* rival = std::find_if(std::begin(rivals),std::end(rivals),[&](const auto& item) { return chapter == item.chapter; });
         if (rival == std::end(rivals)) return;
-        const auto key = actor_key(rival->pack,rival->actor,rival->entity);
+        if (chapter == "s03_rhino_rampage_enc") prefetch_s03_ambulance();
+        prefetch_chapter_model(*rival);
+    }
+    void prefetch_chapter_model(const OpeningRival& asset) {
+        const auto key = actor_key(asset.pack,asset.actor,asset.entity);
         if (actor_models().count(key) || actor_jobs.count(key)) return;
         auto job = std::make_unique<ActorJob>();
         job->assets = openusm::mods::snapshot();
-        job->body = [this,asset = *rival](ActorJob& self) {
+        if (std::string_view(asset.chapter) == "s03_rhino_rampage_enc") {
+            if (city->venom) return;
+            job->preview = std::make_unique<ActorPreview>();
+            job->preview->texture = options.texture_mode;
+        }
+        job->body = [this,asset](ActorJob& self) {
+            if (self.preview) {
+                build_campaign_actor(asset.pack,asset.actor,asset.entity,{},0,self.preview.get(),true);
+                return;
+            }
             self.model = build_campaign_actor(asset.pack,asset.actor,asset.entity,[]() -> std::uint32_t {
                 // If modified assets supply a random variant, let the actual
                 // spawn select it using the normal game random stream.
@@ -38665,7 +39862,8 @@ struct App {
         searched.push_back("PK_"+script);
         return searched;
     }
-    std::string find_actor_pack(const std::vector<std::string>& searched, const std::string& directory, const std::string& name) const {
+    std::string find_actor_pack(const std::vector<std::string>& searched, const std::string& directory,
+                                const std::string& name, const PackImage* cached = nullptr) const {
         const auto hash = openusm::retail_hash(directory);
         for (const auto& pushed : searched) {
             std::string upper = pushed;
@@ -38673,7 +39871,9 @@ struct App {
             const auto file = std::filesystem::path(options.city_root)/(upper+".PCPACK");
             std::error_code error;
             if (!std::filesystem::exists(file,error)) continue;
-            const auto image = read_pack_image(file.wstring());
+            // Preserve the live order, including any pack pushed by a mod.
+            std::optional<PackImage> disk;
+            const auto& image = cached && cached->path == file.wstring() ? *cached : disk.emplace(read_pack_image(file.wstring()));
             if (std::any_of(image.directory.tl_entries.begin(),image.directory.tl_entries.end(),[&](const auto& row) {
                     return row.tl_type == 2 && row.name_hash == hash && row.payload_size; }) || entity_mesh(image,name)) return upper;
         }
@@ -38681,11 +39881,14 @@ struct App {
     }
     // Any thread may call it.
     Scene build_campaign_actor(const std::string& actor_pack, const std::string& actor, const std::string& entity_name,
-                               const openusm::format::RandDraw& draw, std::uint32_t variant = 0) {
+                               const openusm::format::RandDraw& draw, std::uint32_t variant = 0,
+                               ActorPreview* preview = nullptr, bool preparing = false) {
         const CostSpan span("actor_model");
         const auto key = actor_key(actor_pack,actor,entity_name,variant);
         const auto file = std::filesystem::path(options.city_root)/(actor_pack+".PCPACK");
-        const auto stage_pack = read_pack_image(file.wstring());
+        std::optional<PackImage> disk;
+        const auto& stage_pack = preview && !preparing && preview->stage && preview->stage->path == file.wstring()
+            ? *preview->stage : disk.emplace(read_pack_image(file.wstring()));
         auto hash = openusm::retail_hash(actor);
         if (!entity_name.empty() && std::none_of(stage_pack.directory.tl_entries.begin(),stage_pack.directory.tl_entries.end(),
                 [&](const auto& item) { return item.tl_type == 2 && item.name_hash == hash && item.payload_size; }))
@@ -38713,6 +39916,13 @@ struct App {
         // full-detail piece.
         model.mesh_scope = MeshScope::kRow;
         model.skip_lods = true;
+        model.texture_mode = options.texture_mode;
+        const auto decode = [&](ActorChoice* choice) {
+            auto decoded = load_scene(model);
+            decoded.actor_clips = campaign_actor_clips(stage_pack,resident ? &*resident : nullptr,resident_mesh,
+                row->vector_index,actor.c_str(),decoded,entity_name,hash,choice);
+            return decoded;
+        };
         std::map<std::size_t,std::uint8_t> frame_by_mesh;
         std::string speaker;
         {
@@ -38729,6 +39939,35 @@ struct App {
             const auto table = entity.data ? find_entity_variant_table(entity.data,entity.size)
                                            : openusm::Result<std::optional<EntityVariantTable>>(std::optional<EntityVariantTable>{});
             if (!table) fail("Campaign actor variant table: " + std::string(openusm::to_string(table.error())));
+            if (preparing) {
+                // S04 has a single fixed mesh set. Leave any modded variants
+                // to the ordinary spawn path, including all random choices.
+                if (entity_name == "rhino_phase2") {
+                    if (table->has_value() && !(*table)->variants.empty()) return {};
+                    ActorChoice choice;
+                    choice.scene = decode(&choice);
+                    if (choice.scene.actor_clips) {
+                        preview->choices.emplace(std::vector<std::size_t>{},std::move(choice));
+                        if (stage_pack.bytes.size() <= 4u*1024u*1024u) preview->stage = std::move(disk);
+                    }
+                    return {};
+                }
+                // S03 has two worker variants and three storeowner variants.
+                // Bound preparation for mods. Mismatches decode at spawn.
+                if (!table->has_value() || (*table)->variants.size() > 3) return {};
+                for (const auto& candidate : (*table)->variants) {
+                    const auto picked = apply_entity_variant(candidate,[] { return 0u; });
+                    model.variant_meshes.emplace(picked.meshes.begin(),picked.meshes.end());
+                    if (preview->choices.count(*model.variant_meshes)) continue;
+                    ActorChoice choice;
+                    choice.scene = decode(&choice);
+                    if (choice.scene.actor_clips)
+                        preview->choices.emplace(*model.variant_meshes,std::move(choice));
+                }
+                if (!preview->choices.empty() && stage_pack.bytes.size() <= 4u*1024u*1024u)
+                    preview->stage = std::move(disk);
+                return {};
+            }
             if (table->has_value() && !(*table)->variants.empty()) {
                 // set_variant(string_hash) 0x66F320 -> 0x4E0920: the first one of
                 // that name; an unknown name keeps what he was created with.
@@ -38744,10 +39983,23 @@ struct App {
                             (*table)->variants.size(),applied.meshes.size(),speaker.c_str());
             }
         }
-        model.texture_mode = options.texture_mode;
-        auto loaded = load_scene(model);
-        loaded.actor_clips = campaign_actor_clips(stage_pack,resident ? &*resident : nullptr,resident_mesh,
-                                                  row->vector_index,actor.c_str(),loaded,entity_name,hash);
+        auto loaded = [&] {
+            if (preview && (model.variant_meshes || entity_name == "rhino_phase2")) {
+                const std::vector<std::size_t> fixed;
+                const auto match = preview->choices.find(model.variant_meshes ? *model.variant_meshes : fixed);
+                if (match != preview->choices.end()) {
+                    auto& choice = match->second;
+                    if (preview->tank) city->opening_tank = std::move(preview->tank);
+                    if (!city->web_suit_texture && choice.web_tile)
+                        city->web_suit_texture = std::move(choice.web_tile);
+                    for (const auto& effect : choice.weapons)
+                        load_weapon_effects(stage_pack,effect.first,effect.second);
+                    std::printf("CAMPAIGN_ACTOR_PREFETCH reused=%s\n",actor.c_str());
+                    return std::move(choice.scene);
+                }
+            }
+            return decode(nullptr);
+        }();
         loaded.speaker_id = speaker;
         // U19: the variant's frame byte picks the IFL frame of every section of
         // its mesh (the GMU_COP_THIN cop/security uniforms differ only here).
@@ -39129,8 +40381,7 @@ struct App {
             const auto gap=openusm::world::city_break_after(city->campaign->chapter->script);
             auto intermission = slot ? next_story_intermission(*city->campaign->chapter,next) : std::nullopt;
             if (intermission) {
-                front_launch(slot,FrontLaunch::FreeSpiderMan,false);
-                set_front_intermission(std::move(*intermission));
+                front_launch(slot,FrontLaunch::FreeSpiderMan,false,std::move(intermission));
                 std::printf("CAMPAIGN_OBJECTIVE next=%s distance=%u\n",next->script,
                             openusm::world::CampaignObjective::kPatrolMetres);
             } else if (gap) {
@@ -39211,6 +40462,121 @@ struct App {
         }
         hide_script_rival();
         prefetch_campaign_rival();
+    }
+
+    void warm_campaign_ui() {
+        if (!city || !options.vulkan || !streams_in_background()) return;
+        auto& walk = *city;
+        // A direct chapter launch has no frontend loading worker. Prime the
+        // same preview while still loading, before starting the mission clock.
+        if (walk.campaign && walk.campaign->chapter && !walk.venom &&
+            std::string_view(walk.campaign->chapter->script) == "s04_rhino_beatdown" &&
+            !actor_jobs.count(rhino_actor_key()) && !actor_models().count(rhino_actor_key()))
+            actor_jobs.emplace(rhino_actor_key(),prepare_rhino_actor(false));
+        const bool rhino = walk.campaign && walk.campaign->world && walk.campaign->chapter &&
+            std::string_view(walk.campaign->chapter->script) == "s03_rhino_rampage_enc";
+#if OPENUSM_REMASTER
+        const bool arena = walk.campaign && walk.campaign->world && walk.campaign->chapter &&
+            std::string_view(walk.campaign->chapter->script) == "s04_rhino_beatdown";
+        if (arena) load_chase_panels(*walk.campaign);
+        if (rhino || arena || walk.roam) {
+            if (ui_hud()) {
+                static_cast<void>(remaster_paint());
+                static_cast<void>(remaster_canvas());
+            }
+            if (ui_new(Part::Hero)) static_cast<void>(remaster_portrait(walk.hero_gauge,false));
+        }
+#endif
+        const bool fight = walk.campaign && walk.campaign->chapter &&
+            std::string_view(walk.campaign->chapter->script) == "s04_rhino_beatdown";
+        if (fight) {
+            // Query the localized expression without drawing from the bag.
+            // Keep the random choice, cooldown and playback on the script tick.
+            audio.preload(openusm::retail_hash("rhi_pulltank"),AudioLayer::Effect);
+            audio.preload(openusm::retail_hash("s04_01gp14_rhi_aarrgghiam"),AudioLayer::Voice);
+            for (const auto* name : {"hit_remark","hint_sparkingoff","hint_phase2"}) {
+                const auto cue = openusm::retail_hash(name);
+                if (walk.gab_database) {
+                    if (const auto* lines = walk.gab_database->find(hero_speaker(walk.hero.venom),cue))
+                        for (const auto& line : lines->lines) audio.preload(line.sound,AudioLayer::Voice);
+                }
+                const auto& groups = walk.hero.sound_groups.groups;
+                if (const auto group = groups.find(cue); group != groups.end())
+                    for (const auto& wave : group->second.waves) audio.preload(wave.wave,AudioLayer::Voice);
+            }
+            // The second arena opens on the street. Unlike fire-and-forget
+            // effects, the car mixer must start a held loop synchronously.
+            // Stage its small set of possible waves in the same byte budget.
+            namespace ca = openusm::world::city_audio;
+            for (const auto* loop : {ca::kCarIdle[0],ca::kCarIdle[1],ca::kCarIdle[2],
+                                     ca::kCarDriving[0],ca::kCarDriving[1],ca::kTireStraight,
+                                     ca::kTireCorner,ca::kTireSkid[0],ca::kTireSkid[1]})
+                audio.preload(openusm::retail_hash(loop),AudioLayer::Effect);
+        }
+        if ((rhino || fight) && walk.hero.als) {
+            const auto idle = openusm::retail_hash("usmidl");
+            auto& als = *walk.hero.als;
+            if (als.anim_index.count(idle) && !als.cache.count(idle)) {
+                try { city_als_clip(walk.hero,idle); }
+                catch (...) { als.cache.erase(idle); }
+            }
+        }
+        if (fight && walk.hero.als &&
+            walk.hero.model.vertices.size() <= 10000) {
+            // The chapter pack is already resident. Resolve the interaction
+            // subset the same way as start_back_ride, before the first hit.
+            // No ALS state, clock, input or animation signal is advanced.
+            try { borrow_event_clip(walk.hero,0x113CC964u); }
+            catch (const std::exception&) {}  // normal lookup can retry on demand
+            auto& als = *walk.hero.als;
+            // The underlying ALS still plays idle events while the visible
+            // pose comes from the ride. Prepare the same bank entries here
+            // so the first two fidgets don't stall a punch on Rhino's back.
+            for (auto anim : {openusm::retail_hash("usmidlfidget01"),openusm::retail_hash("usmidlfidget02")}) {
+                const auto duration = als.durations.find(anim);
+                if (duration == als.durations.end() || !(duration->second <= 8.0f) ||
+                    !als.anim_index.count(anim) || als.cache.count(anim)) continue;
+                try {
+                    if (city_als_clip(walk.hero,anim) && std::getenv("OPENUSM_TEST_CPU_TRACE"))
+                        std::printf("TEST_RIDE_IDLE anim=%08X seconds=%.2f\n",anim,static_cast<double>(duration->second));
+                } catch (...) { als.cache.erase(anim); }
+            }
+            for (auto anim : {0xBC1440A4u,0x113CC964u,0xB4A94EC3u,0xC89BEABAu,
+                              openusm::retail_hash("usmkck_1"),openusm::retail_hash("usmkck_2")}) {
+                const auto duration = als.durations.find(anim);
+                if (duration == als.durations.end() || !(duration->second <= 1.0f) || als.cache.count(anim)) continue;
+                try {
+                    if (city_als_clip(walk.hero,anim) && std::getenv("OPENUSM_TEST_CPU_TRACE"))
+                        std::printf("TEST_RIDE_CLIP anim=%08X\n",anim);
+                } catch (...) { als.cache.erase(anim); }
+            }
+        }
+        if (rhino) {
+            auto& campaign = *walk.campaign;
+            // Observed on the opening street and the first rescue. hold()
+            // and scripted say() need the sample at the script's exact tick.
+            for (const auto* sound : {"pol_siren_long_lp_1","amb_ambulance_radio_3",
+                                      "vh_ambulance_engine_idle","fx_waypointmarker","amb_ambulance_radio_2"})
+                audio.preload(openusm::retail_hash(sound),AudioLayer::Effect);
+            for (const auto* voice : {"s03_01tm01_tel_gaahhhelph","s03_01tm02_spi_hangonillg",
+                                      "s03_01tm03_tel_spider-man","s03_01tm04_spi_ijustneedt",
+                                      "s03_01tm05_tel_pleaseidon"})
+                audio.preload(openusm::retail_hash(voice),AudioLayer::Voice);
+            // Loading still owns this chapter. Keep first-use pack I/O and
+            // portrait composition out of the first playable frame.
+            load_chase_panels(campaign);
+        }
+#if OPENUSM_REMASTER
+#ifdef OPENUSM_HAS_VULKAN
+        if (walk.chapter_preview && picture_level()) {
+            for (auto& layout : walk.chapter_preview->layouts) {
+                auto index = std::make_unique<CityLightIndex>();
+                prepare_city_lights(layout.composed.scene,*index,g_trace_assets);
+                layout.lights = std::move(index);
+            }
+        }
+#endif
+#endif
     }
     // failure_dialog's retry (answer 0) restarts the mission: the script
     // runs again from its first instruction with the shared variables it
@@ -39314,7 +40680,19 @@ struct App {
         auto pack = campaign.script_actor_packs.find(directory);
         if (pack == campaign.script_actor_packs.end()) {
             const auto searched = actor_pack_list(world,script);
-            const auto found = find_actor_pack(searched,directory,type.substr(second+1));
+            const auto name = type.substr(second+1);
+            const PackImage* cached = nullptr;
+            if (walk.campaign && script == "s03_rhino_rampage_enc" && !walk.venom) {
+                const auto pending = actor_jobs.find(actor_key("S03_TAM1_PACK",directory,name,entity->variant));
+                if (pending != actor_jobs.end()) {
+                    const auto& job = *pending->second;
+                    if (job.finished.load(std::memory_order_acquire) && !job.failed && job.preview &&
+                        job.preview->stage && job.assets == openusm::mods::snapshot() &&
+                        job.preview->texture == options.texture_mode)
+                        cached = &*job.preview->stage;
+                }
+            }
+            const auto found = find_actor_pack(searched,directory,name,cached);
             pack = campaign.script_actor_packs.emplace(directory,found).first;
             std::string tried;
             for (const auto& name : searched) tried += (tried.empty() ? "" : ",")+name;
@@ -39341,9 +40719,19 @@ struct App {
         } else {
             // The type's last component is the character's entity (ifc, weapons, AI).
             auto model = campaign_actor(pack->second,directory,type.substr(second+1),entity->variant);
+            // The storeowner appears after the next S03 cut. Stagger the
+            // decodes instead of competing with the opening district loads.
+            if (walk.campaign && script == "s03_rhino_rampage_enc" && directory == "GMU_UtilityWorker_Male" &&
+                streams_in_background())
+                prefetch_chapter_model({"s03_rhino_rampage_enc","S03_TAM1_PACK","GMU_storeowner","GMU_storeowner"});
             model_ms = ms_since(started);
             rival = CityFighter();
-            if (into) rival.enemy_id = walk.next_enemy_id++;
+            // After a target swap the original rival can still be present
+            // among the extras. In V08, assigning its ID again made Electro's
+            // projectiles reject the patient as their own shooter.
+            if (into || std::any_of(walk.extra_fighters.begin(),walk.extra_fighters.end(),
+                    [&](const CityFighter& other) { return other.enemy_id == rival.enemy_id; }))
+                rival.enemy_id = walk.next_enemy_id++;
             rival.variant = entity->variant;
             rival.static_pose = true;
             rival.model = std::move(model);
@@ -39578,6 +40966,7 @@ struct App {
     }
     // N11: what a carry asks for this frame.
     void play_carry(ScriptFight& fight, openusm::world::EntityHandle held, const openusm::world::interaction::Carry::Out& out) {
+        const CostSpan carry_cost("carry");
         auto& hero = city->hero;
         auto* target = fighter_of(held);
         for (const auto& [anim,on_target] : out.anims) {
@@ -40004,7 +41393,7 @@ struct App {
     std::vector<CityFighter*> thrown_victims(openusm::world::combat::EnemyId by) {
         auto out = shot_victims(by);
         auto& rival = city->rival;
-        if (rival.health > 0 && !rival.brain && !city->rival_consumed && rival_slot_filled()) out.push_back(&rival);
+        if (rival.health > 0 && !rival.brain && !v08_patient(rival) && !city->rival_consumed && rival_slot_filled()) out.push_back(&rival);
         return out;
     }
     // begin_smoking(entity) of the car's script, for the 1.5 s before it explodes.
@@ -41037,8 +42426,18 @@ struct App {
                 scene.parts[fighter.part].visible = entity->visible && (&fighter != &rival || !fighter.was_hidden);
             if (&fighter != &rival) fighter.shown = entity->visible;
         };
+        // V08's two incarnations share the same script flag (static 0x7C).
+        // If the suited one despawns during a hit, it will never get another
+        // step_electro to lift the stun. Hydrants then ignore the new boss.
+        const auto end_stun = [&](const CityFighter& departing) {
+            if (departing.brain && departing.brain->is_electro() && departing.brain->electro().stunned) {
+                world.raise("UNSTUNNED",0);
+                std::puts("ELECTRO_STUN on=0 despawn=1");
+            }
+        };
         if (campaign.rival_entity) {
             if (!world.entity(campaign.rival_entity)) {
+                end_stun(rival);
                 hide_script_rival();
             } else {
                 sync(rival,campaign.rival_entity,campaign.rival_reported_health);
@@ -41060,6 +42459,7 @@ struct App {
         bool somebody_left = false;
         for (auto it = walk.extra_fighters.begin(); it != walk.extra_fighters.end();) {
             if (!world.entity(it->script_entity)) {
+                end_stun(*it);
                 forget_enemy(*it);
                 it = walk.extra_fighters.erase(it);
                 hide_empty_fighter_slots();
@@ -41147,13 +42547,13 @@ struct App {
         CityFighter* quick = nullptr;
         CityFighter* alt = nullptr;
     };
-    HeroTargets find_hero_targets(const Vec& stick, bool rival_loaded) {
+    HeroTargets find_hero_targets(const Vec& stick, bool rival_loaded, bool link_shot = false) {
         namespace tg = openusm::world::targeting;
         auto& walk = *city;
         auto& hero = walk.hero;
         // INFERENCE: Venom ties nobody, so his web button brings no fallen enemy.
         const bool web_down = !hero.venom &&
-            (walk.attack_pressed == CityAttack::Special || walk.web_attack_held);
+            (link_shot || walk.attack_pressed == CityAttack::Special || walk.web_attack_held);
         const bool others = walk.rival_interaction == CityRivalInteraction::None && !walk.feeding;
         std::vector<CityFighter*> who;
         const auto standing = [](const CityFighter& f) {
@@ -41380,6 +42780,7 @@ struct App {
         packs.insert(std::string("pk_")+campaign.chapter->script);
         auto& meter = campaign.world->chase_meter();
         std::array<bool,Meter::kPanels.size()> held{};
+        std::optional<PackImage> game;
         for (auto name : packs) {
             for (auto& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             auto searched = campaign.chase_packs.find(name);
@@ -41392,10 +42793,12 @@ struct App {
                 for (std::size_t i = 0; i < Meter::kPanels.size(); ++i) {
                     const auto data = city_resource(image,openusm::retail_hash(Meter::kPanels[i]),18,false);
                     if (!data.data || !data.size) continue;
-                    const auto game = read_pack_image((std::filesystem::path(options.city_root)/"GAME.PCPACK").wstring());
-                    campaign.chase_panels[i] = load_hud_panel(image,game,Meter::kPanels[i],false,true);
+                    if (!game) game.emplace(read_pack_image((std::filesystem::path(options.city_root)/"GAME.PCPACK").wstring()));
+                    campaign.chase_panels[i] = load_hud_panel(image,*game,Meter::kPanels[i],false,true);
                     searched->second.push_back(i);
+#if OPENUSM_REMASTER
                     if (ui_new(Part::Markers)) static_cast<void>(remaster_chase_portrait(i));
+#endif
                     std::printf("CAMPAIGN_CHASE_METER panel=%s pack=%s\n",Meter::kPanels[i],name.c_str());
                 }
                 load_chapter_art(campaign,image);
@@ -41506,21 +42909,24 @@ struct App {
             }
         }
     }
+    // Unattributed damage changes HP without synthesizing an enemy attack.
+    static openusm::world::combat::DamageOutcome damage_hero_hp(CityFighter& hero, float amount) {
+        namespace cb = openusm::world::combat;
+        cb::DamageInterface body;
+        body.hit_points = {city_hp(hero),0,static_cast<float>(hero.max_health)};
+        cb::DamageRequest request;
+        request.amount = amount;
+        request.owner_invulnerable = hero.unhurt;
+        const auto outcome = cb::apply_damage(body,request);
+        if (!outcome.refused) write_feed_hp(hero,body.hit_points.value);
+        return outcome;
+    }
     // apply_directed_damage_cat and apply_explosive_damage since the last frame.
     void take_script_blows(openusm::world::MissionWorld& world) {
         for (const auto& blow : world.take_blows()) {
             if (blow.target == openusm::world::MissionWorld::kHero && blow.category.empty()) {
-                namespace cb = openusm::world::combat;  // 0x666E20: only the hit points
-                auto& hero = city->hero;
-                cb::DamageInterface body;
-                body.hit_points = {static_cast<float>(hero.health)+hero.health_carry,0,static_cast<float>(hero.max_health)};
-                cb::DamageRequest request;
-                request.amount = blow.amount;
-                request.owner_invulnerable = hero.unhurt;
-                const auto outcome = cb::apply_damage(body,request);
+                const auto outcome = damage_hero_hp(city->hero,blow.amount);  // 0x666E20: only the hit points
                 if (!outcome.refused) openusm::world::rumble_damage(rumble,outcome.damage);
-                hero.health = whole_health(body.hit_points.value);
-                hero.health_carry = body.hit_points.value-static_cast<float>(hero.health);
             } else if (blow.target == openusm::world::MissionWorld::kHero) {
                 openusm::world::combo::ComboMove hit{};
                 hit.results_field_8 = openusm::retail_hash(blow.category);
@@ -43186,8 +44592,15 @@ struct App {
     }
     // A city event's own pack holds the clips of its interactions, his and the
     // others': retail plays an anim of any loaded pack.
+    static bool needs_event_clip(const CityFighter& fighter, std::uint32_t anim) {
+        if (fighter.als) return !fighter.als->anim_index.count(anim) && !fighter.als->foreign.count(anim);
+        const auto& source = fighter.victim.source;
+        return source && source->borrow && !source->index.count(anim);
+    }
     void borrow_event_clip(CityFighter& fighter, std::uint32_t anim) {
-        if (!anim) return;
+        // The pickup and the carry can share an already loaded clip bank.
+        // Don't recheck every pushed archive on disk on the transition tick.
+        if (!anim || !needs_event_clip(fighter,anim)) return;
         if (city->campaign && city->campaign->world) {
             auto packs = city->campaign->world->pushed_packs();
             packs.insert(std::string("pk_")+city->campaign->chapter->script);
@@ -43199,18 +44612,14 @@ struct App {
         }
     }
     void borrow_clip_from(CityFighter& fighter, std::uint32_t anim, std::string name) {
-        if (name.empty()) return;
+        if (name.empty() || !needs_event_clip(fighter,anim)) return;
+        const CostSpan borrow_cost("clip_lookup");
         for (auto& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         const auto file = std::filesystem::path(options.city_root)/(name+".PCPACK");
         std::error_code error;
         if (!std::filesystem::exists(file,error)) return;
-        std::size_t added = 0;
-        if (fighter.als) {
-            if (fighter.als->anim_index.count(anim) || fighter.als->foreign.count(anim)) return;
-            added = add_hero_clips(fighter,file.wstring());
-        } else if (auto& source = fighter.victim.source; source && source->borrow && !source->index.count(anim)) {
-            added = source->borrow(*source,file.wstring());
-        } else return;
+        const auto added = fighter.als ? add_hero_clips(fighter,file.wstring()) :
+            fighter.victim.source->borrow(*fighter.victim.source,file.wstring());
         std::printf("ROAM_CLIPS anim=%08X pack=%s added=%zu\n",anim,name.c_str(),added);
     }
     // His clips that another pack holds: retail plays an anim of any loaded one.
@@ -43286,6 +44695,18 @@ struct App {
         std::vector<std::string> packs(pushed.begin(),pushed.end());
         if (walk.campaign && walk.campaign->chapter) packs.push_back("PK_"+std::string(walk.campaign->chapter->script));
         std::optional<ScriptVehicle> found;
+        if (walk.campaign && type == "vcl_ambulance" && livery == -1 && !shape && packs == s03_opening_packs()) {
+            const auto pending = actor_jobs.find("s03/vcl_ambulance");
+            if (pending != actor_jobs.end() && pending->second->finished.load(std::memory_order_acquire)) {
+                auto ready = std::move(pending->second);
+                actor_jobs.erase(pending);
+                if (ready->car && ready->car->model && ready->assets == openusm::mods::snapshot() &&
+                    ready->arena == walk.sector_assets && ready->car_textures == options.texture_mode) {
+                    found = std::move(ready->car);
+                    std::printf("CAMPAIGN_VEHICLE_PREFETCH reused=%s\n",type.c_str());
+                }
+            }
+        }
         if (!walk.campaign && walk.roam && streams_in_background()) {
             auto& job = actor_jobs[again];
             if (!job) {
@@ -43353,9 +44774,33 @@ struct App {
                     const auto file = std::filesystem::path(options.city_root)/(name+".PCPACK");
                     std::error_code error;
                     if (!std::filesystem::exists(file,error)) continue;
-                    const auto pack = read_pack_image(file.wstring());
-                    if (std::none_of(pack.directory.tl_entries.begin(),pack.directory.tl_entries.end(),[h = openusm::retail_hash(type)](const auto& row) {
-                            return row.tl_type == 2 && row.name_hash == h && row.payload_size; })) continue;
+                    const auto matches = [h = openusm::retail_hash(type)](const auto& row) {
+                        return row.tl_type == 2 && row.name_hash == h && row.payload_size;
+                    };
+                    // Most pushed packs do not own this prop. A directory
+                    // miss must not page in all of their meshes and textures.
+                    if (!openusm::mods::pack_bytes(file.wstring())) {
+                        std::ifstream in(file,std::ios::binary|std::ios::ate);
+                        const auto rows = read_pack_rows(in);
+                        if (rows && std::none_of(rows->tl_entries.begin(),rows->tl_entries.end(),matches)) continue;
+                    }
+                    // The wrecking ball is created one tick before Rhino.
+                    // Reuse the very same, already resolved pushed pack if
+                    // the actor worker finished on this mod generation.
+                    const PackImage* ready = nullptr;
+                    if (name == "S04_RHINO_PHASE1") {
+                        const auto found = actor_jobs.find(rhino_actor_key());
+                        if (found != actor_jobs.end() && found->second) {
+                            const auto& job = *found->second;
+                            if (job.finished.load(std::memory_order_acquire) && !job.failed &&
+                                job.assets == openusm::mods::snapshot() && job.preview &&
+                                job.preview->stage && job.preview->stage->path == file.wstring())
+                                ready = &*job.preview->stage;
+                        }
+                    }
+                    std::optional<PackImage> disk;
+                    const auto& pack = ready ? *ready : disk.emplace(read_pack_image(file.wstring()));
+                    if (std::none_of(pack.directory.tl_entries.begin(),pack.directory.tl_entries.end(),matches)) continue;
                     try {
                         walk.prop_models.push_back(load_script_prop(pack,type,options.texture_mode));
                         model = walk.prop_models.size()-1;
@@ -43875,7 +45320,25 @@ struct App {
             const auto file = std::filesystem::path(options.city_root)/(pack+".PCPACK");
             std::error_code error;
             if (found || !std::filesystem::exists(file,error)) continue;
-            const auto image = read_pack_image(file.wstring());
+            // Entering a new glass-house region needs only its trigger boxes.
+            // CITY_ARENA is resident. Avoid reading all its meshes again
+            // and fetch only the named row for the chapter, including misses.
+            const auto* resident = pack == "CITY_ARENA" && walk.sector_assets &&
+                !walk.glass_bundle.owner_before(walk.sector_assets->pack_bundle) &&
+                !walk.sector_assets->pack_bundle.owner_before(walk.glass_bundle) &&
+                std::filesystem::path(walk.sector_assets->pack.path).lexically_normal() == file.lexically_normal()
+                ? &walk.sector_assets->pack : nullptr;
+            if (!resident && !openusm::mods::pack_bytes(file.wstring())) {
+                const auto row = read_pack_resource(file,hash,gh::kKeyType);
+                if (!row) continue;
+                if (auto house = gh::parse_house(row->data(),row->size())) {
+                    found = std::move(*house);
+                    break;
+                }
+                // Malformed row: keep the full search for duplicate keys.
+            }
+            std::optional<PackImage> disk;
+            const auto& image = resident ? *resident : disk.emplace(read_pack_image(file.wstring()));
             for (const auto& row : image.directory.generic_entries) {
                 if (row.key_type != gh::kKeyType || row.name_hash != hash) continue;
                 const auto bytes = openusm::format::pcpack_payload_view(image.bytes.data(),image.bytes.size(),row);
@@ -43892,6 +45355,20 @@ struct App {
         namespace gh = openusm::world::glass_house;
         auto& walk = *city;
         auto& hero = walk.hero;
+        // A replacement mission or mod can reuse the very same zone name.
+        // Compare ownership so that an expired snapshot differs from no mods.
+        const auto assets = openusm::mods::snapshot();
+        const auto script = fight_script();
+        if (!walk.glass_script || *walk.glass_script != script ||
+            walk.glass_bundle.owner_before(assets) || assets.owner_before(walk.glass_bundle)) {
+            if (walk.glass_script) {
+                walk.glass_houses.clear();
+                walk.glass_active.clear();
+                walk.glass = {};
+            }
+            walk.glass_script = script;
+            walk.glass_bundle = assets;
+        }
         const auto names = glass_house_names();
         const std::set<std::string> active(names.begin(),names.end());
         const auto origin = city_actor_origin(hero,hero.presented_up);
@@ -44149,6 +45626,17 @@ struct App {
         campaign.actors.set_bodies(std::move(bodies));
         prepare_strollers(campaign.actors,world);
         prepare_flight(campaign.actors);
+        campaign.actors.set_puppet_length([this](openusm::world::EntityHandle handle, const std::string& category) {
+            const auto* person = fighter_of(handle);
+            const auto* source = person ? person->victim.source.get() : nullptr;
+            const auto key = openusm::retail_hash(category);
+            if (source && source->resource.base)
+                for (const auto& pose : source->resource.base->states)
+                    if (pose.category == key)
+                        if (const auto clip = source->durations.find(pose.anim); clip != source->durations.end())
+                            return clip->second;
+            return 0.0f;
+        });
         campaign.actors.set_car_speed([&campaign](openusm::world::EntityHandle handle) {
             const auto* car = campaign.chapter_host ? campaign.chapter_host->traffic().car(handle) : nullptr;
             return car ? car->speed : 0.0f;
@@ -44667,6 +46155,9 @@ struct App {
         bool rhino_health = false;
         std::set<openusm::world::EntityHandle> hydrants_broken;
         std::size_t hydrant_tick = 0;
+        const bool test_shock = std::string_view(campaign.chapter->script) == "v08_electro_finale" &&
+            std::getenv("OPENUSM_TEST_V08_SHOCK");
+        bool aimed_shock = false, saw_shock = false;
         std::uint32_t rhino_does = 0;
         std::set<openusm::world::EntityHandle> inside_of;  // the named zones he stands in
         std::size_t rhino_since = 0;
@@ -45185,6 +46676,31 @@ struct App {
                         for (std::size_t i = 0; i < lit.size(); ++i)
                             if (lit[i].lit) campaign.world->damage(walk.electro_sign_entities[i],1e6f,mw::MissionWorld::kHero);
                     const auto* charge = charge_of_v08(walk.rival);
+                    if (charge && (charge->enemy_id == walk.rival.enemy_id || enemy_by_id(charge->enemy_id) != charge))
+                        fail("Electro and his target must have distinct combat IDs");
+                    if (test_shock && charge && !saw_shock) {
+                        // Aim one of the live boss's projectiles across the prone
+                        // actor. Let the normal collision, team, damage and pose
+                        // code handle it, including the script's invulnerability.
+                        if (!aimed_shock && charge->shown && !charge->in_limbo) {
+                            for (auto& bolt : walk.enemy_projectiles) {
+                                if (bolt.shooter != walk.rival.enemy_id) continue;
+                                const auto at = shot_center(*charge);
+                                bolt.flight.position = {at[0]-0.42f,at[1],at[2]};
+                                bolt.flight.velocity = {40.0f,0.0f,0.0f};
+                                aimed_shock = true;
+                                std::puts("V08_SHOCK_TEST aimed=1");
+                                break;
+                            }
+                        }
+                        saw_shock = aimed_shock && charge->actor_presented && charge->actor_presented_frame > 0 &&
+                            openusm::retail_hash(charge->actor_presented->clip_name) == openusm::retail_hash("usmgetshockelc");
+                        if (saw_shock) {
+                            if (charge->unhurt && charge->health != charge->max_health)
+                                fail("V08 shock damaged the protected actor");
+                            std::printf("V08_SHOCK_TEST animated=1 invulnerable=%d health=%d\n",charge->unhurt,charge->health);
+                        }
+                    }
                     const Vec friend_at = charge ? charge->body.position : hero.body.position;
                     std::vector<std::pair<float,mw::EntityHandle>> hydrants;  // the nearest first
                     for (const auto& [handle,entity] : campaign.world->entities()) {
@@ -45194,14 +46710,17 @@ struct App {
                         hydrants.push_back({std::hypot(entity.position.x-his[0],entity.position.z-his[2]),handle});
                     }
                     std::sort(hydrants.begin(),hydrants.end());
-                    if (tick-hydrant_tick > 6000 && !hydrants.empty() && !walk.rival.in_limbo && !own_brain->electro().at_ally) {
-                        // He did not follow the driver past one in 50 s: set beside the nearest.
+                    const bool approach = tick-hydrant_tick > 2400 && !hydrants.empty() && hydrants.front().first > 8.0f &&
+                        !walk.rival.in_limbo && !own_brain->electro().at_ally;
+                    if (approach) {
+                        // Give the script a simulation tick to observe the new
+                        // position before it tests the burst of water.
                         const auto* entity = campaign.world->entity(hydrants.front().second);
-                        walk.rival.body.position = {entity->position.x+2.0f,his[1],entity->position.z};
+                        walk.rival.body.position = {entity->position.x+2.0f,entity->position.y+2.0f,entity->position.z};
                         std::printf("CAMPAIGN_SCRIPT_ELECTRO_SET name=%s from=%.1f\n",entity->name.c_str(),static_cast<double>(hydrants.front().first));
                     }
                     float gap = 1e9f;
-                    if (tick-hydrant_tick > 600)
+                    if (!approach && tick-hydrant_tick > 600)
                         for (const auto& [away,handle] : hydrants) {
                             const auto* entity = campaign.world->entity(handle);
                             const float d = std::hypot(entity->position.x-his[0],entity->position.z-his[2]);
@@ -45529,6 +47048,7 @@ struct App {
         std::printf("EMPTY_FIGHTER_SLOT_TEST chapter=%s empty_ticks=%zu shown_before_render=%zu\n",campaign.chapter->script,
                     empty_slot_ticks,empty_slot_shown);
         roster_check.report();
+        if (test_shock && !saw_shock) fail(aimed_shock ? "V08 hit did not animate" : "V08 had no eligible bolt");
         std::printf("CAMPAIGN_FIGHTERS chapter=%s max_live=%zu enemy_shots=%zu enemy_hits=%zu\n",campaign.chapter->script,
                     max_live_fighters,static_cast<std::size_t>(walk.enemy_shots),static_cast<std::size_t>(walk.enemy_hits));
         std::printf("CAMPAIGN_SCRIPT_TEST chapter=%s ticks=%zu placements=%zu rivals=%zu fight_ticks=%zu dialogs=%zu "
@@ -45747,7 +47267,7 @@ struct App {
             walk.tick = std::chrono::steady_clock::now();
             walk.accumulator = 0;
             walk.camera.mouse_x = walk.camera.mouse_y = 0;
-            walk.jump_pressed = walk.grab_pressed = walk.zip_pressed = walk.zip_down = false;
+            walk.jump_pressed = walk.grab_pressed = walk.stick_pressed = walk.zip_pressed = walk.zip_down = false;
             walk.throw_button = {};
             walk.shot_button = {};
             walk.attack_pressed = CityAttack::None;
@@ -45916,7 +47436,8 @@ struct App {
             walk.accumulator = 0;
             if (walk.campaign) walk.campaign->interact = false;
             walk.attack_pressed = CityAttack::None;
-            walk.jump_pressed = walk.grab_pressed = false;
+            walk.jump_pressed = walk.grab_pressed = walk.stick_pressed = false;
+            walk.shot_button = {};
             still();
             return;
         }
@@ -45992,7 +47513,8 @@ struct App {
                 if (campaign.progress.complete || campaign.progress.failed) break;
             }
             walk.attack_pressed = CityAttack::None;
-            walk.jump_pressed = walk.grab_pressed = false;
+            walk.jump_pressed = walk.grab_pressed = walk.stick_pressed = false;
+            walk.shot_button = {};
             still();
             return;
         }
@@ -46006,7 +47528,8 @@ struct App {
                 update_free_roam(static_cast<float>(std::min(walk.accumulator,0.1)));
                 walk.accumulator = 0;
                 walk.attack_pressed = CityAttack::None;
-                walk.jump_pressed = walk.grab_pressed = false;
+                walk.jump_pressed = walk.grab_pressed = walk.stick_pressed = false;
+                walk.shot_button = {};
                 still();
                 return;
             }
@@ -46064,10 +47587,12 @@ struct App {
                 !attach_controls() && !walk.hero_lift.running() && walk.rival_interaction == CityRivalInteraction::None &&
                 walk.hero.hurt <= 0 && !walk.death && walk.hero.attack <= 0) {
                 const bool shot = walk.attack_pressed == CityAttack::Special;
-                const bool fire = walk.shot_button.update(shot,web_down,throw_web,static_cast<float>(elapsed));
                 if (shot) walk.attack_pressed = CityAttack::None;
-                if (fire && walk.attack_pressed == CityAttack::None) walk.attack_pressed = CityAttack::Special;
-                if (walk.shot_button.remaining > 0 || walk.shot_button.consumed) walk.web_attack_held = false;
+                const bool follow_up = walk.attack_pressed != CityAttack::None ||
+                    walk.stick_pressed || (input.climb && !walk.stick_down);
+                walk.shot_button.sample(shot,web_down,throw_web,static_cast<float>(elapsed),follow_up);
+                // The hold clock starts at the physical press, not after the zip grace period.
+                if (walk.shot_button.consumed) walk.web_attack_held = false;
             } else walk.shot_button = {};
             if (zip_down && !walk.zip_down && !arms_full) {
                 walk.zip_pressed = true;
@@ -46114,6 +47639,10 @@ struct App {
         while (walk.accumulator >= step && steps < kFrameSteps) {
             const auto before = walk.active_district;
             auto controls = input;
+            const bool shot = std::exchange(walk.shot_button.ready,false);
+            const bool link_shot = shot && (walk.attack_pressed != CityAttack::None || walk.stick_pressed) &&
+                !(walk.campaign && walk.campaign->punch_locked) && !(walk.roam && walk.roam->punch_locked);
+            if (shot && !link_shot) walk.attack_pressed = CityAttack::Special;
             // N01: loco_allow_web_zip / loco_allow_punch set by the script.
             controls.web_zip = std::exchange(walk.zip_pressed,false) && walk.hero.attack <= 0 &&
                 !(walk.campaign && walk.campaign->web_zip_locked);
@@ -46124,7 +47653,7 @@ struct App {
                 if (locks.walk_locked) controls.movement = {};
                 if (locks.jump_locked) controls.jump = controls.jump_held = false;
                 if (locks.crawl_locked) controls.climb = false;
-                if (locks.grab_locked) walk.grab_pressed = false;
+                if (locks.grab_locked) walk.grab_pressed = walk.stick_pressed = false;
             }
             // N11: an interaction has him from its first moment to the last (its
             // buttons are read apart); a chapter's script may freeze him too.
@@ -46133,6 +47662,7 @@ struct App {
                 controls.movement = {};
                 controls.jump = controls.jump_held = controls.ability = controls.climb = controls.web_zip = false;
                 walk.attack_pressed = CityAttack::None;
+                walk.stick_pressed = false;
             }
             if (walk.roam) {
                 const auto& script = *walk.roam->state;
@@ -46141,6 +47671,7 @@ struct App {
                     controls.movement = {};
                     controls.jump = controls.jump_held = controls.ability = controls.climb = controls.web_zip = false;
                     walk.attack_pressed = CityAttack::None;
+                    walk.stick_pressed = false;
                 }
                 if (walk.roam->punch_locked) walk.attack_pressed = CityAttack::None;
             }
@@ -46275,13 +47806,20 @@ struct App {
                                    openusm::world::jump_land_volume(*walk.jump_top-body.position[1]));
             if (body.grounded || body.wall_normal || body.zip || body.swing.attached || body.web_anchor) walk.jump_top.reset();
             else walk.jump_top = std::max(walk.jump_top.value_or(body.position[1]),body.position[1]);
-            if (body.grounded && !grounded_before && walk.jump_profile.fall_large_height > 0)
-                openusm::world::rumble_landing(rumble,walk.takeoff_height-body.position[1],
-                                               walk.jump_profile.fall_medium_height,walk.jump_profile.fall_large_height);
-            // 0x4736A6 stores the height when the jump state starts. INFERENCE:
-            // that is here when he leaves the ground, a wall or a web.
-            if (body.grounded || body.wall_normal || body.swing.attached || body.air_jump_fired)
-                walk.takeoff_height = body.position[1];
+            // PC 0x4587D5 -> 0x6942E0. A landing has its own rumble and
+            // submits the excess height to the normal damage interface.
+            if (const auto* script = script_state(); walk.death || hero.held_axes || walk.hero_lift.running() ||
+                (walk.roam && walk.roam->hero_hidden) || (script && (script->hero_frozen || !script->controls_enabled))) {
+                walk.fall = {};
+            } else if (const float height = walk.fall.step(dry,body); height > 0 && walk.jump_profile.fall_large_height > 0) {
+                openusm::world::rumble_landing(rumble,height,walk.jump_profile.fall_medium_height,walk.jump_profile.fall_large_height);
+                const float amount = walk.jump_profile.fall_damage(height);
+                if (amount > 0 && hero.health > 0 && !damage_hero_hp(hero,amount).refused) {
+                    raise_on_hero(kDamaged);
+                    std::printf("CITY_FALL height=%.2f amount=%.2f health=%d\n",
+                                static_cast<double>(height),static_cast<double>(amount),hero.health);
+                }
+            }
             {
                 // Swing sounds (world/swing_audio): fire_new_web 0x478820 plays the
                 // SWING web record, the end of an unfired swing 0x484405 too, and
@@ -46308,7 +47846,7 @@ struct App {
                 city_surface_sound(walk.hero,openusm::retail_hash("ATTACH_TO_WALL"),body.position);  // 0x45AC24
             const auto hero_prior_motion = walk.hero.motion;
             const auto hero_prior_time = walk.hero.time;
-            step_city_combat(static_cast<float>(step),combat_movement);
+            step_city_combat(static_cast<float>(step),combat_movement,link_shot);
             update_campaign(static_cast<float>(step));
             update_free_roam(static_cast<float>(step));
             const auto motion = walk.hero.motion;
@@ -47287,7 +48825,7 @@ struct App {
             draw(strands.right,city->hero.web_hand);
             return count;
         }
-        city_web_line(submit,city->hero.web_hand);
+        city_web_line(submit,city->hero.swing_grip());
         return 0;
     }
 
@@ -47296,11 +48834,13 @@ struct App {
     // across the piece and the way to the camera). v falls from field_104 by
     // tiles_per_meter (0x403DAA).
     template<class Submit>
-    void web_strip(const Submit& submit, const std::vector<Vec>& curve, float start, std::uint32_t color) const {
+    void web_strip(const Submit& submit, const std::vector<Vec>& curve, float start, std::uint32_t color,
+                   bool traversal = false) const {
         if (curve.size() < 2) return;
         const auto texture = city->web_texture_slot;
         const auto eye = camera_eye();
-        const float half_width = texture ? openusm::world::WebLineStyle::tube_radius : 0.018f;
+        const float half_width = traversal ? openusm::world::traversal_web_radius(texture.has_value())
+                                           : texture ? openusm::world::WebLineStyle::tube_radius : 0.018f;
         std::vector<Vertex> strip(curve.size()*2);
         float along = 0;
         for (std::size_t i = 0; i < curve.size(); ++i) {
@@ -47328,17 +48868,19 @@ struct App {
         if (webs.swinging && city->hero.body.swing.attached && city->hero.body.swing.web_fired) {
             // The rope was stepped with the hand of the pose before this one:
             // at 40 m/s that is a third of a metre. Its root is on his hand.
-            const auto& hand = city->hero.web_hand;
+            const auto hand = city->hero.swing_grip();
             const auto root = webs.tail.shape.front();
             std::vector<Vec> controls{webs.tail.shape.begin(),webs.tail.shape.end()};
             for (auto& p : controls)
                 for (std::size_t axis = 0; axis < 3; ++axis) p[axis] += hand[axis]-root[axis];
-            web_strip(submit,openusm::world::web_tube_curve(controls,5),0,0xfffffffeu);
+            auto tail = openusm::world::web_tube_curve(controls,5);
+            if (city->hero.web_grip) city->hero.web_grip->clear_forearm(tail);
+            web_strip(submit,tail,0,0xfffffffeu,true);
         }
         for (const auto& web : webs.hanging) {
             std::vector<Vec> controls;
             for (const auto& particle : web.particles) controls.push_back(particle.position);
-            web_strip(submit,openusm::world::web_tube_curve(controls,10),30,0xffffffffu);
+            web_strip(submit,openusm::world::web_tube_curve(controls,10),30,0xffffffffu,true);
         }
     }
 
@@ -47357,9 +48899,10 @@ struct App {
             // curve, 1.5/s of |pivot - line start|, from the second frame.
             auto curve = openusm::world::web_tube_curve(openusm::world::swing_line_controls(swing,start),
                                                         openusm::world::WebLineStyle::spline_segments);
+            if (fighter.web_grip) fighter.web_grip->clear_forearm(curve);
             const Vec rope{swing.pivot[0]-start[0],swing.pivot[1]-start[1],swing.pivot[2]-start[2]};
             openusm::world::cut_web_curve(curve,swing.web_extension < 1 ? swing.web_extension*std::sqrt(dot(rope,rope)) : -1.0f);
-            web_strip(submit,curve,openusm::world::WebLineStyle::field_104,openusm::world::WebLineStyle::color);
+            web_strip(submit,curve,openusm::world::WebLineStyle::field_104,openusm::world::WebLineStyle::color,true);
             return;
         }
         const auto end = zip ? fighter.body.zip->anchor.point : *fighter.body.web_anchor;
@@ -47387,7 +48930,7 @@ struct App {
             distance_along += std::sqrt(dot(traveled,traveled));
             previous = p;
             for (std::size_t edge = 0; edge < 2; ++edge) {
-                const auto half_width = (texture ? 0.10f : 0.018f) * (edge == 0 ? -1.0f : 1.0f);
+                const auto half_width = openusm::world::traversal_web_radius(texture.has_value()) * (edge == 0 ? -1.0f : 1.0f);
                 ribbon[i*2+edge] = {p[0]+side[0]*half_width,p[1]+side[1]*half_width,p[2]+side[2]*half_width,
                     0xfffffeffu,
                     static_cast<float>(edge),distance_along*openusm::world::WebLineStyle::tiles_per_meter};
@@ -48065,6 +49608,7 @@ struct App {
     // Keeps the volumes of the resident districts (0x4045A0). The light never
     // moves, so a volume only changes with its district.
     void update_shadow_volumes(const Vec& light) {
+        const CostSpan shadow_cost("volumes");
         namespace sh = openusm::world::shadows;
         std::vector<std::pair<std::size_t,std::size_t>> districts;
         for (const auto& [district, sector] : city->sectors) districts.emplace_back(district,sector.shadow_boxes.size());
@@ -48121,20 +49665,33 @@ struct App {
             front_poll();
             if (photo_active()) vulkan_view->set_hdr(false);
             const auto now = GetTickCount64();
+#if OPENUSM_REMASTER
+            if (remaster_world && !pause_over_world()) return render_frontend(capture_file);
+            const auto previous_uploads = overlay_uploads;
+#endif
+            if (frontend->dirty || (!photo_active() && (now-front_canvas_tick >= 33 || gallery_ready())))
+                refresh_front_overlay(now);
+#if OPENUSM_REMASTER
             if (remaster_world) {
-                if (!pause_over_world()) return render_frontend(capture_file);
-                // Present UI input independently of the animated city. Reuse
-                // its last image between 30 Hz backdrop updates.
+                // When an actual menu repaint lands on the 30 Hz city tick,
+                // present the new selection over the previous backdrop first.
+                // A dirty flag alone is not a repaint. Bound deferral so held
+                // keys and animated pages cannot starve the background.
                 const bool animate_backdrop = frontend->page == FrontPage::Title || frontend->page == FrontPage::Main;
-                if (animate_backdrop && now >= remaster_world_next) {
+                const bool repaint = previous_uploads != overlay_uploads && !vulkan_scene_dirty &&
+                    now < remaster_world_next+16 && vulkan_view->has_frozen_world(width,height);
+                if (animate_backdrop && now >= remaster_world_next && !repaint) {
                     remaster_world_next = now+33;
                     remaster_step_world();
                     vulkan_view->invalidate_frozen_world();
                 }
             }
-            if (frontend->dirty || (!photo_active() && (now-front_canvas_tick >= 33 || gallery_ready())))
-                refresh_front_overlay(now);
-            if (scenery_busy || draw_far_level() != scenery_of.level) vulkan_view->invalidate_frozen_world();  // distant districts on their way
+#endif
+            // A distant job can be busy for hundreds of frames. The next
+            // scheduled backdrop tick promotes it and advances the fade.
+            // Do not rebuild an identical city at the rate of UI input.
+            if (draw_far_level() != scenery_of.level)
+                vulkan_view->invalidate_frozen_world();
             if (!photo_active() && pause_over_world() && !vulkan_scene_dirty &&
                 vulkan_view->has_frozen_world(width,height)) {
                 const auto simulated = bench_clock::now();
@@ -48168,6 +49725,7 @@ struct App {
         const bool opening = opening_active();
         if (mission_screen_covered()) {
             // A covered city or a movie can present a frame too.
+            stage_covered_city();
             const bool track_short = bench_series && bench_series->trace_frames;
             const auto short_simulated = track_short ? bench_clock::now() : bench_clock::time_point{};
             Frame black{};
@@ -48180,7 +49738,7 @@ struct App {
                 const float x = size[0]/static_cast<float>(width), y = size[1]/static_cast<float>(height);
                 const Vertex tl{-x,y,0,0xffffffffu,0,0}, tr{x,y,0,0xffffffffu,1,0};
                 const Vertex bl{-x,-y,0,0xffffffffu,0,1}, br{x,-y,0,0xffffffffu,1,1};
-                black.has_overlay = true;
+                black.has_overlay = !hud_without_overlay;
                 black.overlay = {tl,tr,bl,tr,bl,br};
             }
             Capture capture;
@@ -48238,43 +49796,18 @@ struct App {
         D3DCOLOR background = city ? world_background : 0xff202a38u;
         const auto regions = s01_camera_regions(background,width,height);
         if (city && !vulkan_scene_dirty && city->stream_job.job && !city->stream_job.job->textures_ready &&
+            !city->stream_job.job->cancelled && !paused_for_streaming() &&
             city->stream_job.job->finished.load(std::memory_order_acquire)) {
-            // NATIVE: 4 MiB a frame. Retail limits the construction to 2 ms a
-            // frame instead (0x558D20, 0x3B03126F).
+            // Bound both transfer size and the number of individual texture allocations.
             auto& job = *city->stream_job.job;
             const auto uploading = bench_clock::now();
             if (!options.remaster_edition) for (auto& image : job.images) image.mipmapped=false;
-            job.textures_ready = vulkan_view->upload_ahead(job.images,4u<<20);
+            const auto mb = options.remaster_edition ? options.resources[resource_settings::UploadMb] : 4u;
+            const auto images = mb < 4 ? 8u*mb : 12u*mb;
+            job.textures_ready = vulkan_view->upload_ahead(job.images,mb<<20,images);
             g_stream_cost.upload += ms_since(uploading);
         }
-        if (vulkan_scene_dirty) {
-            std::vector<VulkanViewport::SceneImage> images;
-            images.reserve(scene.textures.size()+effect_images.size());
-            const auto mipmaps=scene_material_mipmaps(scene);
-            for (std::size_t i=0; i<scene.textures.size(); ++i) {
-                const auto& texture=scene.textures[i];
-                const auto& source = texture.source;
-                auto key = city && !source.pack.empty() ?
-                    std::optional<VulkanViewport::TextureKey>{{source.pack,source.row}} : std::nullopt;
-                const auto* pixels=mods_rows.pixels(texture); // MODS: shared resolver
-                if (pixels!=texture.image.get()) key.reset(); // MODS: no stale retail GPU key
-                const bool mipmapped=texture.glb || pixels!=texture.image.get() || (options.remaster_edition && mipmaps[i]);
-                images.push_back({pixels,std::move(key),mipmapped});
-            }
-            for (const auto& sprite : effect_images) { // MODS: same resolver and mip policy as scene textures
-                const auto* pixels=mods_rows.pixels(sprite);
-                images.push_back({pixels,std::nullopt,pixels!=sprite.image.get()});
-            }
-            const auto uploading = bench_clock::now();
-            vulkan_view->set_scene(scene.indices,images,std::exchange(prepared_geometry,nullptr),scene.vertices.size());
-            g_stream_cost.upload += ms_since(uploading);
-            hud_state.reset();
-            ++light_scene;
-            vulkan_scene_dirty = false;
-            bounds_stale = true;
-            remaster_front_key.clear();
-            if (pause_over_world()) refresh_front_overlay(GetTickCount64());
-        }
+        if (vulkan_scene_dirty) install_vulkan_scene();
         const auto camera = [&](const D3DMATRIX& source) {
             Matrix result{};
             for (std::size_t row = 0; row < 4; ++row)
@@ -49027,7 +50560,7 @@ struct App {
             const Vertex tl{-x,y,0,0xffffffffu,0,0}, tr{x,y,0,0xffffffffu,1,0};
             const Vertex bl{-x,-y,0,0xffffffffu,0,1}, br{x,-y,0,0xffffffffu,1,1};
             frame.overlay = {tl,tr,bl,tr,bl,br};
-            frame.has_overlay = !photo_active() || (!photo.hide_ui && !photo.capture);
+            frame.has_overlay = !hud_without_overlay && (!photo_active() || (!photo.hide_ui && !photo.capture));
             if (const auto tint = side_fade_tint(); tint && !paused && x < 1) {
                 frame.overlay_bars_first = static_cast<std::uint32_t>(frame.effects.size());
                 for (const auto& [left,right] : {std::pair{-1.0f,-x},std::pair{x,1.0f}}) {
@@ -49674,9 +51207,9 @@ struct App {
         const auto part_index = selected->part;
         const auto& part = scene.parts[part_index];
         if (!part.vertex_count) return;
-        Vec lo = scene.bind_positions[part.first_vertex], hi = lo;
+        Vec lo = scene.bind_position(part.first_vertex), hi = lo;
         for (std::size_t i = part.first_vertex; i < part.first_vertex + part.vertex_count; ++i) {
-            const auto& point = scene.bind_positions[i];
+            const auto& point = scene.bind_position(i);
             for (std::size_t axis = 0; axis < point.size(); ++axis) {
                 lo[axis] = std::min(lo[axis], point[axis]);
                 hi[axis] = std::max(hi[axis], point[axis]);
@@ -50523,11 +52056,11 @@ struct App {
         update_body_detail();
     }
     void restore_bind_vertices() {
-        for (std::size_t i = 0; i < scene.bind_positions.size(); ++i) {
-            const auto& p = scene.bind_positions[i];
+        for (std::size_t i = scene.bind_begin; i < scene.bind_begin+scene.bind_positions.size(); ++i) {
+            const auto& p = scene.bind_position(i);
             auto& vertex = scene.vertices[i];
             vertex.x = p[0]; vertex.y = p[1]; vertex.z = p[2];
-            vertex.normal = scene.bind_normals[i];
+            vertex.normal = scene.bind_normal(i);
         }
     }
     void clear_animation() {
@@ -50996,7 +52529,7 @@ int run(HINSTANCE instance) {
             "     --game PC_PACK_ROOT --campaign-test --hidden --frames 2 checks the complete campaign.\n"
             "       --campaign-chapters SCRIPT[,SCRIPT...] limits it to those chapters (default: all).\n"
             "     --game PC_PACK_ROOT --menu-test --hidden --frames 2 checks menus through pause and resume.\n"
-            "     --play-probe --play-probe-benchmark --renderer vulkan --bench-1080 measures a hidden mission route.\n"
+            "     --play-probe --play-probe-benchmark --renderer vulkan --bench-1080 measures a 1080p mission route (default 720p, --hidden optional).\n"
             "     --hd-ui-art [--ui-art-dir DIRECTORY] enables local PNG artwork. --ui-art-catalog lists texture keys.\n"
             "     --renderer d3d9|vulkan  --benchmark (with --hidden and --frames)\n"
             "     Vulkan graphics: F10 in city or --msaa 1|2|4|8 [--vsync].\n"
@@ -51126,6 +52659,10 @@ int run(HINSTANCE instance) {
         if (!GetClientRect(window,&client)) fail("GetClientRect failed");
         app.layout(client.right,client.bottom);
         app.restore_window_mode();
+        if ((options.frontend_benchmark || options.play_probe_benchmark) &&
+            !app.set_display_size(options.benchmark_1080 ? kDisplay1080Width : kDisplay720Width,
+                                  options.benchmark_1080 ? kDisplay1080Height : kDisplay720Height))
+            fail("Could not size the benchmark window");
         if (options.game_menu) app.mods.start(options.mods_dir,app.options.remaster_edition?"remaster":"original",options.hidden,options.no_mods); // MODS: saved edition
         if (app.frontend && !options.hidden) app.mods_catalog_start();
         app.configure_ui_art();
@@ -51147,6 +52684,12 @@ int run(HINSTANCE instance) {
         app.reset_catalog();
         if (app.frontend && !app.mods.draft.entries.empty()) app.mods_refresh(); // MODS: text and fonts
         app.reset_skins();
+#if OPENUSM_REMASTER
+        // Set up GDI+, fonts and the reusable destination before the first
+        // menu transition. Keep the classic frontend on its own path.
+        if (app.frontend && app.ui_new(App::Part::Menus))
+            app.remaster_paint().begin(app.width,app.height);
+#endif
         if (!options.hidden && (options.frontend_benchmark || options.play_probe_benchmark))
             ShowWindow(window,SW_SHOWNOACTIVATE);
         if (options.frontend_benchmark) {
@@ -51165,9 +52708,12 @@ int run(HINSTANCE instance) {
             app.unlock_open();
             auto& gallery=*app.frontend->unlock;
             gallery.screen=unlock_ui::UnlockScreen::Costumes;
-            const auto position=app.city->hero.body.position;
-            const auto health=app.city->hero.health;
+#if OPENUSM_REMASTER
+            std::vector<std::uint8_t> emblem_pixels;
+#endif
             for (bool emblem : {true,false}) {
+                const auto position=app.city->hero.body.position;
+                const auto health=app.city->hero.health;
                 auto& at=gallery.costume_wheel.at;
                 const auto it=std::find_if(gallery.outfits.begin(),gallery.outfits.end(),[&](const auto& item){
                     return item.hero=="venom" && item.id.empty() && item.emblem==emblem;
@@ -51183,6 +52729,21 @@ int run(HINSTANCE instance) {
                     hero.body.position!=position || hero.health!=health ||
                     openusm::mods::pack_key(std::filesystem::path(hero.model.parts.front().pack).filename().u8string())!=
                     (emblem?"venom_spider":"venom")) fail("Venom outfit did not reach player");
+#if OPENUSM_REMASTER
+                if (app.ui_new(App::Part::Hero)) {
+                    const auto* head=app.remaster_portrait(app.city->hero_gauge,false);
+                    if (!head || (!emblem && emblem_pixels==head->rgba)) fail("Wrong Remaster Venom portrait");
+                    if (emblem) emblem_pixels=head->rgba;
+                    if (!capture_file.empty()) {
+                        auto target=std::filesystem::path(capture_file);
+                        target.replace_filename(target.stem().wstring()+(emblem?L"-emblem":L"-classic")+target.extension().wstring());
+                        app.frontend->page=FrontPage::Main;
+                        for (int i=0;i<400 && (i<16 || app.city->stream_job.job || app.city_fade());++i) { app.render({}); Sleep(6); }
+                        if (!app.render(target.wstring()) || !app.remaster_sink.view.hero ||
+                            app.remaster_sink.view.hero->portrait!=head) fail("Could not present Venom costume");
+                    }
+                }
+#endif
             }
             std::puts("VENOM_SUITS_TEST equipped=2 preview=2 health=ok position=ok");
             DestroyWindow(window); UnregisterClassW(class_name,instance); return 0;
@@ -51429,6 +52990,26 @@ int run(HINSTANCE instance) {
         }
         if (options.city_test) {
             auto& walk = *app.city;
+#ifdef OPENUSM_HAS_VULKAN
+            {
+                Scene sample;
+                sample.textures.resize(8);
+                auto& wall = sample.batches.emplace_back();
+                wall.shader_name = "usbuildingglass";
+                wall.translucent = true;
+                wall.texture_index = 0;
+                wall.time_textures[2] = 1;
+                wall.window_textures[1] = 2;
+                wall.diffuse_frames = {3,4};
+                wall.window_frames = {5,6};
+                auto& sprite = sample.batches.emplace_back();
+                sprite.texture_index = 7;
+                sprite.translucent = true;
+                const auto flags = scene_material_mipmaps(sample);
+                if (flags != std::vector<bool>{true,true,true,true,true,true,true,false})
+                    fail("Building mip selection missed a facade frame or included a sprite");
+            }
+#endif
             if (app.audio.ready()) {
                 if (!app.audio.playing(AudioLayer::Music) || !app.audio.playing(AudioLayer::Ambience) ||
                     app.audio.decoded() < 3 || !app.audio.submitted_audible())
@@ -51953,6 +53534,19 @@ int run(HINSTANCE instance) {
                 walk.hero.body = saved_hero_body;
             }
             auto ability = walk.hero.body;
+            {
+                // Check the loaded profile and the same HP path used on a real landing.
+                auto actor = std::make_unique<CityFighter>();
+                const float amount = walk.jump_profile.fall_damage(80.0f);
+                actor->unhurt = true;
+                if (!app.damage_hero_hp(*actor,amount).refused || actor->health != 100)
+                    fail("Fall damage ignored invulnerability");
+                actor->unhurt = false;
+                app.damage_hero_hp(*actor,amount);
+                std::printf("CITY_FALL_TEST venom=%d height=80 amount=%.2f health=%d\n",
+                            walk.venom,static_cast<double>(amount),actor->health);
+                if (actor->health != (walk.venom ? 100 : 80)) fail("Unexpected hero damage for an 80 m fall");
+            }
             if (walk.venom) {
                 // The ambient test may end on a taxi. The isolated leap
                 // below steps only against the authored static surface.
@@ -52085,21 +53679,29 @@ int run(HINSTANCE instance) {
                 // from the original roofs once no_swing_timer > 0.2 s and the
                 // swing attaches (0x47DA60). No fallback anchor exists.
                 {
-                    // From the street the button is jump type 9 (to_swing).
+                    // As in the airborne check, find an actual building
+                    // from the street before expecting jump type 9.
                     auto street = ability;
                     openusm::world::TraversalInput tap;
-                    tap.forward = aim;
+                    tap.floor_offset = -walk.hero.origin_y;
                     tap.ability = true;
                     tap.jump_profile = &walk.jump_profile;
                     tap.swing = &walk.swing_params;
-                    street.grounded = true;
-                    street.web_held = false;
-                    street.step_traversal(walk.collision(),tap,step);
+                    for (int heading = 0; heading < 8; ++heading) {
+                        const float yaw = app.yaw+static_cast<float>(heading)*0.7853982f;
+                        tap.forward = {-std::sin(yaw),0,-std::cos(yaw)};
+                        street = ability;
+                        street.grounded = true;
+                        street.web_held = false;
+                        street.step_traversal(walk.collision(),tap,step);
+                        if (street.profiled_jump && !street.grounded) break;
+                    }
                     std::printf("CITY_WEB_TO_SWING jump_type=%d vy=%.3f forward=%.3f height_row=%.3f\n",
                         static_cast<int>(street.jump_type),static_cast<double>(street.vertical_speed),
-                        static_cast<double>(dot(street.momentum,aim)),
+                        static_cast<double>(dot(street.momentum,tap.forward)),
                         static_cast<double>(walk.jump_profile.type_height[9]));
-                    if (street.jump_type != static_cast<std::uint8_t>(openusm::world::jump::JumpType::ToSwing))
+                    if (street.grounded || !street.profiled_jump ||
+                        street.jump_type != static_cast<std::uint8_t>(openusm::world::jump::JumpType::ToSwing))
                         fail("City web button from the street is not the to_swing jump");
                 }
                 int launch_heading = 0;
@@ -52567,7 +54169,7 @@ int run(HINSTANCE instance) {
                 // A GANG_SKIN_BASE thug's web categories, for the wrap fixtures.
                 wb::WebVictimCategories thug;
                 thug.tie = thug.punch = thug.kick = thug.grab = thug.yank = thug.pole = true;
-                const auto start_tie = [&](bool thug_victim, bool hold = false) {
+                const auto start_tie = [&](bool thug_victim, bool hold = false, bool fast_grab = false) {
                     walk.hero = hero_before_web_strikes;
                     walk.rival = rival_before_web_strikes;
                     walk.rival.brain.reset();  // a passive victim: his AI would back off
@@ -52578,7 +54180,10 @@ int run(HINSTANCE instance) {
                     }
                     walk.web_attack_held = hold;
                     walk.web_hold_time = 0;
-                    tick_combat(CityAttack::Special);
+                    if (fast_grab) {
+                        walk.stick_pressed = true;
+                        app.step_city_combat(step,{},true);
+                    } else tick_combat(CityAttack::Special);
                     if (walk.hero.action != CityMotion::WebShot || walk.hero.combo_category != wb::kFdWebTie)
                         fail("The web button did not pick the retail Fd_Web_Tie");
                 };
@@ -52712,12 +54317,10 @@ int run(HINSTANCE instance) {
                 walk.web_attack_held = false;
                 if (!yanked) fail("A held web pulled back in the tie window did not pick Fd_Web_Yank");
                 std::puts("CITY_WEB_YANK held=1 direction=away move=Fd_Web_Yank clip=usmwebpull");
-                // The grab button in the tie window: Fd_Web_Grab (usmwebgrb).
-                start_tie(true);
-                for (int i = 0; i < 12; ++i) tick_combat();
+                // A physical grapple tap during the zip grace period must link
+                // to the tie, not replace it with a standalone grab.
+                start_tie(true,false,true);
                 const int before_grab = walk.rival.health;
-                walk.grab_pressed = true;
-                tick_combat();
                 wait_for_chain();
                 if (walk.hero.motion != CityMotion::WebThrow || walk.hero.combo_category != wb::kFdWebGrab)
                     fail("The grab button in the tie window did not pick Fd_Web_Grab");

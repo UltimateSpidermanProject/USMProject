@@ -6,6 +6,7 @@
     std::uint64_t light_known = ~std::uint64_t{0}, light_signature = 0, light_revision = 0;
     std::vector<openusm::render::Surface> light_surfaces;             // by batch
     std::vector<std::pair<std::uint32_t,std::uint32_t>> light_first;  // first index -> batch
+    std::vector<std::size_t> light_body;  // first solid batch per part, for traffic visibility
     std::vector<openusm::render::Draw> light_solid;
     std::vector<openusm::render::PointLight> light_lamps;
 
@@ -76,6 +77,8 @@
         if (options.picture_scale) return static_cast<float>(std::clamp(options.picture_scale,50u,100u))/100.0f;
         // Automatic: as many pixels as a mid-range card lights in a 60 Hz frame.
         const float window_pixels = std::max(1.0f,static_cast<float>(width)*static_cast<float>(height));
+        const auto target = options.resources[resource_settings::AutoHeight];
+        if (target && height) return std::clamp(static_cast<float>(target)/static_cast<float>(height),0.5f,1.0f);
         const float budget = picture_level() > 1 ? 1.55e6f : 1.8e6f;
         return std::clamp(std::sqrt(budget/window_pixels),0.5f,1.0f);
     }
@@ -222,6 +225,7 @@
         light_find_lamps(source,out.street,out.posts,trace);
     }
     void light_index_scene() {
+        const CostSpan light_cost("light_index");
         if (light_known == light_scene && light_surfaces.size() == scene.batches.size()) return;
         light_known = light_scene;
         // The scene builder appends the actor and traffic batches after the
@@ -237,6 +241,7 @@
             if (g_trace_assets) std::printf("CITY_LIGHT_INDEX static=%zu total=%zu\n",light_surfaces.size(),scene.batches.size());
         } else light_surfaces.clear();
         light_first.clear();
+        light_body.assign(scene.parts.size(),scene.batches.size());
         light_surfaces.reserve(scene.batches.size());
         light_first.reserve(scene.batches.size());
         std::map<std::string,std::size_t> shaders;
@@ -244,6 +249,8 @@
             const auto& batch = scene.batches[i];
             if (i >= light_surfaces.size()) light_surfaces.push_back(light_surface(batch));
             if (batch.count) light_first.emplace_back(static_cast<std::uint32_t>(batch.first),static_cast<std::uint32_t>(i));
+            if (batch.count && batch.part < light_body.size() && !batch.additive && !batch.translucent &&
+                !batch.damage_of && light_body[batch.part] == scene.batches.size()) light_body[batch.part] = i;
             if (g_trace_assets && city) shaders[batch.shader_name.empty() ? "-" : batch.shader_name] += batch.count/3;
         }
         if (!std::is_sorted(light_first.begin(),light_first.end())) std::sort(light_first.begin(),light_first.end());
@@ -256,6 +263,27 @@
                 std::printf("\n");
             }
             if (!indexed) light_find_lamps(scene,light_street,light_posts,g_trace_assets);
+            // S04 can build the opening arena synchronously without a streamed
+            // lighting index. Keep just the district prefix for the tank, cast
+            // and phase changes. Both lamp passes ignore dynamic vertices.
+            if (!indexed && !city->chapter_lights && city->campaign && city->campaign->chapter &&
+                std::string_view(city->campaign->chapter->script) == "s04_rhino_beatdown" &&
+                city->static_mark.live == &scene && city_static_kept(*city)) {
+                const auto count = city->static_mark.sizes[4];
+                if (count && count <= light_surfaces.size() &&
+                    std::none_of(scene.batches.begin()+static_cast<std::ptrdiff_t>(count),scene.batches.end(),
+                                 [&](const Batch& b) { return b.part >= scene.parts.size() || scene.parts[b.part].static_vertices; })) {
+                    auto saved = std::make_unique<CityLightIndex>();
+                    saved->surfaces.assign(light_surfaces.begin(),light_surfaces.begin()+static_cast<std::ptrdiff_t>(count));
+                    saved->lamps = beam_lamps;
+                    saved->street = light_street;
+                    saved->posts = light_posts;
+                    city->chapter_lights = std::move(saved);
+                    if (g_trace_assets || std::getenv("OPENUSM_TEST_CPU_TRACE"))
+                        std::printf("S04_LIGHT_PREFIX static=%zu total=%zu lamps=%zu street=%zu\n",
+                                    count,scene.batches.size(),beam_lamps.size(),light_street.size());
+                }
+            }
             if (static bool said = false; !said && std::getenv("OPENUSM_MATERIALS")) {  // what glows, blends or is water
                 said = true;
                 std::map<std::string,std::array<float,5>> kinds;
@@ -418,6 +446,9 @@
         }
         out.rim = body_rim(kRimRemaster);
         out.scale = picture_scale();
+        out.volumetric_fog = options.resources[resource_settings::VolumetricFog] != 0;
+        out.shadow_blur = options.resources[resource_settings::ShadowBlur] != 0;
+        out.full_bloom = options.resources[resource_settings::FullBloom] != 0;
         out.automatic_scale = !options.picture_scale && render_stages::on(render_stages::Budget) &&
             !render_stages::FixedIgcFrame::current &&
             (!options.hidden || options.frontend_benchmark || options.play_probe_benchmark);

@@ -44,7 +44,8 @@ public:
                                                std::size_t extra_vertices, std::size_t extra_indices);
     // Uploads keyed images the next scene will use, up to `budget` bytes per
     // call (at least one image). True once every one of them is resident.
-    bool upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget);
+    void release_game_scene();
+    bool upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget, std::size_t max_images = 48);
     std::optional<std::array<unsigned char,16>> nvidia_uuid() const;
     struct AdapterInfo { std::uint32_t vendor = 0, device = 0, driver = 0; };
     AdapterInfo adapter_info() const;
@@ -75,12 +76,13 @@ public:
     bool rays_available() const;
     // HDR10 output: the screen offers it, and whether to use it.
     bool hdr_available() const;
+    bool prepare_surface(std::uint32_t width, std::uint32_t height);
     void set_hdr(bool on);
     void set_overlay(const format::DdsImage& image);
     // Small pictures over the overlay (a tip, a question): painted once, they
     // appear and leave by their pose alone. `x`, `y`, `w`, `h` in shares of the window.
     // The first kUnderFade of them go dark with the picture, the rest do not.
-    static constexpr std::size_t kCards = 8, kUnderFade = 5;
+    static constexpr std::size_t kCards = 9, kUnderFade = 6;
     struct CardPose { float x = 0, y = 0, w = 0, h = 0, alpha = 0, dim = 0; };  // dim: how dark everything behind gets
     void set_card(std::size_t card, const format::DdsImage& image);
     void set_card_pose(std::size_t card, const CardPose& pose);

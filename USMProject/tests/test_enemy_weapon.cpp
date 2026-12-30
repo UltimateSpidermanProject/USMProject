@@ -103,6 +103,54 @@ OPENUSM_TEST(EnemyWeapon, a_loop_gun_fires_until_it_is_released) {
     for (int i = 0; i < 60; ++i) CHECK_TRUE(single.tick(gun, 1.0f / 60.0f) == GunState::Result::kNothing);
 }
 
+OPENUSM_TEST(EnemyWeapon, the_stream_has_one_direction_until_release_and_one_shot_per_tick) {
+    GunData gun;
+    gun.flags = GunData::kLoopMuzzle;
+    gun.rate = 0.075f;
+    GunState state(gun);
+    RetailRand rand{7};
+    const Vec3 front{0,0,1}, side{1,0,0};
+    CHECK_TRUE(state.trigger(gun) == GunState::Result::kFire);
+    CHECK_TRUE(state.burst_aim(GunImpact::Flame,front,rand) == front);
+    CHECK_TRUE(state.tick(gun,0.08f) == GunState::Result::kFire);
+    CHECK_TRUE(state.trigger(gun) == GunState::Result::kNothing);
+    CHECK_TRUE(state.burst_aim(GunImpact::Flame,side,rand) == front);
+    CHECK_TRUE(state.release());
+    CHECK_TRUE(state.trigger(gun) == GunState::Result::kFire);
+    CHECK_TRUE(state.burst_aim(GunImpact::Flame,side,rand) == side);
+}
+
+OPENUSM_TEST(EnemyWeapon, a_street_pistol_can_miss_at_eight_metres_without_losing_point_blank_hits) {
+    RetailRand rand{71};
+    GunState state;
+    const Vec3 aim{0,0,1};
+    int hits = 0;
+    for (int i=0; i<500; ++i) {
+        const auto ray = state.burst_aim(GunImpact::SmallArms,aim,rand);
+        CHECK_TRUE(near(length(ray),1.0f));
+        const Vec3 end{ray[0]*16,1,ray[2]*16};
+        CHECK_TRUE(segment_hits_capsule({0,1,0},end,{0,0,2},1.8f,0.36f).has_value());
+        if (segment_hits_capsule({0,1,0},end,{0,0,8},1.8f,0.36f)) ++hits;
+    }
+    CHECK_TRUE(hits > 180 && hits < 330);
+    CHECK_TRUE(state.burst_aim(GunImpact::Heavy,aim,rand) == aim);
+}
+
+OPENUSM_TEST(EnemyWeapon, the_flame_damage_window_does_not_block_other_damage) {
+    for (int fps : {30,60,120}) {
+        HeroGunResponse hero;
+        int burns=0;
+        for (int frame=0;frame<fps;++frame) {
+            hero.advance(1.0f/static_cast<float>(fps));
+            if (hero.takes(GunImpact::Flame)) ++burns;
+            CHECK_TRUE(!hero.takes(GunImpact::Flame));
+            CHECK_TRUE(hero.takes(GunImpact::SmallArms));
+            CHECK_TRUE(hero.takes(GunImpact::Heavy));
+        }
+        CHECK_EQ(burns,3);
+    }
+}
+
 OPENUSM_TEST(EnemyWeapon, spread_stays_inside_half_the_cone) {
     openusm::world::combo::RetailRand rand{7};
     const Vec3 aim{0, 0, 1};
@@ -175,6 +223,7 @@ OPENUSM_TEST(EnemyWeaponCorpus, items_decode_to_the_values_read_by_hand) {
     int read = 0;
     for (const Row& r : std::initializer_list<Row>{
              {"S02_SHOCKER_PACK", "cop_pistol", WeaponKind::kGun, 2.5f, -1},
+             {"CITY_SKINHEAD_GANG", "skins_flamethrower", WeaponKind::kGun, 8.0f, -1},
              {"CITY_MERC_GANG", "merc_24mmAR", WeaponKind::kGun, 2.5f, 20},
              {"PK_V03_THROW_DOWN", "SABLE_MERCSHOTGUN", WeaponKind::kGun, 2.0f, 8},
              {"PK_V03_THROW_DOWN", "SABLE_MERCGRENADELAUNCHER", WeaponKind::kProjectile, 15.0f, 0}}) {
@@ -190,6 +239,14 @@ OPENUSM_TEST(EnemyWeaponCorpus, items_decode_to_the_values_read_by_hand) {
             CHECK_TRUE(data.has_value());
             if (!data) continue;
             ++read;
+            if (row.name_hash == retail_hash("skins_flamethrower")) {
+                CHECK_TRUE(gun_impact(data->gun,row.name_hash,true) == GunImpact::Flame);
+                CHECK_TRUE(near(data->gun.rate,0.075f));
+                CHECK_TRUE((data->gun.flags & GunData::kLoopMuzzle)!=0);
+            } else if (row.name_hash == retail_hash("cop_pistol") || row.name_hash == retail_hash("merc_24mmAR")) {
+                CHECK_TRUE(gun_impact(data->gun,row.name_hash,false) == GunImpact::SmallArms);
+                CHECK_TRUE(gun_impact(data->gun,row.name_hash,true) == GunImpact::Heavy);
+            }
             std::printf("    %s kind=%d damage=%.2f clip=%d spread=%.4f speed=%.1f\n", r.item, static_cast<int>(data->kind),
                         static_cast<double>(data->kind == WeaponKind::kGun ? data->gun.damage : static_cast<float>(data->projectile.damage)),
                         data->gun.clip_size, static_cast<double>(data->gun.spread), static_cast<double>(data->gun.bullet_speed));

@@ -10,7 +10,7 @@
     std::array<float,2> remaster_spread{};
     std::vector<openusm::remaster::MiniPin> remaster_pins, remaster_pins_drawn;  // remaster_map.inl
     std::wstring remaster_hud_key, remaster_front_key;
-    std::vector<std::uint8_t> remaster_map_drawn, remaster_marks_drawn;
+    bool remaster_map_dirty = false;
     std::vector<openusm::remaster::Zone> remaster_zones;
     std::map<std::string,RmImage> remaster_pictures;  // gallery pictures by panel quad
     openusm::remaster::Painter::Skyline menu_skyline;
@@ -111,7 +111,8 @@
 
     // ----- pictures ---------------------------------------------------------
     // Straight-alpha `src` over `dst` at (x, y).
-    static void remaster_blend(RmImage& dst, const RmImage& src, int x, int y) {
+    static void remaster_blend(RmImage& dst, const RmImage& src, int x, int y,
+                               const std::uint8_t* exposure = nullptr) {
         const int x0 = std::max(0,-x), y0 = std::max(0,-y);
         const int x1 = std::min(static_cast<int>(src.width),static_cast<int>(dst.width)-x);
         const int y1 = std::min(static_cast<int>(src.height),static_cast<int>(dst.height)-y);
@@ -121,6 +122,11 @@
             for (int column = x0; column < x1; ++column, s += 4, d += 4) {
                 const unsigned sa = s[3];
                 if (!sa) continue;
+                if (exposure && sa == 255) {
+                    for (int c=0;c<3;++c) d[c] = exposure[s[c]];
+                    d[3] = 255;
+                    continue;
+                }
                 if (sa == 255 || !d[3]) { std::memcpy(d,s,4); continue; }
                 const unsigned keep = d[3]*(255-sa)/255, a = sa+keep;
                 for (int c = 0; c < 3; ++c) d[c] = static_cast<std::uint8_t>((s[c]*sa+d[c]*keep)/a);
@@ -128,19 +134,35 @@
             }
         }
     }
-    static RmImage remaster_crop(const RmImage& image, float left, float top, float right, float bottom) {
+    // Reuse the actual cropped map as its comparison image. No fresh zeroed
+    // vectors or second full copy of both layers every time a pin moves.
+    static bool remaster_crop_into(RmImage& out, const RmImage& image, float left, float top, float right, float bottom) {
         const auto x0 = static_cast<std::size_t>(std::clamp(left,0.0f,static_cast<float>(image.width)));
         const auto y0 = static_cast<std::size_t>(std::clamp(top,0.0f,static_cast<float>(image.height)));
         const auto x1 = static_cast<std::size_t>(std::clamp(std::ceil(right),0.0f,static_cast<float>(image.width)));
         const auto y1 = static_cast<std::size_t>(std::clamp(std::ceil(bottom),0.0f,static_cast<float>(image.height)));
-        RmImage out;
-        if (x0 >= x1 || y0 >= y1) return out;
+        if (x0 >= x1 || y0 >= y1) {
+            const bool changed = !out.rgba.empty();
+            out = {};
+            return changed;
+        }
+        bool changed = out.width != x1-x0 || out.height != y1-y0;
         out.width = static_cast<std::uint32_t>(x1-x0);
         out.height = static_cast<std::uint32_t>(y1-y0);
         out.row_stride = (x1-x0)*4;
         out.rgba.resize(out.row_stride*(y1-y0));
-        for (auto row = y0; row < y1; ++row)
-            std::memcpy(out.rgba.data()+(row-y0)*out.row_stride,image.rgba.data()+row*image.row_stride+x0*4,out.row_stride);
+        for (auto row = y0; row < y1; ++row) {
+            auto* dst = out.rgba.data()+(row-y0)*out.row_stride;
+            const auto* src = image.rgba.data()+row*image.row_stride+x0*4;
+            if (!changed && !std::memcmp(dst,src,out.row_stride)) continue;
+            changed = true;
+            std::memcpy(dst,src,out.row_stride);
+        }
+        return changed;
+    }
+    static RmImage remaster_crop(const RmImage& image, float left, float top, float right, float bottom) {
+        RmImage out;
+        remaster_crop_into(out,image,left,top,right,bottom);
         return out;
     }
     static RmImage remaster_trim(const RmImage& image) {
@@ -204,9 +226,18 @@
     // below the crown and how far aside, from where, and which part of the
     // body is the bust (metres around the head; 0 = all), by eye.
     struct HeadLook { std::string_view file; float zoom, drop, side, yaw, bust; };
-    RmImage remaster_head(const char* file, bool boss, const HeadLook* wanted = nullptr) const {
-        const auto model = load_unlock_model(std::filesystem::absolute(options.city_root).lexically_normal(),file,options.texture_mode);
-        const auto& body = model->scene;
+    RmImage remaster_head(const char* file, bool boss, const HeadLook* wanted = nullptr,
+                          const CityFighter* wearer = nullptr) const {
+        UnlockModel bust;
+        if (wearer) {
+            // Use the model already in the world, including replaced meshes and
+            // textures. The city keeps its idle pose separately from the model.
+            bust.scene = wearer->model;
+            bust.scene.animation = wearer->clips[static_cast<std::size_t>(CityMotion::Idle)];
+        } else {
+            bust = *load_unlock_model(std::filesystem::absolute(options.city_root).lexically_normal(),file,options.texture_mode);
+        }
+        const auto& body = bust.scene;
         std::vector<std::array<float,3>> points = body.bind_positions;
         std::array<float,3> head{0,-1e9f,0};
         const float metre = 1/std::max(static_cast<float>(body.scale),1e-4f);
@@ -229,6 +260,9 @@
             {"sable",1.5f,0,0,0.5f,0},{"wolverine",1.4f,0,0,0.5f,0},{"electro_suit",1.6f,0,0,0.5f,0},{"electro_nosuit",1.6f,0,0,0.5f,0},{"carnage",0.9f,0,0,0.5f,0}};
         HeadLook look{{},1,0,0,0.5f,0};
         for (const auto& known : looks) if (known.file == file) look = known;
+        // The playable Venom crouches much closer to the camera than his
+        // gallery rig. Include the emblem below his jaw in the HUD crop.
+        if (wearer && wearer->venom) look = {"venom_viewer",0.49f,-0.32f,-0.12f,0.25f,0.0f};
         if (wanted) look = *wanted;
         const float half = (crown-head[1])*1.5f/look.zoom;
         crown -= look.drop*half;
@@ -236,7 +270,6 @@
         shot.yaw = boss ? look.yaw : -look.yaw;
         shot.target = {head[0]+std::cos(shot.yaw)*look.side*half,crown-half*0.95f,head[2]+std::sin(shot.yaw)*look.side*half};
         shot.distance = half/std::tan(shot.fov_y*0.5f);
-        auto bust = *model;
         if (look.bust > 0) {
             auto& indices = bust.scene.indices;
             // Around the head as the camera sees it: what stands further behind
@@ -270,15 +303,34 @@
     const RmImage* remaster_portrait(const HudPanel& gauge, bool boss) {
         if (const auto* icon=mods_portrait(gauge)) return icon; // MODS: gauge overrides before cached heads
         const auto* file = remaster_character(gauge.art_id);
-        // S01's gauge is the Peter one too, but he wears his hood there.
-        if (file && !boss && city && city->hooded) file = "peter_hooded_viewer";
-        const auto key = std::string(boss ? "boss/" : "hero/")+(file ? std::string(file) : gauge.art_id);
+        // All six Spider-Man suits share one gauge. A saved selection can
+        // differ from the model during a scripted swap or a deferred equip.
+        // Keep allies and bosses on their own viewer models.
+        const CityFighter* wearer = nullptr;
+        if (file && !boss && city && &gauge == &city->hero_gauge) {
+            if (city->hooded) file = "peter_hooded_viewer";
+            if (!city->hero.model.vertices.empty()) {
+                const auto mesh = city->hero.model.mesh_hash;
+                const auto* suit = costume_bank(mesh);
+                if (mesh == openusm::retail_hash("peter_hooded")) file = "peter_hooded_viewer";
+                else if (mesh == openusm::retail_hash("peter_parker")) file = "peter_parker_viewer";
+                else if (suit && suit->base_hash == kClassicSpiderMan) file = "ultimate_spiderman_vwr";
+                // Preserve the original portrait for stock classic and story
+                // models. Use the equipped geometry for alternate outfits and
+                // texture/model mods, even when the replacement kept its ID.
+                const auto materials = openusm::mods::snapshot();
+                const bool alternate = mesh != kClassicSpiderMan && mesh != kVenom && (suit || !city->peter_gauge);
+                if (alternate || materials->textures || !materials->packs.empty()) wearer = &city->hero;
+            }
+        }
+        auto key = std::string(boss ? "boss/" : "hero/")+(file ? std::string(file) : gauge.art_id);
+        if (wearer) key += "/" + std::to_string(wearer->model.mesh_hash);
         auto found = remaster_pictures.find(key);
         if (found == remaster_pictures.end()) {
             const auto started = GetTickCount64();
             RmImage image;
             if (file) try {
-                image = remaster_trim(remaster_head(file,boss));
+                image = remaster_trim(remaster_head(file,boss,nullptr,wearer));
             } catch (const std::exception& error) {
                 std::printf("REMASTER_PORTRAIT %s unavailable: %s\n",file,error.what());
             }
@@ -353,7 +405,9 @@
         return &sink;
     }
     // The retail map drawn on its own canvas, then cut to its window.
+    unsigned compared_minimaps = 0;
     std::size_t remaster_minimap(std::optional<float> slide) {
+        const CostSpan mm_cost("minimap");
         if (slide) return 0;
         const auto& walk = *city;
         const auto* hole = walk.minimap_frame.find("map_frame_map_placeholder");
@@ -375,9 +429,26 @@
         const auto tiles = draw_hud_minimap(canvas,walk,yaw,pitch,std::nullopt,minimap_cache,ui_art.map_art_generation);
         canvas.map_marks = nullptr;
         remaster_pins = remaster_mini_pins(told,{v[0].x,v[0].y,v[3].x,v[3].y});
-        remaster_map = remaster_crop(canvas.finish(),v[0].x*scale,v[0].y*scale,v[3].x*scale,v[3].y*scale);
-        remaster_marks = remaster_crop(marks.finish(),minimap_crop.left*scale,minimap_crop.top*scale,
-                                       minimap_crop.right*scale,minimap_crop.bottom*scale);
+        remaster_map_dirty |= remaster_crop_into(remaster_map,canvas.finish(),v[0].x*scale,v[0].y*scale,v[3].x*scale,v[3].y*scale);
+        remaster_map_dirty |= remaster_crop_into(remaster_marks,marks.finish(),minimap_crop.left*scale,minimap_crop.top*scale,
+                                                  minimap_crop.right*scale,minimap_crop.bottom*scale);
+        static const bool verify = std::getenv("USMPROJECT_VERIFY_MINIMAP") != nullptr;
+        if ((verify || (options.interfaces_test && compared_minimaps < 3)) && minimap_cache && tiles) {
+            HudCanvas reference(HudCanvas::width,scale), reference_marks(HudCanvas::width,scale);
+            reference.set_ui_art(ui_art);
+            reference_marks.set_ui_art(ui_art);
+            reference.over = &reference_marks;
+            std::vector<HudCanvas::MapMark> original;
+            reference.map_marks = &original;
+            const auto sampled = draw_hud_minimap(reference,walk,yaw,pitch);
+            const auto base = remaster_crop(reference.finish(),v[0].x*scale,v[0].y*scale,v[3].x*scale,v[3].y*scale);
+            const auto icons = remaster_crop(reference_marks.finish(),minimap_crop.left*scale,minimap_crop.top*scale,
+                                              minimap_crop.right*scale,minimap_crop.bottom*scale);
+            if (sampled != tiles || base.rgba != remaster_map.rgba || icons.rgba != remaster_marks.rgba ||
+                !(remaster_pins == remaster_mini_pins(original,{v[0].x,v[0].y,v[3].x,v[3].y})))
+                fail("Minimap cache changed the rendered map or pins");
+            std::printf("MINIMAP_MATCH pass=%u tiles=%zu\n",++compared_minimaps,tiles);
+        }
         remaster_spread = {past/(v[3].x-v[0].x),past/(v[3].y-v[0].y)};
         remaster_map_shown = !remaster_map.rgba.empty();
         return tiles;
@@ -422,23 +493,31 @@
         RemasterKey key;
         page_view.room_for_boss |= page_view.boss.has_value();
         key.add(static_cast<int>(page_view.room_for_boss)).add(page_view.retail_above).add(page_view.retail_map);
-        if (page_view.objective) key.add(page_view.objective->title).add(page_view.objective->body);
+        if (page_view.objective) key.add(page_view.objective->title).add(page_view.objective->body).add(page_view.objective->extra);
         key.add(L"|");
-        if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival);
-        if (const auto& chase = page_view.chase)
-            key.add(L"chase").add(chase->progress).add(chase->reveal)
-                .add(static_cast<int>(chase->hero)).add(chase->hero_portrait).add(chase->target_portrait);
+        if (page_view.chase) key.add(L"chase");
+        else if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival);
         key.add(page_view.subtitle).add(page_view.timer).add(page_view.score).add(page_view.alert).add(width).add(height);
         key.add(static_cast<int>(prompt_layout));
         if (key.s != remaster_hud_key || !remaster_hud_up) {
-            auto& paint = remaster_paint();
-            paint.begin(width,height);
-            auto words = page_view;
-            words.hero.reset();
-            words.boss.reset();
-            words.third.reset();
-            paint.hud(words);
-            upload_overlay(paint.finish());
+            const CostSpan paint_cost("hud_words");
+            // Painter::hud(..., false) omits the chase. Do not allocate,
+            // clear, convert and upload a window full of transparent pixels.
+            hud_without_overlay = !page_view.objective && (page_view.chase || !page_view.track) &&
+                page_view.subtitle.empty() && page_view.timer.empty() &&
+                page_view.score.empty() && page_view.alert < 0;
+            if (hud_without_overlay) {
+                overlay_fit = OverlayFit::Window;
+            } else {
+                auto& paint = remaster_paint();
+                paint.begin(width,height);
+                auto words = page_view;
+                words.hero.reset();
+                words.boss.reset();
+                words.third.reset();
+                paint.hud(words,false);
+                upload_overlay(paint.finish());
+            }
             remaster_hud_key = key.s;
             remaster_hud_up = true;
         }
@@ -450,6 +529,23 @@
             remaster_place_card(kWidgetCard,canvas.finish(),(static_cast<float>(width)-size[0])/2,(static_cast<float>(height)-size[1])/2,size[0],size[1]);
         }
         using P = rm::Painter;
+        // Only the top strip changes as the chase progresses. Keep the full
+        // overlay cached, including the objective, timer and subtitles.
+        auto& meter = cards[kChaseCard];
+        meter.want = page_view.chase.has_value();
+        if (const auto& chase = page_view.chase) {
+            RemasterKey own;
+            own.add(chase->progress).add(chase->reveal).add(static_cast<int>(chase->hero))
+               .add(chase->hero_portrait).add(chase->target_portrait).add(chase->unknown_quarry).add(width).add(height);
+            if (meter.key != own.s) {
+                meter.key = own.s;
+                rm::Hud strip;
+                strip.chase = chase;
+                // The reveal starts above the layout, visible on taller screens.
+                static_cast<void>(remaster_draw_card(kChaseCard,{620,-96,700,224},
+                                                     [&](P& p) { p.hud(strip); }));
+            }
+        }
         for (const auto which : {kHeroCard,kBossCard,kThirdCard}) {
             const bool boss = which == kBossCard;
             const auto& bar = boss ? page_view.boss : which == kThirdCard ? page_view.third : page_view.hero;
@@ -468,11 +564,9 @@
         auto& map = cards[kMapCard];
         map.want = remaster_map_shown;
         const auto size_key = std::to_wstring(width)+L"x"+std::to_wstring(height);
-        if (remaster_map_shown && (map.key != size_key || remaster_map.rgba != remaster_map_drawn || remaster_marks.rgba != remaster_marks_drawn ||
-                                   !(remaster_pins == remaster_pins_drawn))) {
+        if (remaster_map_shown && (map.key != size_key || remaster_map_dirty || !(remaster_pins == remaster_pins_drawn))) {
             map.key = size_key;
-            remaster_map_drawn = remaster_map.rgba;
-            remaster_marks_drawn = remaster_marks.rgba;
+            remaster_map_dirty = false;
             remaster_pins_drawn = remaster_pins;
             static_cast<void>(remaster_draw_card(kMapCard,{P::kMapX,P::kMapY,P::kMapWidth,P::kMapHeight},
                                                  [&](P& p) { p.minimap(remaster_map,remaster_marks,remaster_spread,remaster_pins); }));
@@ -598,10 +692,10 @@
         case FrontAction::Binding: case FrontAction::ControlsDefault: case FrontAction::ControlsUSMProject:
         case FrontAction::MouseSensitivity: return 2;
         case FrontAction::Msaa: case FrontAction::Vsync: case FrontAction::FpsLimit: case FrontAction::ShowFps:
-        case FrontAction::Resolution: case FrontAction::WindowMode: return 4;
+        case FrontAction::Resolution: case FrontAction::WindowMode: case FrontAction::ResourceDisplay: return 4;
         case FrontAction::RemasterUi: case FrontAction::InterfacePart: case FrontAction::InterfacesDefault:
         case FrontAction::Subtitles: case FrontAction::EnemyMarks: return kInterfacesGroup;
-        case FrontAction::Language: case FrontAction::UnlockAll: return 6;
+        case FrontAction::Language: case FrontAction::UnlockAll: case FrontAction::SwingLimit: return 6;
         default: return 3;
         }
     }
@@ -681,8 +775,8 @@
         }
         return out;
     }
-    std::wstring remaster_help(FrontAction action) const {
-        switch (action) {
+    std::wstring remaster_help(const FrontRow& row) const {
+        switch (row.action) {
         case FrontAction::Sound: return L"Voces, golpes, coches y *ruidos de la ciudad*.";
         case FrontAction::Music: return L"La m\u00fasica de la ciudad y de las misiones. *Se oye al moverla*.";
         case FrontAction::Vibration: return L"El mando *vibra* con los golpes y las ca\u00eddas.";
@@ -692,6 +786,10 @@
         case FrontAction::ControlsDefault: return L"Vuelve a las teclas y a la sensibilidad *del juego original*. No borra tu partida.";
         case FrontAction::MouseSensitivity: return L"Cu\u00e1nto gira la c\u00e1mara al mover el *mouse*. De f\u00e1brica: *50*.";
         case FrontAction::ControlsUSMProject: return L"Teclas pensadas para *teclado y rat\u00f3n*.";
+        case FrontAction::ResourceDisplay:
+        case FrontAction::ResourceImage:
+            return openusm::remaster::sentence(openusm::remaster::latin(
+                openusm::ui::tr_menu(resource_settings::controls[row.value].help)));
         case FrontAction::Picture: return L"Luz, sombras, reflejos y materiales *nuevos*. *Original*: la imagen del juego de 2005.";
         case FrontAction::PictureHdr: return L"Brillos m\u00e1s intensos en monitores *HDR*. Primero activa HDR en *Windows*.";
         case FrontAction::PictureTime: return L"Solo cambia la *imagen* del modo libre. Las misiones conservan *su hora*.";
@@ -717,6 +815,7 @@
         case FrontAction::HdText: return L"Solo para la interfaz original: texto a la *resoluci\u00f3n de tu pantalla*.";
         case FrontAction::Language: return L"El idioma de los men\u00fas, los avisos y los subt\u00edtulos. En una partida ya abierta, los textos de la ciudad cambian *al volver a entrar*.";
         case FrontAction::UnlockAll: return L"Abre *personajes, trajes, portadas, lugares, ilustraciones y misiones*. No toca tu partida: con *No* vuelve a verse tu avance.";
+        case FrontAction::SwingLimit: return L"Limita la velocidad horizontal al balancearte. *Original* conserva la velocidad de tu partida sin añadir un límite.";
         default: return {};
         }
     }
@@ -751,7 +850,7 @@
             const auto& row = page_view.rows[front.selected];
             page_view.help_title = row.label;
             const auto& chosen = rows[front.selected];
-            page_view.help = chosen.action == FrontAction::InterfacePart ? openusm::remaster::kParts[chosen.value].help : remaster_help(chosen.action);
+            page_view.help = chosen.action == FrontAction::InterfacePart ? openusm::remaster::kParts[chosen.value].help : remaster_help(chosen);
             const std::wstring accept = pad ? L"A" : L"Enter";
             page_view.action = row.kind == rm::Row::Kind::Command || row.kind == rm::Row::Kind::Keys ?
                 (row.kind == rm::Row::Kind::Keys ? L"Presiona ["+accept+L"] para cambiar" : L"Presiona ["+accept+L"] para seguir") :
@@ -797,13 +896,30 @@
     }
     // The retail animated skyline while no city is behind the menu.
     void remaster_backdrop(openusm::remaster::Painter& paint) {
-        if (city) return;
-        if (const auto* skyline = remaster_picture(frontend->panel,"mm_bkg_city",2.25f)) paint.menu_skyline(*skyline,menu_skyline);
+        if (city && !menu_settle.active) return;
+        const float scale = menu_city_enabled() ? 2.25f : 1.0f;
+        if (const auto* skyline = remaster_picture(frontend->panel,"mm_bkg_city",scale)) paint.menu_skyline(*skyline,menu_skyline);
         else paint.tint(0xff0b1330u);
     }
 
     void refresh_remaster_front(ULONGLONG now) {
         if (wipe_keeps_overlay()) {
+            // The old page is already on the GPU. Rasterize the static
+            // skyline during the cover, independently of the first layout
+            // and full-size overlay upload. Use the regular image cache and
+            // keep the visible page, hot zones and transition clock intact.
+            if (!frontend->in_game && !city && !menu_city_enabled() &&
+                (frontend->page == FrontPage::Main || frontend->page == FrontPage::Title) &&
+                width >= 16 && height >= 16 &&
+                (menu_skyline.width != width || menu_skyline.height != height)) {
+                if (const auto* skyline = remaster_picture(frontend->panel,"mm_bkg_city",1.0f)) {
+                    auto& paint = remaster_paint();
+                    paint.begin(width,height);
+                    paint.menu_skyline(*skyline,menu_skyline);
+                    if (std::getenv("OPENUSM_TEST_CPU_TRACE"))
+                        std::printf("TEST_SKYLINE_PREPARED width=%u height=%u\n",menu_skyline.width,menu_skyline.height);
+                }
+            }
             front_canvas_tick = now;
             return;
         }
@@ -817,7 +933,7 @@
         namespace rm = openusm::remaster;
         auto& front = *frontend;
         RemasterKey key;
-        key.add(static_cast<int>(front.page)).add(static_cast<int>(front.in_game)).add(static_cast<int>(static_cast<bool>(city)));
+        key.add(static_cast<int>(front.page)).add(static_cast<int>(front.in_game)).add(static_cast<int>(city && !menu_settle.active));
         front_canvas_tick = now;
         front.dirty = false;
         if (front.in_game && front.page == FrontPage::Pause) { remaster_pause(std::move(key),now); return; }
@@ -1182,8 +1298,9 @@
     // ----- collection -------------------------------------------------------------
     static constexpr std::array<unlock_ui::UnlockScreen,6> kRemasterTabs /* collector */{unlock_ui::UnlockScreen::Characters,unlock_ui::UnlockScreen::Costumes,
         unlock_ui::UnlockScreen::Covers,unlock_ui::UnlockScreen::Landmarks,unlock_ui::UnlockScreen::ConceptArt,unlock_ui::UnlockScreen::LimitedEdition}; // extras
-    static std::size_t remaster_columns(unlock_ui::UnlockScreen screen) {
+    static std::size_t remaster_columns(unlock_ui::UnlockScreen screen,std::size_t count) {
         if (screen==unlock_ui::UnlockScreen::LimitedEdition) return 1; // a single list
+        if (screen==unlock_ui::UnlockScreen::Costumes) return count>12 ? 5 : 4;
         return screen == unlock_ui::UnlockScreen::Characters ? 5 : screen == unlock_ui::UnlockScreen::Covers ? 11 : 3;
     }
     struct WornCostumes {
@@ -1204,6 +1321,7 @@
         }
         return worn;
     }
+#include "remaster_suit_portraits.inl"
     // One immutable selection owns all objects referenced by the rasterizer.
     // Resolve stock overrides on the UI thread while the bundle is current.
     // Custom costumes already pin both their pose and their texture bundle.
@@ -1223,9 +1341,11 @@
         std::vector<const HudImage*> pixels;
         RmImage base;
 
-        GalleryStage(std::shared_ptr<const UnlockModel> selected, RmImage page, ModsRows& rows)
+        std::optional<UnlockablesUi::SuitView> suit;
+        GalleryStage(std::shared_ptr<const UnlockModel> selected, RmImage page, ModsRows& rows, const UnlockablesUi& ui)
             : model(std::move(selected)), base(std::move(page)) {
-            if (!model->costume_pose) {
+            if (ui.screen == unlock_ui::UnlockScreen::Costumes) suit = ui.suit_view;
+            if (!model->materials) {
                 materials = openusm::mods::snapshot();
                 for (const auto& tx : model->scene.textures)
                     pixels.push_back(tx.has_pixels() ? rows.pixels(tx) : nullptr);
@@ -1233,13 +1353,17 @@
         }
         void draw(RmImage& frame, ULONGLONG tick) const {
             const float k = std::min(static_cast<float>(base.width)/1920,static_cast<float>(base.height)/1080);
-            const int x = static_cast<int>((static_cast<float>(base.width)-1920*k)/2);
+            // Recenter the turntable in the narrower panel without changing its projection.
+            const int x = static_cast<int>((static_cast<float>(base.width)-1920*k)/2+(suit ? -60*k : 0));
             const int y = static_cast<int>((static_cast<float>(base.height)-1080*k)/2+100*k);
-            const auto w = static_cast<unsigned>(1286*k), h = static_cast<unsigned>(904*k);
+            const auto w = static_cast<unsigned>((suit ? 880 : 1286)*k), h = static_cast<unsigned>(904*k);
             const float seconds = tick > model->opened ? static_cast<float>(tick-model->opened)*0.001f : 0.0f;
-            const auto picture = render_unlock_model(*model,seconds,w,h,nullptr,&pixels);
+            std::optional<float> yaw;
+            if (suit == UnlockablesUi::SuitView::Back) yaw = 3.14159265f;
+            if (suit == UnlockablesUi::SuitView::Front) yaw = 0.0f;
+            const auto picture = render_unlock_model(*model,seconds,w,h,nullptr,&pixels,yaw);
             frame = base;
-            remaster_blend(frame,picture,x,y);
+            remaster_blend(frame,picture,x,y,suit ? suit_exposure().data() : nullptr);
         }
     };
     std::shared_ptr<const GalleryStage> gallery_stage;
@@ -1294,7 +1418,7 @@
         const auto screen = ui.screen == UnlockScreen::ConceptImages ? UnlockScreen::ConceptArt : ui.screen;
         const auto tab = std::find(kRemasterTabs.begin(),kRemasterTabs.end(),screen);
         page_view.tab = tab == kRemasterTabs.end() ? 0 : static_cast<std::size_t>(tab-kRemasterTabs.begin());
-        page_view.columns = remaster_columns(screen);
+        page_view.columns = remaster_columns(screen,ui.costume_wheel.at.count);
         page_view.notice = rm::sentence(rm::latin(openusm::ui::tr_menu(ui.notice)));
         page_view.hints = remaster_hints({{L"B",L"Volver"}});
         const auto locked_name = remaster_text(unlock_ui::kTextLocked);
@@ -1318,56 +1442,102 @@
             break;
         }
         case UnlockScreen::Costumes: {
-            page_view.rows = 2;
+            using Style = rm::Tile::Style;
+            using Goal = unlock_ui::CostumeGoal;
+            constexpr Style palette[] = {Style::Arachnoman,Style::Peter,Style::Hood,Style::Classic,Style::Black,Style::Wrestling};
+            static_assert(std::size(palette) == unlock_ui::kCostumeCount);
+            page_view.form = rm::Gallery::Form::Suits;
+            page_view.rows = ui.costume_wheel.at.count>15 ? 4 : 3;
             page_view.selected = ui.costume_wheel.at.selected;
+            // The applied library, not pending manager edits, drives the suit grid.
+            auto& summary = page_view.suit_mods;
+            summary.safe_mode = options.no_mods;
+            const auto live = openusm::mods::snapshot();
+            for (const auto& entry : live->library.entries) {
+                const auto& m = entry.mod;
+                if (m.mode != "add" && (m.character.empty() || (m.type != "skin" && m.type != "model"))) continue;
+                if (entry.broken()) ++summary.errors;
+                else if (!entry.active()) ++summary.disabled;
+                else if (m.mode == "add") ++summary.enabled;
+                else ++summary.replacements;
+            }
             const auto worn = remaster_worn(options.hero_costume,ui.outfits);
-            for (std::size_t i = 0; i < unlock_ui::kCostumeCount; ++i) {
-                const bool open = ui.state.costume(i);
-                const auto* icon = open ? remaster_picture(ui.costumes,std::string("u_cost_main_icon|")+unlock_ui::kCostumeIcons[i],2) : nullptr;
-                page_view.tiles.push_back({icon,!open,open && worn.has(i)});
-            }
-            // MODS: extra slots stay outside the save's fixed-size unlock flags.
-            // Only load the visible tile rows and the worn badge. The rotating
-            // model uses the same skin as the thumbnail, even before equipping.
-            const auto total=(ui.costume_wheel.at.count+page_view.columns-1)/page_view.columns;
-            const auto row=page_view.selected/page_view.columns;
-            const auto start=std::min(row ? row-1 : 0,total>page_view.rows ? total-page_view.rows : 0);
-            for (auto& variant : ui.outfits) {
-                const auto index=page_view.tiles.size();
-                if (worn.has(index) || (index>=start*page_view.columns && index<(start+page_view.rows)*page_view.columns))
-                    mods_make_thumbnail(ui,variant);
-                const auto* icon = variant.icon() ? variant.icon() :
-                    remaster_picture(ui.costumes,std::string("u_cost_main_icon|")+unlock_ui::kCostumeIcons[3],2);
-                page_view.tiles.push_back({icon,false,worn.has(page_view.tiles.size())});
-            }
             const auto* extra = ui.outfit(page_view.selected);
-            const auto active = extra && extra->hero == "venom" ? worn.venom : worn.spider;
+            const bool venom = extra && extra->hero == "venom";
+            page_view.theme = venom ? rm::Theme::Venom : rm::Theme::Spider;
+            const auto active = venom ? worn.venom : worn.spider;
+            const auto name = [&](std::size_t index) {
+                if (const auto* outfit = ui.outfit(index)) {
+                    if (!outfit->id.empty()) return rm::latin(outfit->name);
+                    return openusm::ui::tr(outfit->emblem ? L"Venom con emblema" : L"Venom original");
+                }
+                if (index == 3) return openusm::ui::tr(L"Traje clásico");
+                if (index == 1) return remaster_name(unlock_ui::kTextFirstCostume+1);
+                return remaster_text(unlock_ui::kTextFirstCostume+static_cast<unsigned>(index));
+            };
+            // Save slots and mod indices never move. Only resolve images for
+            // visible rows and the two heroes' active costumes.
+            page_view.tiles.resize(ui.costume_wheel.at.count);
+            const auto first = page_view.first_row()*page_view.columns;
+            for (std::size_t i = 0; i < page_view.tiles.size(); ++i) {
+                auto& tile = page_view.tiles[i];
+                const bool stock = i < unlock_ui::kCostumeCount;
+                tile.locked = stock && !ui.state.costume(i) && !(i == 3 && worn.spider == i);
+                tile.equipped = !tile.locked && worn.has(i);
+                if (!tile.equipped && (i < first || i >= first+page_view.rows*page_view.columns)) continue;
+                tile.label = tile.locked ? locked_name : name(i);
+                if (tile.locked) continue;
+                tile.image = remaster_suit_portrait(i);
+                if (stock) {
+                    tile.style = palette[i];
+                    if (!tile.image) tile.image = remaster_picture(ui.costumes,std::string("u_cost_main_icon|")+unlock_ui::kCostumeIcons[i],2);
+                } else {
+                    auto& variant = ui.outfits[i-unlock_ui::kCostumeCount];
+                    tile.mod = !variant.id.empty();
+                    if (variant.id.empty() && variant.hero == "venom")
+                        tile.style = variant.emblem ? Style::Emblem : Style::Venom;
+                    if (!tile.image) {
+                        mods_make_thumbnail(ui,variant);
+                        tile.image = variant.icon();
+                    }
+                }
+            }
             if (active < page_view.tiles.size() && page_view.tiles[active].equipped) {
                 page_view.worn_index = active;
-                const auto* variant = ui.outfit(active);
-                page_view.worn_name = variant ? rm::latin(variant->name) :
-                    remaster_text(unlock_ui::kTextFirstCostume+static_cast<unsigned>(active));
+                page_view.worn_name = page_view.tiles[active].label;
             }
             const auto& tile = page_view.tiles[page_view.selected];
             page_view.counter = count(page_view.selected,page_view.tiles.size());
-            if (!tile.locked) page_view.hints = remaster_hints({{L"A",L"Poner"},{L"B",L"Volver"}});
-            if (extra) {
-                page_view.name = rm::latin(extra->name);
-                page_view.badge = tile.equipped ? L"EQUIPADO" : extra->hero == "venom" ? L"VENOM" : L"SPIDER-MAN";
-                page_view.info = extra->emblem ? L"Venom (Spider Emblem)" : extra->id.empty() ? L"Restablece el modelo de Venom." : L"Traje adicional. Conserva los trajes de la partida.";
-                if (extra->preview && !tile.equipped) {
-                    page_view.form = rm::Gallery::Form::Wide;
-                    page_view.big = extra->preview.get();
-                } else model = ui.model.get();
-                break;
+            page_view.big_locked = tile.locked;
+            page_view.name = tile.label;
+            if (tile.locked) {
+                const auto label = [](Goal goal) {
+                    switch (goal) {
+                    case Goal::Story: return L"Completa la historia";
+                    case Goal::Events: return L"Eventos de ciudad";
+                    case Goal::Tokens: return L"Fichas recogidas";
+                    case Goal::CombatTours: return L"Recorridos de combate";
+                    case Goal::Races: return L"Carreras de acrobacias";
+                    case Goal::TorchRace: return L"Carrera 3 de Johnny Storm";
+                    }
+                    return L"";
+                };
+                for (const auto& g : unlock_ui::costume_requirements(page_view.selected,ui.suit_progress)) {
+                    const auto value = g.met() ? g.target : g.value > 0 ? g.value : 0.0f;
+                    page_view.requirements.push_back({label(g.kind),static_cast<int>(value),static_cast<int>(g.target)});
+                }
+            } else {
+                page_view.badge = tile.equipped ? L"EQUIPADO" : L"DISPONIBLE";
+                if (!tile.equipped && (front.in_game || options.remaster_edition))
+                    page_view.wear = {remaster_controller() ? L"A" : L"Enter",L"Equipar"};
+                model = ui.model.get();
+                if (!model) page_view.big = tile.image;
+                if (model) {
+                    using View = UnlockablesUi::SuitView;
+                    page_view.turn = {remaster_controller() ? L"X" : L"R",ui.suit_view == View::Spin ? L"Ver espalda" :
+                                      ui.suit_view == View::Back ? L"Ver frente" : L"Giro automático"};
+                }
             }
-            const bool open = !tile.locked;
-            page_view.name = open ? remaster_text(unlock_ui::kTextFirstCostume+static_cast<unsigned>(page_view.selected)) : locked_name;
-            page_view.big_locked = !open;
-            if (open) page_view.badge = tile.equipped ? L"EQUIPADO" : L"DISPONIBLE";
-            page_view.info = open ? L"Solo cambia el aspecto: la salud, la fuerza y los movimientos son los mismos." :
-                               L"Los trajes se consiguen avanzando en la historia y en los retos de la ciudad.";
-            if (open) model = ui.model.get();
             break;
         }
         case UnlockScreen::LimitedEdition: { // audio & video collection
@@ -1451,10 +1621,15 @@
         }
         key.add(static_cast<int>(ui.screen)).add(page_view.previous_key).add(page_view.selected).add(page_view.name).add(page_view.notice).add(page_view.hints).add(width).add(height)
            .add(model ? 1 : 0);
-        key.add(page_view.badge).add(page_view.worn_name).add(page_view.worn_index);
+        key.add(page_view.badge).add(page_view.worn_name).add(page_view.worn_index).add(page_view.wear.key).add(page_view.turn.label);
+        if (ui.screen == UnlockScreen::Costumes) {
+            const auto& summary = page_view.suit_mods;
+            key.add(summary.enabled).add(summary.disabled).add(summary.errors).add(summary.replacements).add(summary.safe_mode);
+        }
+        for (const auto& goal : page_view.requirements) key.add(goal.value).add(goal.target);
         for (const auto& item : page_view.tiles) {
             key.add(static_cast<int>(item.locked)).add(static_cast<int>(item.equipped));
-            if (ui.screen == UnlockScreen::Costumes) key.add(item.image);
+            if (ui.screen == UnlockScreen::Costumes) key.add(item.image).add(item.label).add(item.mod);
         }
         const bool fresh = key.s != remaster_front_key ||
             (model && (!gallery_stage || gallery_stage->model.get() != model));
@@ -1465,7 +1640,7 @@
             remaster_page_zones = paint.zones();
             gallery_stage.reset();
             if (model)
-                gallery_stage = std::make_shared<GalleryStage>(ui.model,paint.finish(),mods_rows);
+                gallery_stage = std::make_shared<GalleryStage>(ui.model,paint.finish(),mods_rows,ui);
             else remaster_frame = paint.finish();
         } else if (!gallery_ready()) return;
         if (model) {
@@ -1527,6 +1702,14 @@
             return std::nullopt;
         auto& ui = *front.unlock;
         // The sketches still display the gallery tabs, with Concept Art active.
+        if (ui.screen == UnlockScreen::Costumes && key == 'R' && ui.model) {
+            using View = UnlockablesUi::SuitView;
+            ui.suit_view = ui.suit_view == View::Spin ? View::Back :
+                           ui.suit_view == View::Back ? View::Front : View::Spin;
+            unlock_sound(unlock_ui::kSoundScroll);
+            front.dirty = true;
+            return true;
+        }
         if ((previous || next) && ui.screen == UnlockScreen::ConceptImages) ui.screen = UnlockScreen::ConceptArt;
         if (ui.screen == UnlockScreen::ConceptImages) {
             const auto count = ui.concept_textures.size();
@@ -1544,7 +1727,7 @@
             ui.screen = kRemasterTabs[(at+(next ? 1 : kRemasterTabs.size()-1))%kRemasterTabs.size()];
         } else if (key == VK_LEFT || key == VK_RIGHT || key == VK_UP || key == VK_DOWN) {
             auto& at = ui.wheel().at;
-            const auto step = key == VK_UP || key == VK_DOWN ? remaster_columns(ui.screen) : 1;
+            const auto step = key == VK_UP || key == VK_DOWN ? remaster_columns(ui.screen,at.count) : 1;
             const bool back = key == VK_LEFT || key == VK_UP;
             if (back ? at.selected < step : at.selected+step >= at.count) {
                 if (back || at.selected+1 >= at.count || step == 1) return true;
@@ -1618,10 +1801,27 @@
             const auto active = front.page == FrontPage::Unlockables ? Menu::Unlockables : front.pause_menu.active();
             if (active == Menu::Unlockables && front.unlock) {
                 auto& ui = *front.unlock;
-                if (id >= 1000) ui.screen = kRemasterTabs[std::min<std::size_t>(static_cast<std::size_t>(id-1000),kRemasterTabs.size()-1)];
-                else if (ui.screen == unlock_ui::UnlockScreen::ConceptImages) ui.concept_image = static_cast<std::size_t>(id);
+                if (id == openusm::remaster::kWearSuitZone || id == openusm::remaster::kTurnSuitZone) {
+                    if (ui.screen == unlock_ui::UnlockScreen::Costumes)
+                        front_key(id == openusm::remaster::kWearSuitZone ? VK_RETURN : 'R');
+                    return true;
+                }
+                if (id == openusm::remaster::kWornSuitZone) {
+                    if (ui.screen != unlock_ui::UnlockScreen::Costumes) return true;
+                    const auto* outfit = ui.outfit(ui.costume_wheel.at.selected);
+                    const auto worn = remaster_worn(options.hero_costume,ui.outfits);
+                    id = static_cast<int>(outfit && outfit->hero == "venom" ? worn.venom : worn.spider);
+                    if (id == static_cast<int>(ui.costume_wheel.at.selected)) return true;
+                }
+                if (id >= 1000 && id < 1000+static_cast<int>(kRemasterTabs.size())) ui.screen = kRemasterTabs[static_cast<std::size_t>(id-1000)];
+                else if (ui.screen == unlock_ui::UnlockScreen::ConceptImages) {
+                    if (static_cast<std::size_t>(id) >= ui.concept_textures.size()) return true;
+                    ui.concept_image = static_cast<std::size_t>(id);
+                }
+                else if (static_cast<std::size_t>(id) >= ui.wheel().at.count) return true;
                 else if (ui.wheel().at.selected == static_cast<std::size_t>(id)) { front_key(VK_RETURN); return true; }
                 else ui.wheel().at.selected = static_cast<std::size_t>(id);
+                ui.notice.clear();
                 unlock_sound(unlock_ui::kSoundScroll);
                 unlock_sync_model();
                 front.dirty = true;
@@ -1721,6 +1921,13 @@
 
     // ----- the city behind the menus ----------------------------------------------------
     ULONGLONG remaster_world_next = 0;
+    struct MenuSettle {
+        unsigned fall = 360, idle = 24, batches = 0;
+        ULONGLONG started = 0, reset_at = 0;
+        double longest_ms = 0;
+        StreamCost stream_before{};
+        bool active = false;
+    } menu_settle;
     bool remaster_world_page() const {
         const auto page = frontend->page;
         return (page != FrontPage::Loading || wipe_covering()) && page != FrontPage::Legal && page != FrontPage::Intro;
@@ -1730,7 +1937,15 @@
     void remaster_poll_world() {
         if (!frontend) return;
         auto& front = *frontend;
-        if (front.in_game || !options.remaster_world || remaster_world_failed || !ui_new(Part::Menus)) return;
+        if (front.in_game) return;
+        if (!menu_city_enabled()) {
+            if ((remaster_world || remaster_world_loading) && remaster_release_world()) {
+                remaster_front_key.clear();
+                front.dirty = true;
+            }
+            return;
+        }
+        if (remaster_world_failed || !ui_new(Part::Menus)) return;
         if (!city && !pending_city) {
             if (front.page == FrontPage::Loading || !remaster_world_page()) return;
             const auto launch = std::exchange(front.launch,FrontLaunch::FreeSpiderMan);
@@ -1741,35 +1956,52 @@
             remaster_world_loading = true;
             return;
         }
-        if (!remaster_world_loading || !pending_city || !pending_city->ready.load(std::memory_order_acquire) || !remaster_world_page()) return;
-        // Finish bringing in the live backdrop on the title or main page.
-        // Swapping the whole scene while browsing a submenu stalls its input.
+        if (!remaster_world_loading || !remaster_world_page()) return;
+        // Keep the previous menu image interactive during landing. A submenu
+        // or a real launch can suspend or discard the incomplete preview.
         if (front.page != FrontPage::Title && front.page != FrontPage::Main) return;
-        // Putting it up takes a moment: only under the black, never mid-sweep.
         if (wipes_on() && (wipe.step == WipeStep::Cover || wipe.step == WipeStep::Reveal)) return;
-        if (!front_city_textures_ready(*pending_city)) return;
-        auto load = std::move(pending_city);
-        remaster_world_loading = false;
         try {
-            if (load->error) std::rethrow_exception(load->error);
-            const auto started = GetTickCount64();
-            const auto stream_before = g_stream_cost;
-            city = std::move(load->result->second);
-            apply_scene(std::move(load->result->first));
-            options.city_time = load->options.city_time;
-            box = false;
-            keep_menu_music = true;
-            reset_city();
-            keep_menu_music = false;
-            audio.play(front.page == FrontPage::Credits ? "FE_MUSIC_CREDITS" : "FE_MUSIC_MAINMENU",1,0,1,AudioLayer::Music,true);
-            remaster_world = true;
-            remaster_world_next = 0;
-            menu_skyline = {};  // no longer used once the city is visible
-            const auto reset_at = GetTickCount64();
-            // The spawn is above the street: let him land before showing it.
+            if (!menu_settle.active) {
+                if (!pending_city || !pending_city->ready.load(std::memory_order_acquire) ||
+                    !front_city_textures_ready(*pending_city)) return;
+                auto load = std::move(pending_city);
+                if (load->error) std::rethrow_exception(load->error);
+                menu_settle.started = GetTickCount64();
+                menu_settle.stream_before = g_stream_cost;
+                city = std::move(load->result->second);
+                apply_scene(std::move(load->result->first));
+                options.city_time = load->options.city_time;
+                box = false;
+                keep_menu_music = true;
+                reset_city();
+                keep_menu_music = false;
+                audio.play("FE_MUSIC_MAINMENU",1,0,1,AudioLayer::Music,true);
+                menu_settle.active = true;
+                menu_settle.reset_at = GetTickCount64();
+                return;
+            }
+            // Keep exactly the same fixed simulation steps and no input.
+            // GetTickCount64 has insufficient resolution for this budget.
+            const auto start = std::chrono::steady_clock::now();
             const XINPUT_GAMEPAD idle{};
-            for (int i = 0; i < 360 && !city->hero.body.grounded; ++i) update_city(&idle);
-            for (int i = 0; i < 24; ++i) update_city(&idle);
+            remaster_world = true;
+            for (unsigned i = 0; i < 12 && menu_settle.idle; ++i) {
+                if (menu_settle.fall && !city->hero.body.grounded) --menu_settle.fall;
+                else { menu_settle.fall = 0; --menu_settle.idle; }
+                update_city(&idle);
+                if (ms_since(start) >= 2.0) break;
+            }
+            ++menu_settle.batches;
+            menu_settle.longest_ms = std::max(menu_settle.longest_ms,ms_since(start));
+            if (menu_settle.idle) {
+                remaster_world = false;
+                return;
+            }
+            remaster_world_loading = false;
+            menu_settle.active = false;
+            remaster_world_next = 0;
+            menu_skyline = {};
             city->menu_preview.reset();  // no stale predictions after the menu settles
             remaster_front_key.clear();
             front.dirty = true;
@@ -1781,13 +2013,17 @@
                 std::printf("TEST_MENU_WORLD frame=%zu missions=%d selected=%zu apply_reset_ms=%llu ticks_ms=%llu "
                             "loads=%zu disk_ms=%.3f decode_ms=%.3f\n",bench_series->frame.size(),
                             front.page == FrontPage::Missions ? 1 : 0,front.selected,
-                            static_cast<unsigned long long>(reset_at-started),static_cast<unsigned long long>(landed-reset_at),
-                            static_cast<std::size_t>(g_stream_cost.loads-stream_before.loads),
-                            g_stream_cost.disk-stream_before.disk,g_stream_cost.decode-stream_before.decode);
+                            static_cast<unsigned long long>(menu_settle.reset_at-menu_settle.started),static_cast<unsigned long long>(landed-menu_settle.reset_at),
+                            static_cast<std::size_t>(g_stream_cost.loads-menu_settle.stream_before.loads),
+                            g_stream_cost.disk-menu_settle.stream_before.disk,g_stream_cost.decode-menu_settle.stream_before.decode);
             }
             std::printf("REMASTER_WORLD ready grounded=%d settle_ms=%llu\n",city->hero.body.grounded ? 1 : 0,
-                        static_cast<unsigned long long>(GetTickCount64()-started));
+                        static_cast<unsigned long long>(GetTickCount64()-menu_settle.started));
+            std::printf("REMASTER_SETTLE batches=%u longest_ms=%.3f\n",menu_settle.batches,menu_settle.longest_ms);
+            menu_settle = {};
         } catch (const std::exception& error) {
+            menu_settle = {};
+            remaster_world_loading = remaster_world = keep_menu_music = false;
             city.reset();
             scene = {};
             remaster_world_failed = true;
@@ -1796,6 +2032,7 @@
     }
     // Before a real launch: drops the menu world. False while its load runs.
     bool remaster_release_world() {
+        const bool discard_preview = !menu_city_enabled() && (remaster_world || remaster_world_loading);
         if (remaster_world_loading) {
             if (pending_city && !pending_city->ready.load(std::memory_order_acquire)) return false;
             pending_city.reset();
@@ -1805,7 +2042,8 @@
         remaster_sink.last_objective.clear();
         remaster_sink.log.clear();
         remaster_forget_tips();
-        if (remaster_world) {
+        if (remaster_world || menu_settle.active) {
+            menu_settle = {};
             remaster_world = false;
             city.reset();
             scene = {};
@@ -1813,6 +2051,12 @@
             vulkan_scene_dirty = true;
 #endif
         }
+#ifdef OPENUSM_HAS_VULKAN
+        if (discard_preview && vulkan_view) {
+            release_scenery();
+            vulkan_view->release_game_scene();
+        }
+#endif
         return true;
     }
     void remaster_step_world() {
@@ -1938,7 +2182,7 @@
         frame(L"legal");
         front_show(FrontPage::Title);
         frame(L"title");
-        if (options.remaster_world) {
+        if (menu_city_enabled()) {
             const auto deadline = GetTickCount64()+60000;
             while (!remaster_world && !remaster_world_failed && GetTickCount64() < deadline) {
                 render({});
@@ -2014,6 +2258,7 @@
                 rows += front_rows().size();
                 if (i == 1) verify_camera_inversion();
                 if (i == 2) verify_mouse_slider(prefix,frame);
+                if (frontend->page == FrontPage::Game) verify_swing_limit(prefix,frame);
                 if (i == 3) { front_key(VK_DOWN); front_key(VK_DOWN); }
                 frame(prefix+L"options-"+std::to_wstring(i));
                 if (i == 0 || i == 3) {
@@ -2228,12 +2473,17 @@
             click_tab(openusm::remaster::kPreviousTabZone);
             expect(ui.screen == unlock_ui::UnlockScreen::Characters,"previous tab button did not open characters");
         }
+        ui.costume_wheel.at.selected = 0; // exercise a fixed route regardless of the equipped suit
         const wchar_t* names[]{L"gallery-costumes",L"gallery-covers",L"gallery-landmarks",L"gallery-concept"};
         for (const auto* name : names) {
             front_key('E');
             front_key(VK_RIGHT);
             if (std::wstring_view(name) == L"gallery-costumes") {
                 front_key(VK_DOWN);
+                const bool large=ui.costume_wheel.at.count>12;
+                expect(ui.costume_wheel.at.selected == (large ? 6u : 5u),"the costume grid skipped a column");
+                if (large) front_key(VK_LEFT);
+                front_key(VK_LEFT);
                 expect(ui.costume_wheel.at.selected == 4,"the costume grid moved wrong");
                 // Test switching on the same tile, moving the cursor, then
                 // returning to the tab without changing settings or save data.

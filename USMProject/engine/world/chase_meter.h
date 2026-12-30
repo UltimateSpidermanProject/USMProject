@@ -19,6 +19,7 @@ public:
     static constexpr std::array<const char*, 7> kPanels{
         "CHASE_METER_RHINO", "CHASE_METER_BEETLE", "CHASE_METER_GOBLIN", "CHASE_METER_ELECTRO",
         "CHASE_METER_SABLE", "CHASE_METER_VENOM", "CHASE_METER_QUESTION"};
+    static constexpr std::size_t kQuestionPanel = 6;
     static constexpr const char* kOpenSound = "FE_CHASE_METER_OPEN";    // 0x8950D0
     static constexpr const char* kCloseSound = "FE_CHASE_METER_CLOSE";  // 0x8950B8
     static constexpr float kSlideSeconds = 0.4f;                        // panel group 0
@@ -44,6 +45,7 @@ public:
     [[nodiscard]] bool visible() const noexcept { return loaded(panel_) && (on_ || slide_ < kSlideSeconds); }
     [[nodiscard]] float panel_time() const noexcept { return on_ ? slide_ : kSlideSeconds - slide_; }
     [[nodiscard]] std::size_t panel() const noexcept { return panel_; }
+    [[nodiscard]] bool unknown_quarry() const noexcept { return panel_ == kQuestionPanel; }
     [[nodiscard]] const char* hero_icon() const noexcept { return venom_ ? kVenomIcon : kSpiderIcon; }
     [[nodiscard]] float pos() const noexcept { return pos_; }
 

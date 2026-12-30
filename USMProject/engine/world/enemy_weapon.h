@@ -194,6 +194,16 @@ inline constexpr const char* kDartSignal = "S10_HIT_FROM_DARTGUN";
 // Firing.
 // ---------------------------------------------------------------------------
 
+// NATIVE: separate the street weapon's damage response from the ALS attack
+// category. A flame stream ticks much faster than a victim can recover.
+enum class GunImpact { Heavy, SmallArms, Flame };
+[[nodiscard]] GunImpact gun_impact(const GunData& gun, std::uint32_t item, bool boss) noexcept;
+struct HeroGunResponse {
+    float flame_wait = 0;
+    void advance(float seconds) noexcept;
+    bool takes(GunImpact impact) noexcept;
+};
+
 struct GunState {
     std::int32_t ammo = -1;
     std::optional<float> pending;  // seconds left of `delay` (0x501260)
@@ -212,9 +222,16 @@ struct GunState {
     // vt+0x300 = 0x4CD6A0: ends the burst. 0x454A90 calls it when the current
     // move stops (0x4573C0, 0x4569B6, 0x467100), unless the next one fires too.
     // True when a burst was running.
-    bool release() noexcept { return std::exchange(firing, false); }
+    bool release() noexcept {
+        held_aim.reset();
+        return std::exchange(firing, false);
+    }
+
+    // Resolve the attacker's aim once per burst, before per-pellet spread.
+    Vec3 burst_aim(GunImpact impact, const Vec3& aim, RetailRand& aim_rand) noexcept;
 
 private:
+    std::optional<Vec3> held_aim;
     // Head of 0x5007B0: an empty clip refills (event RELOAD) and that trigger
     // shoots nothing; both wait `rate` before the next shot.
     Result shoot(const GunData& gun) noexcept;

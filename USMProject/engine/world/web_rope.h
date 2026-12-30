@@ -17,6 +17,20 @@
 
 namespace openusm::world {
 
+// The PC radius covers the whole textured ribbon. Use a narrower strip for
+// traversal, leaving the wider combat strands and the simulation alone.
+[[nodiscard]] constexpr float traversal_web_radius(bool textured) noexcept {
+    return textured ? WebLineStyle::tube_radius*0.4f : 0.010f;
+}
+
+// The HAND joint sits at the wrist. Both the live line and the loose tail
+// should meet inside the fist and clear the forearm below it.
+struct WebGrip {
+    Point wrist{}, elbow{}, outside{};
+    [[nodiscard]] Point hand() const noexcept;
+    void clear_forearm(std::vector<Point>& curve) const;
+};
+
 // spline type 3 (0x5CE910 -> 0x5C2B20, 0x5DC830 -> 0x5C2510): a uniform cubic
 // B-spline, `samples` points per piece with t = j/(samples-1). The swing tubes
 // set spline+0x3C (0x487800, 0x4879F2, 0x481C58): one more control point at

@@ -140,6 +140,34 @@ OPENUSM_TEST(SwingState, begin_rises_and_sets_up_the_web) {
     CHECK_FALSE(close.pendulum_active);  // shorter than 3 m
 }
 
+OPENUSM_TEST(SwingState, new_line_takes_up_initial_stretch_over_one_reference_frame) {
+    // A 20 m reach shortened by 0.5 m at activation. Measure just the
+    // initial pull, without gravity, ground avoidance or directional input.
+    SwingParams params;
+    params.gravity = 0;
+    const auto pull = [&](int steps, float previous_lenience) {
+        SwingState state;
+        state.lenience = previous_lenience;
+        auto p = state.begin({},{},{0,12,16},{},10);
+        Point v{};
+        float peak = 0;
+        for (int i = 0; i < steps; ++i) {
+            const auto next = state.step(nullptr,p,v,{},params,1.0f/(30*steps));
+            p = next.position;
+            v = next.velocity;
+            peak = std::max(peak,length(v));
+        }
+        CHECK_TRUE(near(length(minus(p,state.pivot)),19.5f,0.001f));
+        return peak;
+    };
+    const float reference = pull(1,0);
+    CHECK_TRUE(near(reference,(std::hypot(11.8f,16.0f)-19.5f)*30,0.001f));
+    for (int steps : {2,4,8}) {
+        CHECK_TRUE(near(pull(steps,0),reference,0.01f));
+        CHECK_TRUE(near(pull(steps,15),reference,0.01f));
+    }
+}
+
 OPENUSM_TEST(SwingState, web_fires_after_the_activation_frame_and_cancels_backwards_motion) {
     SwingState state;
     // Moving away from the anchor: the anchor angle is about 180 degrees.
@@ -217,6 +245,9 @@ OPENUSM_TEST(SwingState, walls_bounce_or_hold_the_swinger) {
     static_cast<void>(state.step(nullptr,position,{0,0,2},input,params,dt));
     CHECK_EQ(int(state.request),int(SwingRequest::StickyHangRight));  // (n x Y) . z = -1
     CHECK_EQ(state.contact_mode,1);
+    const Point low{0,1,0}, high{0,2,0};
+    CHECK_TRUE(state.grip(low,high) == high);
+    CHECK_TRUE(state.grip(high,low) == high);
     auto held = state.step(nullptr,position,{0,0,2},input,params,dt);
     CHECK_TRUE(near(held.position[0],0.3f-0.58f) && near(length(held.velocity),0));
     CHECK_EQ(int(state.request),int(SwingRequest::None));
@@ -226,6 +257,7 @@ OPENUSM_TEST(SwingState, walls_bounce_or_hold_the_swinger) {
     held = state.step(nullptr,held.position,held.velocity,input,params,dt);
     CHECK_TRUE(state.request == SwingRequest::PushOffLeft || state.request == SwingRequest::PushOffRight);
     CHECK_EQ(state.contact_mode,0);
+    CHECK_TRUE(state.grip(low,high) == low);  // ordinary right-hand swing
     CHECK_TRUE(held.velocity[2] > 3);  // 5 along the actor's z (0x91F758), less the drop
     // Outside the Swing category (the launch, a bounce) a contact is not read.
     auto launch = facing_z(position);
@@ -331,6 +363,48 @@ OPENUSM_TEST(SwingState, boost_falls_off_with_the_swing_angle_and_cools_down) {
     input.boost = false;
     const auto plain = reference.step(nullptr,with.position,with.velocity,input,params,dt);
     CHECK_TRUE(near(second.velocity[0],plain.velocity[0]));
+}
+
+OPENUSM_TEST(SwingState, optional_limit_preserves_the_arc_and_caps_the_boost_and_displacement) {
+    Point p;
+    auto start = hanging(p);
+    start.swing_time = 3.0f;  // past the automatic forward thrust
+    const float dt = 1.0f/120;
+    const auto run = [&](float limit) {
+        auto state = start;
+        SwingInput input;
+        input.boost = true;
+        input.horizontal_limit = limit;
+        return state.step(nullptr,p,{6,-1,8},input,{},dt);
+    };
+    const auto normal = run(0);
+    const auto slow = run(20);
+    CHECK_TRUE(std::hypot(normal.velocity[0],normal.velocity[2]) > 40);
+    CHECK_TRUE(near(slow.velocity[0],12) && near(slow.velocity[2],16));
+    CHECK_TRUE(near(slow.position[0]-p[0],12*dt) && near(slow.position[2]-p[2],16*dt));
+    CHECK_TRUE(normal.position[1] == slow.position[1] && normal.velocity[1] == slow.velocity[1]);
+    CHECK_TRUE(run(60).velocity == normal.velocity && run(60).position == normal.position);
+}
+
+OPENUSM_TEST(SwingState, controller_limits_only_attached_horizontal_travel) {
+    using namespace openusm::world;
+    WalkController body;
+    body.position = {0,20,0};
+    body.grounded = false;
+    body.momentum = {30,0,0};
+    TraversalInput controls;
+    controls.ability = true;
+    controls.swing_speed_limit = 20;
+    const auto floor = slab(0);
+    const float dt = 1.0f/120;
+    auto flying = body;
+    flying.step_traversal(floor,controls,dt);
+    CHECK_TRUE(flying.momentum[0] > 25);
+    body.position = body.swing.begin(body.position,body.momentum,{0,40,0},body.position,20);
+    body.step_traversal(floor,controls,dt);
+    CHECK_TRUE(body.swing.attached);
+    CHECK_TRUE(near(body.position[0],20*dt));
+    CHECK_TRUE(body.momentum[0] <= 20 && body.momentum[0] > 19);
 }
 
 OPENUSM_TEST(SwingState, stick_thrust_prefers_the_swing_direction) {

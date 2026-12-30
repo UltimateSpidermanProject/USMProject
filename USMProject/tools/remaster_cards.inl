@@ -2,7 +2,11 @@
 // question, FPS). Each one is painted once and kept by the GPU; from then on
 // only its pose changes, so a box on screen costs nothing per frame. A dialog waits for Enter.
 
-    enum : std::size_t { kMapCard, kHeroCard, kBossCard, kThirdCard, kWidgetCard, kTipCard, kAskCard, kFpsCard };
+    enum : std::size_t { kChaseCard, kMapCard, kHeroCard, kBossCard, kThirdCard, kWidgetCard, kTipCard, kAskCard, kFpsCard };
+#ifdef OPENUSM_HAS_VULKAN
+    static_assert(kFpsCard+1 == openusm::render::VulkanViewport::kCards);
+    static_assert(kTipCard == openusm::render::VulkanViewport::kUnderFade);
+#endif
     struct RemasterCard {
         std::unique_ptr<openusm::remaster::Painter> paint;
         std::array<float,4> share{};  // x, y, w, h of the window
@@ -40,6 +44,7 @@
 
     template<class Draw>
     std::array<int,2> remaster_draw_card(std::size_t which, const std::array<float,4>& area, const Draw& draw) {
+        const CostSpan paint_cost(which == kMapCard ? "hud_map" : which == kChaseCard ? "hud_chase" : "hud_card");
         auto& card = cards[which];
         if (!card.paint) card.paint = std::make_unique<openusm::remaster::Painter>();
         card.paint->set_prompt_layout(prompt_layout);
@@ -194,7 +199,9 @@
         for (std::size_t i = 0; i < cards.size(); ++i) {
             auto& card = cards[i];
             const float in = i == kAskCard ? 0.26f : i == kTipCard ? 0.34f : 0.20f, out = i == kTipCard ? 0.30f : 0.17f;
-            card.shown = std::clamp(card.shown+(still ? (card.want ? 1.0f : -1.0f) : card.want ? dt/in : -dt/out),0.0f,1.0f);
+            // ChaseMeter already supplies its own entrance and exit.
+            if (i == kChaseCard) card.shown = card.want ? 1.0f : 0.0f;
+            else card.shown = std::clamp(card.shown+(still ? (card.want ? 1.0f : -1.0f) : card.want ? dt/in : -dt/out),0.0f,1.0f);
             openusm::render::VulkanViewport::CardPose pose;
             const bool of_hud = i <= kTipCard;
             if (card.shown > 0 && !(of_hud && !remaster_hud_up)) {

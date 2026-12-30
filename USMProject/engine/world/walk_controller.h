@@ -81,9 +81,13 @@ struct JumpProfile {
     // jump_off_wall_facing_arc, degrees (0x6A62D4). 0: the hero has no row,
     // and no jump off a wall from the air.
     float off_wall_facing_arc = 0;
-    // fall_medium_height / fall_large_height, for the landing's vibration
+    // fall_medium_height / fall_large_height, for landing damage and vibration
     // (0x6942E0). 0 when the actor's takes_fall_damage is not 1.
     float fall_medium_height = 0, fall_large_height = 0;
+    // Both rumble bands feed height - medium into apply_damage (0x694470..AC).
+    [[nodiscard]] float fall_damage(float height) const noexcept {
+        return fall_medium_height > 0 && height > fall_medium_height ? height-fall_medium_height : 0;
+    }
 };
 
 struct TraversalInput {
@@ -152,6 +156,7 @@ struct TraversalInput {
     // (0x68A9D0: bit 0x40 of the OBB leaf, lamp posts and railings mostly).
     // Null: everything can.
     const std::function<bool(const Point&)>* noncrawlable = nullptr;
+    float swing_speed_limit = 0;  // horizontal m/s while on a web, zero for original
 };
 
 // The stick on a wall as the crawl reads it: the camera-forward component
@@ -334,6 +339,15 @@ struct WalkController {
     void separate_from(CollisionSurface surface, const Point& other, float separation);
     void stop_at_actor(CollisionSurface surface, const Point& previous,
                        const Point& other, float separation);
+};
+
+// Measures one uninterrupted drop, starting at jump entry (0x4736A6),
+// not at the apex. The same landing drives the health and rumble paths.
+struct FallTracker {
+    float step(const WalkController& before, const WalkController& after) noexcept;
+private:
+    std::optional<float> previous_y;
+    float takeoff_y = 0;
 };
 
 void append_box_surface(std::vector<Triangle>& surface, const Point& center,

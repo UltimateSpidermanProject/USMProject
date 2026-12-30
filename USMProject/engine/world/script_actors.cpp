@@ -410,13 +410,20 @@ void ScriptActors::follow(MissionWorld& world, EntityHandle handle, WorldEntity&
 }
 
 // False when no puppet machine drives him.
-bool ScriptActors::puppet(MissionWorld& world, EntityHandle handle, WorldEntity& e) {
+bool ScriptActors::puppet(MissionWorld& world, EntityHandle handle, WorldEntity& e, float seconds) {
     const auto& machine = e.base_machines.back();
     if (machine != "puppet_generic" && machine != "purse_lady" && machine != "purse_snatcher" && machine != "beat_down_civ" &&
         machine != "beat_down_thug" && machine != "puppet_interact") return false;
     auto& mind = minds_[handle];
     const auto order = world.inode_hashes().find({handle, "puppet_inode/switch_state"});
-    if (order == world.inode_hashes().end()) return true;
+    if (order == world.inode_hashes().end()) {
+        if (mind.play_once > 0 && !e.suspended) {
+            mind.play_once -= seconds * e.time_dilation;
+            if (mind.play_once <= 0) signals_.emplace_back("entity::AI_PUPPET_1", handle);
+        }
+        return true;
+    }
+    mind.play_once = 0;  // a replacement order cancels the old completion
     const std::string state = order->second;
     const auto has = [&state](const char* part) { return state.find(part) != std::string::npos; };
     const auto target = [&](const char* name) -> std::optional<ScriptVector3> {
@@ -449,8 +456,13 @@ bool ScriptActors::puppet(MissionWorld& world, EntityHandle handle, WorldEntity&
     else if (has("play_anim")) {
         const auto category = world.inode_hashes().find({handle, "puppet_inode/als_category"});
         if (category != world.inode_hashes().end()) mind.category = category->second;
-        // INFERENCE: one play of the animation takes no time here.
-        if (has("once")) signals_.emplace_back("entity::AI_PUPPET_1", handle);
+        // A script waiting for the civilian to crawl out must not proceed
+        // before the first frame. Hosts without a clip still complete at once.
+        if (has("once")) {
+            const auto& length = puppet_length_ ? puppet_length_ : clip_length_;
+            if (length && !mind.category.empty()) mind.play_once = length(handle, mind.category);
+            if (!(mind.play_once > 0)) signals_.emplace_back("entity::AI_PUPPET_1", handle);
+        }
     } else if (!has("idle")) {
         signals_.emplace_back("entity::AI_PUPPET_1", handle);
     }
@@ -607,6 +619,7 @@ void ScriptActors::step(MissionWorld& world, float seconds, const PathResource& 
         const auto* e = world.entity(handle);
         if (!e || e->base_machines.empty() || e->base_machines.back() != "follow_layer") stop_following(mind);
         if (!e || e->base_machines.empty()) {
+            mind.play_once = 0;
             mind.category.clear();
             mind.interaction = false;
         }
@@ -620,7 +633,7 @@ void ScriptActors::step(MissionWorld& world, float seconds, const PathResource& 
             follow(world, handle, e);
             continue;
         }
-        if (passenger(world, handle, e, seconds) || puppet(world, handle, e)) continue;
+        if (passenger(world, handle, e, seconds) || puppet(world, handle, e, seconds)) continue;
         if (e.base_machines.back() == "civilian_generic_base") {
             bystander(world, handle, e, e.suspended ? 0.0f : seconds * e.time_dilation);
             continue;

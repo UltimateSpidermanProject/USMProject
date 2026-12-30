@@ -60,6 +60,9 @@
             front.dirty=true;
             remaster_front_key.clear();
             remaster_hud_key.clear();
+            // A freshly generated portrait can reuse the previous image's
+            // address. Invalidate the health cards as well as the chase HUD.
+            for (auto& card : cards) card.key.clear();
             remaster_pictures.clear();
             if (front.unlock) {
                 mods_outfits(*front.unlock);

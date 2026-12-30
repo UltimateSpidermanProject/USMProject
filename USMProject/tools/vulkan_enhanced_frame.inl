@@ -293,18 +293,23 @@
         textures_changed = true;
     }
     // Mip zero is ready to copy from; so is every other one afterwards.
-    void blit_mips(VkImage handle, VkExtent2D extent, std::uint32_t mips, std::uint32_t layers) {
+    void blit_mips(VkImage handle, VkExtent2D extent, std::uint32_t mips, std::uint32_t layers,
+                   std::uint32_t first_layer = 0, VkCommandBuffer into = VK_NULL_HANDLE) {
+        const bool trace_cube = !into && s.frame_timing_probe.enabled && handle == cube.handle;
         for (std::uint32_t m = 1; m < mips; ++m) {
-            turn(handle,Use::None,Use::CopyTo,false,m,1,0,layers);
+            turn(handle,Use::None,Use::CopyTo,false,m,1,first_layer,layers,into);
+            if (trace_cube) s.frame_timing_probe.maps("cube_mip_to_dst");
             VkImageBlit part{};
-            part.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,m-1,0,layers};
-            part.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,m,0,layers};
+            part.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,m-1,first_layer,layers};
+            part.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,m,first_layer,layers};
             const auto side = [&](std::uint32_t n, std::uint32_t k) { return static_cast<std::int32_t>(std::max(1u,n>>k)); };
             part.srcOffsets[1] = {side(extent.width,m-1),side(extent.height,m-1),1};
             part.dstOffsets[1] = {side(extent.width,m),side(extent.height,m),1};
-            vkCmdBlitImage(s.command,handle,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,handle,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&part,
+            vkCmdBlitImage(into ? into : s.command,handle,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,handle,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&part,
                            VK_FILTER_LINEAR);
-            turn(handle,Use::CopyTo,Use::CopyFrom,false,m,1,0,layers);
+            if (trace_cube) s.frame_timing_probe.maps("cube_vkCmdBlitImage");
+            turn(handle,Use::CopyTo,Use::CopyFrom,false,m,1,first_layer,layers,into);
+            if (trace_cube) s.frame_timing_probe.maps("cube_mip_to_src");
         }
     }
 
@@ -430,13 +435,16 @@
     }
     void build_world(const Frame& f) {
         build_scenery(f);
+        s.frame_timing_probe.world("build_world_scenery");
         if (accel_revision != f.enhanced.revision) {
             static const std::vector<Draw> nothing;
             build_accel(solid_accel,f.enhanced.solid ? *f.enhanced.solid : nothing,f.vertex_count,true,solid_count);
             accel_revision = f.enhanced.revision;
+            s.frame_timing_probe.world("build_world_solid");
         }
         std::uint32_t moving = 0;
         build_accel(moving_accel,f.enhanced.moving,f.vertex_count,false,moving);
+        s.frame_timing_probe.world("build_world_moving");
         constexpr auto building = VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
         memory_barrier(building,VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,building,VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
         gpu_buffer(instances,(2+f.scenery.size())*sizeof(VkAccelerationStructureInstanceKHR),
@@ -877,10 +885,44 @@
         }
         vkCmdEndRenderingKHR(s.command);
     }
+    void release_cube_copies() {
+        if (!cube_copies[0]) return;
+        vkFreeCommandBuffers(s.device,s.commands,static_cast<std::uint32_t>(cube_copies.size()),cube_copies.data());
+        cube_copies.fill(VK_NULL_HANDLE);
+    }
+    // vkCmdBlitImage can block command recording for several frames during
+    // district streaming. These copies only refer to the permanent sky cube.
+    // The primary waits on its frame fence before reusing the recordings.
+    // The next pass always binds its viewport, mesh, descriptors and pipeline.
+    void prepare_cube_copies() {
+        auto alloc = info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+        alloc.commandPool = s.commands;
+        alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        alloc.commandBufferCount = static_cast<std::uint32_t>(cube_copies.size());
+        if (vkAllocateCommandBuffers(s.device,&alloc,cube_copies.data()) != VK_SUCCESS) {
+            cube_copies.fill(VK_NULL_HANDLE);
+            return;
+        }
+        auto inherit = info<VkCommandBufferInheritanceInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO);
+        auto begin = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+        begin.pInheritanceInfo = &inherit;
+        for (std::uint32_t i = 0; i < cube_copies.size(); ++i) {
+            const auto cmd = cube_copies[i];
+            if (vkBeginCommandBuffer(cmd,&begin) != VK_SUCCESS) { release_cube_copies(); return; }
+            blit_mips(cube.handle,{kCube,kCube},cube_mips,i == 6 ? 6 : 1,i == 6 ? 0 : i,cmd);
+            if (vkEndCommandBuffer(cmd) != VK_SUCCESS) { release_cube_copies(); return; }
+        }
+        if (s.frame_timing_probe.enabled) std::printf("TEST_CUBE_COPIES faces=6 mips=%u\n",cube_mips);
+    }
+
     void draw_cube(const Frame& f) {
         // One face a frame: the sky barely moves. All six when it changed.
         const std::uint32_t begin_face = cube_ready ? cube_next : 0, end_face = cube_ready ? cube_next+1 : 6;
-        turn(cube.handle,cube_ready ? Use::Sample : Use::None,Use::Color,false,0,1,0,6);
+        const auto faces = end_face-begin_face;
+        // Untouched faces and all their mip levels stay sampleable. On first
+        // use or invalidation, the range is still the complete cube.
+        turn(cube.handle,cube_ready ? Use::Sample : Use::None,Use::Color,false,0,1,begin_face,faces);
+        s.frame_timing_probe.maps("cube_to_color");
         static constexpr float axes[6][3][3]{{{0,0,-1},{0,-1,0},{1,0,0}},{{0,0,1},{0,-1,0},{-1,0,0}},{{1,0,0},{0,0,1},{0,1,0}},
                                              {{1,0,0},{0,0,-1},{0,-1,0}},{{1,0,0},{0,-1,0},{0,0,1}},{{-1,0,0},{0,-1,0},{0,0,-1}}};
         const auto& eye = f.enhanced.eye;
@@ -897,24 +939,39 @@
                 m[12+row] = -(m[row]*eye[0]+m[4+row]*eye[1]+m[8+row]*eye[2]);
             const VkRect2D area{{0,0},{kCube,kCube}};
             begin({{cube_faces[face],true,{f.enhanced.haze[0],f.enhanced.haze[1],f.enhanced.haze[2],1}}},VK_NULL_HANDLE,false,false,area);
+            s.frame_timing_probe.maps("cube_begin");
             window({kCube,kCube});
             bind_mesh();
             use_world(0);
             push(m,false);
+            s.frame_timing_probe.maps("cube_setup");
             VkPipeline bound{};
             for (std::size_t i = 0; i < f.draws.size(); ++i) {
                 const auto& d = f.draws[i];
                 if (d.background || !d.count || d.camera_region > 1 || (d.pass != Pass::Sky && d.pass != Pass::SkyOverlay)) continue;
                 const auto pipe = cube_sky[d.pass == Pass::SkyOverlay];
-                if (pipe != bound) vkCmdBindPipeline(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipe);
+                if (pipe != bound) {
+                    s.frame_timing_probe.maps("cube_draw");
+                    vkCmdBindPipeline(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipe);
+                    s.frame_timing_probe.maps("cube_vkCmdBindPipeline");
+                }
                 bound = pipe;
                 draw_item(d,solid_draws+moving_draws+static_cast<std::uint32_t>(i));
             }
+            s.frame_timing_probe.maps("cube_draw");
             vkCmdEndRenderingKHR(s.command);
+            s.frame_timing_probe.maps("cube_end");
         }
-        turn(cube.handle,Use::Color,Use::CopyFrom,false,0,1,0,6);
-        blit_mips(cube.handle,{kCube,kCube},cube_mips,6);
-        turn(cube.handle,Use::CopyFrom,Use::Sample,false,0,cube_mips,0,6);
+        turn(cube.handle,Use::Color,Use::CopyFrom,false,0,1,begin_face,faces);
+        s.frame_timing_probe.maps("cube_to_src");
+        if (const auto cmd = cube_copies[faces == 6 ? 6 : begin_face]) {
+            vkCmdExecuteCommands(s.command,1,&cmd);
+            s.frame_timing_probe.maps("cube_copies");
+        } else {
+            blit_mips(cube.handle,{kCube,kCube},cube_mips,faces,begin_face);
+        }
+        turn(cube.handle,Use::CopyFrom,Use::Sample,false,0,cube_mips,begin_face,faces);
+        s.frame_timing_probe.maps("cube_to_sample");
         cube_next = (cube_next+1)%6;
         cube_ready = true;
     }
@@ -965,7 +1022,9 @@
         const auto& e = f.enhanced;
         drawn_frame = &f;
         const auto gpu_ms = read_stamps(e.automatic_scale);
-        resize(frame_budget.scale(e,gpu_ms));
+        s.frame_timing_probe.other("read_stamps");
+        resize(frame_budget.scale(e,gpu_ms),e);
+        s.frame_timing_probe.other("resize");
         views.clear();
         const auto add = [&](VkRect2D rect, const Matrix& camera, const Matrix& dome, std::size_t region) {
             if (views.size() < kViews) views.push_back({rect,shrink(rect,full,size),camera,dome,region});
@@ -1021,7 +1080,7 @@
             for (const auto& past : old_cameras) if (past.region == v.region) v.before = &past;
         const bool traced = rays && e.level > 1;
         stamp("begin");
-        s.frame_timing_probe.mark(s.frame_timing_probe.sample.other);
+        s.frame_timing_probe.other("prepare_views");
         copy_geometry(f,all_vertices);
         enlarge();
         s.frame_timing_probe.mark(s.frame_timing_probe.sample.geometry);
@@ -1033,40 +1092,56 @@
         }
         constants(f);
         stamp("copy");
-        if (traced) build_world(f);
+        s.frame_timing_probe.world("constants");
+        if (traced) {
+            build_world(f);
+            s.frame_timing_probe.world("build_world_tlas");
+        }
         describe_world(traced);
+        s.frame_timing_probe.world("describe_world");
         stamp("structures");
-        s.frame_timing_probe.mark(s.frame_timing_probe.sample.world);
+        s.frame_timing_probe.world("stamp_structures");
         draw_cube(f);
-        if (!traced) draw_sun_maps(f);
+        if (!traced) {
+            draw_sun_maps(f);
+            s.frame_timing_probe.maps("sun_maps");
+        }
         draw_rain_cover(f);
+        s.frame_timing_probe.maps("rain_cover");
         stamp("maps");
-        s.frame_timing_probe.mark(s.frame_timing_probe.sample.maps);
+        s.frame_timing_probe.maps("stamp_maps");
         const auto light_kind = static_cast<std::size_t>(traced);
         auto& result = history[1-newest];
         auto& past = history[newest];
         for (std::size_t i = 0; i < views.size(); ++i) {
             const auto& view = views[i];
-            s.frame_timing_probe.mark(s.frame_timing_probe.sample.other);
+            s.frame_timing_probe.other("view_setup");
             draw_materials(f,view,i);
             s.frame_timing_probe.mark(s.frame_timing_probe.sample.materials);
             stamp("materials");
             screen(seen,ray_pipe[light_kind],{&normal,&depth,&sun_maps},view.area,i);
             stamp("rays");
-            screen(seen_blur,blur_pipe,{&seen,&normal,&depth},view.area,i,{1,0,0,0});
-            screen(seen,blur_pipe,{&seen_blur,&normal,&depth},view.area,i,{0,1,0,0});
+            s.frame_timing_probe.other("rays");
+            if (e.shadow_blur) {
+                screen(seen_blur,blur_pipe,{&seen,&normal,&depth},view.area,i,{1,0,0,0});
+                screen(seen,blur_pipe,{&seen_blur,&normal,&depth},view.area,i,{0,1,0,0});
+            }
             stamp("blur");
+            s.frame_timing_probe.other("blur");
             screen(lit,light_pipe[light_kind],{&paint,&normal,&depth,&seen,far_color_ready?&far_color_target:&paint},view.area,i); // fifth slot
             stamp("light");
+            s.frame_timing_probe.other("light");
             const bool cast_only = !(view.shows&0x60u);
-            if (!cast_only) {  // a body cut out over the page has no air around it
+            if (!cast_only && e.volumetric_fog) {  // a body cut out over the page has no air around it
                 screen(fog,fog_pipe[light_kind],{&depth},shrink(view.area,size,fog.size),i);
                 screen(lit,add_pipe,{&fog},view.area,i);
             }
             stamp("fog");
+            s.frame_timing_probe.other("fog");
             turn(depth,Use::Sample);
             draw_films(f,view,i);
             stamp("effects");
+            s.frame_timing_probe.other("effects");
             // Clamp the coverage test to this camera's own depth clear.
             std::array<float,4> covered{};
             if (panel_needs_coverage(view.shows)) {
@@ -1079,8 +1154,10 @@
             if (view.slot >= 0)
                 screen(own[static_cast<std::size_t>(view.slot)][1-newest],temporal_pipe,{&lit,&motion,&depth,&earlier},view.window,i,covered);
             stamp("upscale");
+            s.frame_timing_probe.other("upscale");
             draw_rain(f,view,i);
             stamp("rain");
+            s.frame_timing_probe.other("rain");
         }
         newest = 1-newest;
         for (std::size_t i = 0; i < bloom_levels; ++i) {
@@ -1096,6 +1173,7 @@
         turn(bloom[0],Use::Sample);
         turn(rain,Use::Sample);
         stamp("bloom");
+        s.frame_timing_probe.other("bloom");
         for (auto& view : views) view.before = nullptr;
         old_cameras.clear();
         for (const auto& view : views) old_cameras.push_back({view.region,view.camera,view.slot});

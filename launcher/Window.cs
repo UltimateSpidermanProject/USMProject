@@ -179,11 +179,8 @@ sealed partial class MenuWindow:Form {
                 if(!String.Equals(Game.Find(),copy.Root,StringComparison.OrdinalIgnoreCase))
                     Game.Save(Game.Config,copy.Root);
                 if(launch!=null){
-                    var info=Game.StartInfo(copy,launch==TextId.Remaster);
-                    if(safeGraphics)info.EnvironmentVariables["USMPROJECT_SAFE_GRAPHICS"]="1";
                     starting=true;
-                    Game.Running=Process.Start(info);
-                    if(Game.Running==null)throw new InvalidOperationException(T(TextId.LaunchError));
+                    Game.Launch(copy,launch==TextId.Remaster,safeGraphics);
                     Close();return;
                 }
             }

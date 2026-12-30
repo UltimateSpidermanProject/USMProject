@@ -74,6 +74,12 @@ public:
     // holds it). Until then a worker decodes it: ask again. A track of the
     // city's music takes about 90 ms.
     bool fetch(std::uint32_t hash);
+    // Game thread. Decode one candidate per long-lived layer, or up to
+    // eight short scripted effect and voice cues, without
+    // creating a voice, changing the clock, or displacing playing audio.
+    void preload(std::uint32_t hash, AudioLayer layer, bool arrival = false);
+    // In-flight reads are retired by pump_city without waiting at menu entry.
+    void release_preloads() noexcept;
     // Main thread, once per frame. Only city voices and positional one-shots
     // can be deferred. Never submit an undecoded wave to the mixer.
     void pump_city(bool background);

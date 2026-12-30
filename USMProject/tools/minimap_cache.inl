@@ -5,7 +5,7 @@ struct MinimapBaseCache {
     static bool enabled() {
         static const bool on = [] {
             const auto* mode = std::getenv("OPENUSM_TEST_MINI");
-            return mode && mode[0]=='1' && !mode[1];
+            return !mode || std::string_view(mode) != "0";
         }();
         return on;
     }

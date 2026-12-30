@@ -14,6 +14,7 @@ struct VulkanViewport::State::Enhanced {
     bool rays = false, scene_changed = false, textures_changed = false;
     void init(const VkPhysicalDeviceProperties&) {}
     void forget(VkImage) {}
+    void release_frame_targets() {}
     void swapchain_lost() {}
     void swapchain_created() {}
     bool draw(const Frame&, bool) { return false; }

@@ -196,6 +196,7 @@ struct Enhanced {
     unsigned level = 0;    // 0 original, 1 high, 2 ultra, 3 ray tracing
     float scale = 1;       // of the window, before the temporal upscaler
     bool automatic_scale = false;
+    bool volumetric_fog = true, shadow_blur = true, full_bloom = true;
     std::array<float,3> eye{}, sun{0,1,0};  // sun: towards the light
     std::array<float,3> sun_color{}, sky_color{}, ground_color{}, haze{};
     float haze_density = 0, exposure = 1, wetness = 0, night = 0, seconds = 0, sun_radius = 0.006f;

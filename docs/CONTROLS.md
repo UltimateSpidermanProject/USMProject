@@ -19,6 +19,16 @@ Its row for the USMProject layout moves punch to F, kick to G, walls to C, the w
 | Pause | Esc | Start |
 | Dismiss a tutorial prompt | Enter | A |
 
+## Costumes in Remaster
+
+Open **Unlockables → Costumes** from the main menu or pause. Use Q/E or LB/RB to switch tabs. Move between suits with the arrow keys, the D-pad or the left stick. The cyan frame marks the preview. A gold check marks each hero's equipped suit.
+
+The grid has four columns and expands to five above 12 suits. The green **MOD** label identifies an added suit. The summary below the grid also lists active replacements, disabled mods and errors when applicable. Replacements apply automatically without adding an extra slot.
+
+Press **R** on the keyboard or **X** on an Xbox controller to cycle through the back, the front and automatic rotation. You can also click the view control at the bottom. Highlighting a mod previews its model without equipping it. If its model cannot load, the still image remains available when supplied.
+
+Use **Enter**, **A** or **Equip** to wear a suit. Click the equipped portrait below the grid to return to it. Locked suits show your progress toward each requirement.
+
 ## Photo Mode
 
 Select **Photo Mode** in the pause menu in either Windows Vulkan edition. Orbit, pan and zoom around Spider-Man or Venom, then keep the current pose or choose a pose and adjust its animation frame. Capture saves a PNG without interface elements to the **Photos** folder in the local game profile, usually `%LOCALAPPDATA%\USMProject\Photos`.
@@ -83,7 +93,8 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 - **Climbing**: hold the key near a wall and use the movement keys. Jump pushes you off.
 - **Combos**: press an attack again during the current one to chain the next.
 - **Web shot**: wraps an enemy. Shoot again to pull, and once more to throw.
-- **Web zip** works when Spider-Man faces a surface his web can reach. Press web swing and web shot together. Either button can go first if the presses overlap within a tenth of a second.
+- **Swing speed limit** is under **Options → Game** in Remaster and **Options** in Original. Use left or right to choose **Original** (default, no extra limit) or 60–180 km/h in steps of 10. This limits horizontal travel while swinging, including boosts. It leaves jumps, web zips and your saved upgrades alone.
+- **Web zip** works when Spider-Man faces a surface his web can reach. Press web swing and web shot together. Either button can go first if the presses overlap within a tenth of a second. If the normal aim misses, Spider-Man keeps moving instead of snapping to a lower roof or a distant wall.
 - **Web to pole** works on an ordinary enemy near a reachable streetlight or power pole. Press jump during the web tie to hang the enemy from it.
 - **Rhino** can be mounted when the prompt appears. Move close and press the wall-climbing button or the web zip combination. While attached, punch to hit or jump to get off. The boss health bar appears in the second phase after the crane sequence.
 - **Feeding**: next to a pedestrian or a weakened enemy, Venom's grab recovers health.
@@ -99,4 +110,6 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 
 ## Between story missions
 
-With a saved campaign profile, you return to the city between playable chapters. Travel 200 m or collect one city token to unlock **Continue Story** in **Pause**. The pause menu shows the remaining distance. Saving and loading preserves the objective, and **Continue Story** is available when you are free to move outside a city event. The existing city breaks keep their place in the story. Other opening and closing scenes stay with their chapters. The mission selector still opens chapters directly for replay.
+With a saved campaign profile, most playable chapters return you to the city. Travel 200 m or collect one city token to unlock **Continue Story** in **Pause**. The pause menu shows the remaining distance. Saving and loading preserves the objective, and **Continue Story** is available when you are free to move outside a city event.
+
+Rhino Rampage leads directly into Rhino Beatdown. If an older save put you on patrol between these two chapters, loading it starts the fight. Opening and closing scenes stay with their chapters. The mission selector still opens chapters directly for replay.

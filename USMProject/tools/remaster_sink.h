@@ -120,8 +120,8 @@ struct RemasterSink {
         static_cast<void>(rival_icon);
     }
     void chase(float progress, float slide, bool dark, const openusm::format::DdsImage* hero,
-               const openusm::format::DdsImage* quarry) {
-        view.chase = openusm::remaster::ChaseTrack{progress,slide,theme(dark),hero,quarry};
+               const openusm::format::DdsImage* quarry, bool unknown_quarry) {
+        view.chase = openusm::remaster::ChaseTrack{progress,slide,theme(dark),hero,quarry,unknown_quarry};
     }
 
     static std::wstring sentence_of(std::string_view retail) { return openusm::remaster::sentence(openusm::remaster::latin(retail)); }

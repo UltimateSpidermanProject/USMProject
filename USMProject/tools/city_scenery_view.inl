@@ -33,12 +33,15 @@
     bool scenery_reported = false;
     bool scenery_busy = false;  // the picture is still changing
 
+    std::size_t configured_draw_far_level(unsigned fallback = openusm::world::draw_reach::kDrawFarDefault) const {
+        const auto max_level = static_cast<unsigned>(openusm::world::draw_reach::kDrawFar.size()-1);
+        return std::min(options.draw_far.value_or(fallback),max_level);
+    }
     std::size_t draw_far_level() const {
 #ifdef OPENUSM_HAS_VULKAN
         if (!city || !vulkan_view) return 0;
         // A tool that measures or compares the retail picture gets the retail distances.
-        return std::min<std::size_t>(options.draw_far.value_or(options.hidden ? 0u : openusm::world::draw_reach::kDrawFarDefault),
-                                     openusm::world::draw_reach::kDrawFar.size()-1);
+        return configured_draw_far_level(options.hidden ? 0u : openusm::world::draw_reach::kDrawFarDefault);
 #else
         return 0;
 #endif
@@ -47,6 +50,7 @@
         return openusm::world::draw_reach::kDrawFar[draw_far_level()];
     }
     void release_scenery() {
+        if (scenery_job) scenery_job->cancelled.store(true,std::memory_order_relaxed);
         scenery_job.reset();
         scenery.clear();
         scenery_near.clear();
@@ -110,7 +114,10 @@
         const auto away = [&](std::size_t i) {
             return openusm::world::district_streaming_distance(walk.districts[i],{eye[0],walk.districts[i].center[1],eye[2]});
         };
-        if (!near_busy && scenery_job && scenery_job->finished.load(std::memory_order_acquire)) {
+        // Finished scenery can keep drawing in these states. Only playable sector
+        // streaming may promote jobs while a cutscene is up. Pause keeps its frozen frame.
+        const bool suspend_far = paused_for_streaming() || walk.igc;
+        if (!suspend_far && !near_busy && scenery_job && scenery_job->finished.load(std::memory_order_acquire)) {
             auto job = std::move(scenery_job);
             const auto at = job->district;
             if (job->error) {
@@ -142,7 +149,8 @@
 
         const bool cut = std::hypot(eye[0]-scenery_eye[0],eye[1]-scenery_eye[1],eye[2]-scenery_eye[2]) > 8;
         scenery_eye = eye;
-        const std::size_t budget = far_level.megabytes<<20;
+        const auto chosen_mb = options.remaster_edition ? options.resources[resource_settings::SceneryMb] : 0u;
+        const std::size_t budget = (chosen_mb ? chosen_mb : far_level.megabytes)<<20;
         const auto used = [&] { return scenery_total+vulkan_view->scenery_picture_bytes(); };
         const float step = cut ? 1 : openusm::world::draw_reach::kOpacityStep*60*elapsed;
         scenery_total = 0;
@@ -179,7 +187,7 @@
         // Never read the eight full-detail districts a second time. Queue at
         // most one distant transfer, including after a camera cut.
         scenery_busy = scenery_busy || scenery_job != nullptr;
-        if (scenery_job || !outdoors || near_busy) return;
+        if (suspend_far || scenery_job || !outdoors || near_busy) return;
         const auto in_view = [&](const auto& district) {
             // Conservative horizontal frustum, expanded to prefetch around a
             // turn. OBB half axes include tall buildings when looking down.

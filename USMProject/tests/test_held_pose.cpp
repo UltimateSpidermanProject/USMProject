@@ -11,6 +11,7 @@
 #include "format/pcpack_directory.h"
 #include "format/pcpack_payload.h"
 #include "test_harness.h"
+#include "world/ai_team.h"
 #include "world/held_pose.h"
 
 using namespace openusm;
@@ -104,6 +105,36 @@ OPENUSM_TEST(HeldPose, what_his_machine_does_not_know_is_refused) {
     CHECK_FALSE(pose.refused());
     HeldPose none(std::make_shared<const als::AlsResource>(), two_seconds);
     CHECK_TRUE(!none.step("TraumaSit", 0.1f) && none.refused());
+}
+
+OPENUSM_TEST(HeldPose, s03_worker_and_storeowner_use_their_own_rescue_clips) {
+    const char* root = std::getenv("OPENUSM_CORPUS");
+    if (!root) SKIP_AT("OPENUSM_CORPUS not set");
+    const auto bytes = fs::read_file(std::string(root) + "/S03_TAM1_PACK.PCPACK");
+    if (!bytes) SKIP_AT("S03_TAM1_PACK.PCPACK not there");
+    const auto dir = format::parse_pcpack_directory(bytes->data(), bytes->size());
+    CHECK_TRUE(static_cast<bool>(dir));
+    std::size_t people = 0;
+    for (const auto& row : dir->generic_entries) {
+        const bool worker = row.name_hash == retail_hash("GMU_UtilityWorker_Male");
+        if (row.key_type != 3 || (!worker && row.name_hash != retail_hash("GMU_storeowner"))) continue;
+        CHECK_TRUE(ai_team::entity_team(bytes->data(), bytes->size(), *dir, row.name_hash) == ai_team::Team::Civilian);
+        const auto view = format::pcpack_payload_view(bytes->data(), bytes->size(), row);
+        CHECK_TRUE(static_cast<bool>(view));
+        auto parsed = als::parse_als(view->data, view->size);
+        CHECK_TRUE(parsed && parsed->base);
+        const auto& states = parsed->base->states;
+        const auto idle = std::find_if(states.begin(), states.end(), [](const auto& s) { return s.id == retail_hash("idle"); });
+        CHECK_TRUE(idle != states.end() && idle->anim == retail_hash(worker ? "gmu_mns_idl" : "gmu_shs_idl"));
+        HeldPose pose(std::make_shared<const als::AlsResource>(std::move(*parsed)), two_seconds);
+        const char* order = worker ? "injured_idle_floor" : "Pinned_Struggle";
+        const auto first = pose.step(order, 0.1f);
+        const auto next = pose.step(order, 0.1f);
+        CHECK_TRUE(first && first->anim == retail_hash(worker ? "gmu_mns_idl_legflr" : "gmu_shs_pinned"));
+        CHECK_TRUE(first && next && next->time > first->time);
+        ++people;
+    }
+    CHECK_EQ(people, std::size_t{2});
 }
 
 // The real rows: the same three ways, in every pack that brings GMU_WOMAN or

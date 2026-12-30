@@ -243,6 +243,25 @@ bool visits(const Run& r, std::initializer_list<const char*> names) {
 
 }  // namespace
 
+OPENUSM_TEST(VictimReactionCorpus, v08_electric_hit_plays_the_prone_shock_clip) {
+    VICTIM_CORPUS(actor, "PK_V08_ELECTRO_FINALE.PCPACK", "ultimate_spidey_v08");
+    auto& layer = actor->machine->base();
+    CHECK_TRUE(layer.current_state() && layer.current_state()->anim == retail_hash("usmidl_uncon"));
+    vr::VictimAi ai;
+    CHECK_TRUE(ai.hit(layer, hit_of("Shocked")));
+    auto vitals = actor->vitals.value_or(thug());
+    bool played = false;
+    for (int i = 0; i < 30; ++i) {
+        static_cast<void>(ai.frame(layer, vitals, 1.0f / 30));
+        actor->machine->frame_advance(1.0f / 30);
+        if (layer.clip().valid && layer.clip().anim == retail_hash("usmgetshockelc") && layer.clip().time > 0) {
+            played = true;
+            break;
+        }
+    }
+    CHECK_TRUE(played);
+}
+
 OPENUSM_TEST(VictimReactionCorpus, thug_blocks_and_collapses) {
     VICTIM_CORPUS(a, "CITY_SKINHEAD_THUG.PCPACK", "GANG_SKIN_BASE");
     // hit_avoid: the block (Dodge) plays and the thug is free again.

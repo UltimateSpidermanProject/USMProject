@@ -1244,6 +1244,24 @@ void WalkController::step_reaction(CollisionSurface surface, const Point& displa
     }
 }
 
+float FallTracker::step(const WalkController& before, const WalkController& after) noexcept {
+    const auto supported = [](const WalkController& b) {
+        return b.wall_normal || b.ledge || b.swing.attached || b.web_anchor || b.zip;
+    };
+    // A script teleport, respawn or recovery must not turn the previous
+    // free fall into a drop from the old part of the city.
+    if (!previous_y || *previous_y != before.position[1] || before.grounded || supported(before))
+        takeoff_y = before.position[1];
+    if (after.grounded || supported(after)) {
+        previous_y.reset();
+        if (!after.grounded || before.grounded || supported(before) || supported(after)) return 0;
+        return std::max(0.0f,takeoff_y-after.position[1]);
+    }
+    previous_y = after.position[1];
+    if (after.air_jump_fired) takeoff_y = after.position[1];
+    return 0;
+}
+
 void WalkController::step_traversal(CollisionSurface surface, const TraversalInput& given,
                                     float seconds) {
     // The hero's state machine (0x488680, Venom's 0x47DF30) goes from "crawl"
@@ -1281,6 +1299,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         swing_input.web_held = input.ability;
         swing_input.launch_signal = input.action_done.value_or(true);
         swing_input.boost = input.swing_boost;
+        swing_input.horizontal_limit = input.swing_speed_limit;
         swing_input.reel_up = input.swing_reel_up;
         swing_input.swing_category = input.swing_category;
         swing_input.sticky_hang_state = input.sticky_hang_state;
@@ -1780,12 +1799,12 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         // swing_inode::is_eligible 0x4882C0 runs every frame of the run/jump
         // states: no_swing_timer += dt (0x4883FC), then with the web button
         // down find_best_anchor_point (0x488060). The proposal only counts
-        // once no_swing_timer > 0.2 (0x44C157). Pull length 10 (0x91F7BC):
-        // the search runs from the jump state here.
+        // once no_swing_timer > 0.2 (0x44C157).
+        // Repeat the search on the initial press too. This extra ground
+        // check avoids playing Jump_To_Swing into empty sky. Do not keep
+        // the proposal: the real cast has to be valid from its new position.
         swing.no_swing_timer += seconds;
-        if (web_pressed && grounded) {
-            retail_launch(*this,*input.jump_profile,jump::JumpType::ToSwing,{move,up,forward});
-        } else if (input.ability && !grounded && swing.no_swing_timer > 0.2f) {
+        if ((web_pressed && grounded) || (input.ability && !grounded && swing.no_swing_timer > 0.2f)) {
             SwingAnchorQuery query;
             query.position = origin(up,input.floor_offset);
             query.forward = actor_forward;
@@ -1794,7 +1813,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             const auto& look = input.camera_look;
             query.camera_look = look[0] != 0 || look[1] != 0 || look[2] != 0 ? look : forward;
             query.velocity = {momentum[0],vertical_speed,momentum[2]};
-            query.max_pull_length = 10.0f;
+            query.max_pull_length = grounded ? 15.0f : 10.0f;  // run vs jump, 0x488539
             // find_best_offset_anchor 0x486280 also asks the region entity
             // lists (0x52E870 -> region 0x522C40 -> anchor_query_visitor
             // 0x4901E0, entity flavors 0x19 / 0x1A) after the OBB faces.
@@ -1802,7 +1821,10 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             // classes 20 (anchor) and 21 (line_anchor) of the table 0x95A5F0,
             // and none of the 618 packs stores either (test_web_zip). There
             // is no other source: when nothing qualifies there is no web.
-            if (const auto anchor = find_swing_anchor(surface,query)) {
+            const auto anchor = find_swing_anchor(surface,query);
+            if (grounded && anchor) {
+                retail_launch(*this,*input.jump_profile,jump::JumpType::ToSwing,{move,up,forward});
+            } else if (anchor) {
                 position = swing.begin(query.position,query.velocity,*anchor,up,actor_forward);
                 position = offset(position,up,-input.floor_offset);
                 web_anchor = swing.pivot;

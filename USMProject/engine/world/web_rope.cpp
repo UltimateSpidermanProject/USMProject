@@ -19,6 +19,61 @@ Point cross(const Point& a, const Point& b) {
 
 }  // namespace
 
+Point WebGrip::hand() const noexcept {
+    const auto reach = sub(wrist,elbow);
+    const auto size = length(reach);
+    if (size < 1e-4f) return wrist;  // clip without a forearm track
+    return add(wrist,mul(reach,std::min(0.25f,0.075f/size)));
+}
+
+void WebGrip::clear_forearm(std::vector<Point>& curve) const {
+    const auto arm = sub(elbow,wrist);
+    const auto size = length(arm);
+    if (size < 1e-4f || curve.size() < 2) return;
+    const auto axis = mul(arm,1/size);
+    // A taut line can span metres in its first sample. Only subdivide the
+    // bit pointing back down the arm. The loose tail is already sampled finely.
+    const auto way = sub(curve[1],curve.front());
+    const auto span = length(way);
+    constexpr float radius = 0.085f, step = 0.035f;
+    if (span > step && dot(way,axis) > span*0.5f) {
+        const auto count = static_cast<std::size_t>(std::ceil(std::min(span,1.25f*size+radius+step)/step))-1;
+        curve.insert(curve.begin()+1,count,Point{});
+        for (std::size_t i = 1; i <= count; ++i)
+            curve[i] = add(curve.front(),mul(way,step*static_cast<float>(i)/span));
+    }
+    // Push only the rendered points out of the forearm capsule. When the
+    // line hangs straight along it, choose the side away from the torso.
+    auto side = sub(outside,mul(axis,dot(outside,axis)));
+    if (length(side) < 1e-4f)
+        side = cross(axis,std::abs(axis[1]) < 0.9f ? Point{0,1,0} : Point{0,0,1});
+    side = mul(side,1/length(side));
+    bool guiding = false;
+    for (std::size_t i = 1; i < curve.size(); ++i) {
+        const auto local = sub(curve[i],wrist);
+        const auto along = dot(local,axis);
+        if (along <= -radius || along >= size+radius) continue;
+        const auto centre = mul(axis,along);
+        const auto beyond = along-std::clamp(along,0.0f,size);
+        const auto away = sub(local,centre);
+        const auto width = length(away);
+        if (width*width+beyond*beyond >= radius*radius) {
+            guiding = false;
+            continue;
+        }
+        auto dir = width < 0.001f ? side : mul(away,1/width);
+        // When a curl crosses the axis, neighbouring samples must go
+        // around the arm. Opposite radii would draw straight through it.
+        if (guiding && dot(side,dir) < 0.5f) {
+            const auto tangent = cross(axis,side);
+            dir = add(mul(side,0.5f),mul(tangent,dot(dir,tangent) < 0 ? -0.8660254f : 0.8660254f));
+        }
+        side = dir;
+        guiding = true;
+        curve[i] = add(wrist,add(centre,mul(dir,std::sqrt(radius*radius-beyond*beyond))));
+    }
+}
+
 std::vector<Point> web_tube_curve(const std::vector<Point>& controls, int samples) {
     const auto count = controls.size();
     if (count < 2 || samples < 2) return controls;

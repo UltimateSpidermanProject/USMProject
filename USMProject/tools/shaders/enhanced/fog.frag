@@ -6,6 +6,16 @@
 layout(location = 0) in vec2 uv;
 layout(set = 1, binding = 0) uniform sampler2D depths;
 layout(location = 0) out vec4 result;
+// A halo needs a visible source. Checking only the depth of the halo pixel
+// lets a hidden bulb glow around a building, or on the far side of a car.
+bool lens_visible(vec3 lens, float away) {
+    vec4 clip = S.camera * vec4(S.eye.xyz + lens, 1.0);
+    if (clip.w <= 0.0) return false;
+    vec2 at = 0.5 + (clip.xy / clip.w + S.jitter.xy) * vec2(0.5, -0.5);
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return false;
+    float depth = textureLod(depths, at, 0.0).r;
+    return depth <= 0.0 || away <= length(world_at(at, depth) - S.eye.xyz) + 0.15;
+}
 void main() {
     float depth = textureLod(depths, uv, 0.0).r;
     vec3 to = world_at(uv, max(depth, 1e-6)) - S.eye.xyz;
@@ -31,7 +41,11 @@ void main() {
         int i = int(word * 32u) + findLSB(bits);
         vec3 color = S.lights[i].color.rgb, to_lamp = S.lights[i].place.xyz - S.eye.xyz;
         vec4 shape = S.lights[i].shape;
-        if (S.lights[i].color.w > 0.0) light += color * S.lights[i].color.w * air_bulb(to_lamp, direction, reach, S.lights[i].place.w) * 0.011;
+        if (S.lights[i].color.w > 0.0) {
+            float closest = clamp(dot(to_lamp, direction), 0.0, reach);
+            float clear_air = 1.0 - haze_amount(closest, S.eye.y + closest * direction.y);
+            light += color * clear_air * S.lights[i].color.w * air_bulb(to_lamp, direction, reach, S.lights[i].place.w) * 0.011;
+        }
         if (shape.y > 0.0) {
             vec3 inside;
             float air = air_beam(i, S.eye.xyz, direction, reach, shift, inside);
@@ -40,16 +54,23 @@ void main() {
 #ifdef RAYS
                 if (luma(color) * shape.y * air > 0.012) air *= mix(0.12, 1.0, lamp_clear(inside, i, vec3(0.0)));
 #endif
-                light += color * shape.y * air;
+                light += color * shape.y * air * (1.0 - haze_amount(length(inside - S.eye.xyz), inside.y));
             }
         }
         if (shape.z > 0.0) {
             vec3 lens = to_lamp + S.lights[i].axis.xyz * shape.x;
-            float away = length(lens), side = length(lens - direction * dot(lens, direction)) / max(away, 0.5);
+            // The perpendicular distance to an infinite line is identical
+            // for a source ahead of the eye and its reflection behind it.
+            float along = dot(lens, direction);
+            if (along <= 0.0) continue;
+            float away = length(lens), side = length(lens - direction * along) / max(away, 0.5);
             float seen = S.lights[i].axis.w < kAllAround ? 1.0 : 0.06 + 0.94 * pow(max(dot(-lens / max(away, 0.1), S.lights[i].axis.xyz), 0.0), 3.0);
-            float edge = max(1.0 - side / 0.075, 0.0);
-            if (edge > 0.0 && away < reach + 0.35)
-                light += color * shape.z * seen * edge * edge * (0.00010 / (side * side + 0.00010) + 0.09) * smoothstep(0.6, 3.0, away) / (1.0 + away * away * 0.0008);
+            float radius = clamp(0.38 / max(away, 0.5), 0.010, 0.065);
+            float edge = max(1.0 - side / radius, 0.0);
+            if (edge > 0.0 && away < reach + 0.15 && lens_visible(lens, away)) {
+                float clear_air = 1.0 - haze_amount(away, S.eye.y + lens.y);
+                light += color * shape.z * seen * edge * edge * (0.00010 / (side * side + 0.00010) + 0.09) * smoothstep(0.6, 3.0, away) * clear_air / (1.0 + away * away * 0.0008);
+            }
         }
     }
     result = vec4(light, 1.0);

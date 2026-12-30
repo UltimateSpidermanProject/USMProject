@@ -22,6 +22,7 @@ OPENUSM_TEST(ChaseMeter, missing_quarry_keeps_the_loaded_one) {
     ChaseMeter meter;
     meter.load(0);
     CHECK_TRUE(meter.turn_on(0, 6));  // S04: only the Rhino's panel is there
+    CHECK_FALSE(meter.unknown_quarry());
     CHECK_EQ(meter.panel(), std::size_t(0));
     CHECK_TRUE(meter.turn_off());
     meter.load(6);
@@ -29,6 +30,21 @@ OPENUSM_TEST(ChaseMeter, missing_quarry_keeps_the_loaded_one) {
     CHECK_EQ(meter.panel(), std::size_t(0));
     CHECK_TRUE(meter.turn_on(0, 6));  // on already: the types stay
     CHECK_EQ(meter.panel(), std::size_t(0));
+}
+
+OPENUSM_TEST(ChaseMeter, question_follows_the_selected_panel_until_the_reveal) {
+    ChaseMeter meter;
+    meter.load(0);
+    meter.load(ChaseMeter::kQuestionPanel);
+    CHECK_TRUE(meter.turn_on(0, 6));
+    CHECK_TRUE(meter.unknown_quarry());
+    CHECK_TRUE(std::string_view(ChaseMeter::kPanels[meter.panel()]) == "CHASE_METER_QUESTION");
+    meter.step(1);
+    CHECK_TRUE(meter.turn_off());
+    CHECK_TRUE(meter.unknown_quarry());  // still sliding off screen
+    meter.step(1);
+    CHECK_TRUE(meter.turn_on(0, 0));
+    CHECK_FALSE(meter.unknown_quarry());
 }
 
 OPENUSM_TEST(ChaseMeter, slides_and_moves) {

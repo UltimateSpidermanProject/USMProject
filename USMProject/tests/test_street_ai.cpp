@@ -131,12 +131,12 @@ EntityHandle put(MissionWorld& world, const char* name, ai_team::Team team, cons
     return handle;
 }
 
-void order(MissionWorld& world, EntityHandle who, const char* state) {
+void order(MissionWorld& world, EntityHandle who, const char* state, const char* key = "switch_state") {
     LibraryCall call;
     call.library_class = 7;
     call.signature = "set_inode_param_hash(str,str,str)";
     call.args = {who, 0, 0, 0};
-    call.strings = {std::nullopt, "puppet_inode", "switch_state", state};
+    call.strings = {std::nullopt, "puppet_inode", key, state};
     std::vector<std::uint32_t> out;
     world.library_call({}, call, out);
 }
@@ -295,6 +295,29 @@ OPENUSM_TEST(StreetAi, puppets_hold_their_animation_and_signal_what_retail_does)
     world.entity(thug)->base_machines.clear();
     actors.step(world, 0.1f, {});
     CHECK_TRUE(!actors.wants_interaction(thug));
+}
+
+OPENUSM_TEST(StreetAi, rescue_waits_for_the_civilian_to_crawl_out) {
+    MissionWorld world;
+    ScriptActors actors;
+    const auto man = put(world, "storeowner", ai_team::Team::Civilian, {0, 0, 0}, {0, 0, 1});
+    auto& e = *world.entity(man);
+    e.base_machines.push_back("puppet_generic");
+    actors.set_puppet_length([man](EntityHandle who, const std::string& name) {
+        return who == man && name == "Crawl_Out" ? 0.5f : 0.0f;
+    });
+    order(world, man, "Crawl_Out", "als_category");
+    order(world, man, "generic_play_anim_once");
+    actors.step(world, 0.1f, {});
+    CHECK_EQ(actors.category_of(man), std::string("Crawl_Out"));
+    CHECK_FALSE(raised(world, "entity::AI_PUPPET_1", man));
+    e.suspended = true;
+    actors.step(world, 1.0f, {});
+    e.suspended = false;
+    actors.step(world, 0.25f, {});
+    CHECK_FALSE(raised(world, "entity::AI_PUPPET_1", man));
+    actors.step(world, 0.25f, {});
+    CHECK_TRUE(raised(world, "entity::AI_PUPPET_1", man));
 }
 
 OPENUSM_TEST(StreetAi, a_blocked_walker_goes_round) {

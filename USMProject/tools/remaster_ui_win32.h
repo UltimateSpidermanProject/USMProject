@@ -13,6 +13,7 @@
 // *words* between asterisks are highlighted and [A] draws a button.
 // NATIVE: no retail address backs this file.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -42,6 +43,7 @@ struct PhotoHud {
 // Clickable area in window pixels; `id` is the row the caller gave it.
 struct Zone { float left, top, right, bottom; int id; };
 inline constexpr int kPreviousTabZone = 1900, kNextTabZone = 1901;
+inline constexpr int kWearSuitZone = -101, kWornSuitZone = -102, kTurnSuitZone = -103;
 inline constexpr int kSliderZone = 3000;  // + the row: the track of its slider
 
 struct Health {
@@ -65,6 +67,7 @@ struct ChaseTrack {
     Theme hero = Theme::Spider;
     const Image* hero_portrait = nullptr;
     const Image* target_portrait = nullptr;
+    bool unknown_quarry = false;
 };
 
 struct Hud {
@@ -131,18 +134,38 @@ struct Saves {
 struct Letters { std::wstring title, name; std::size_t cursor = 0; std::wstring notice; std::vector<Hint> hints; };
 
 // Red-tab screens: characters, costumes, covers, landmarks, concept art, goals.
-struct Tile { const Image* image = nullptr; bool locked = false, equipped = false; };
+struct Tile {
+    const Image* image = nullptr;
+    bool locked = false, equipped = false;
+    // The suit gallery assigns the palette independently of the save slot.
+    enum class Style { Arachnoman, Peter, Hood, Classic, Black, Wrestling, Venom, Emblem, Mod };
+    Style style = Style::Mod;
+    std::wstring label;
+    bool mod = false;
+};
+struct SuitGoal { std::wstring label; int value, target; };
 struct Fact { std::wstring label, value; };
 struct Gallery {
-    enum class Form { Portrait, Wide, Covers };
+    enum class Form { Portrait, Wide, Covers, Suits };
     std::vector<std::wstring> tabs;
     std::size_t tab = 0;
     Form form = Form::Portrait;
     const Image* big = nullptr;
     bool big_locked = false;
     std::vector<Tile> tiles;
+    std::vector<SuitGoal> requirements;
+    Hint wear, turn;
+    std::size_t first_row() const {
+        const auto total = (tiles.size()+columns-1)/columns;
+        const auto row = selected/columns;
+        return std::min(row > rows/2 ? row-rows/2 : 0,total > rows ? total-rows : 0);
+    }
     std::size_t worn_index = 0;
     std::wstring worn_name;  // for the current hero when the active tile is off screen
+    struct SuitMods {
+        std::size_t enabled = 0, disabled = 0, errors = 0, replacements = 0;
+        bool safe_mode = false;
+    } suit_mods;
     std::vector<std::wstring> track_names; // bonus index
     std::size_t selected = 0, columns = 5, rows = 4;
     std::wstring name, badge, info, counter, notice;
@@ -252,7 +275,8 @@ public:
     const Image& pin(Pin which, unsigned pixels);
     const Image& pin_ring(unsigned pixels);
 
-    void hud(const Hud& view);
+    // A separate chase card still reserves its space above the timer and score.
+    void hud(const Hud& view, bool draw_chase = true);
     void photo_hud(const PhotoHud& view);
     // One health bar alone, inside kBarWidth x kBarHeight at its top corner.
     static constexpr float kBarWidth = 672, kBarHeight = 204;

@@ -24,8 +24,6 @@
     }
     void rain_release() {
         vkDestroyPipeline(s.device,rain_pipe,nullptr);
-        for (auto& layer : own_rain) s.destroy(layer.image);
-        s.destroy(rain.image);
         s.destroy(rain_cover.image);
     }
     // What has a roof over it: straight up, or a tower would keep the street on

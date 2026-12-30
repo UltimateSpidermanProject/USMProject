@@ -177,6 +177,9 @@
             const auto& batch = scene.batches[i];
             if (!batch.count || !beam_paint(batch) || (!scene.parts.empty() && !scene.parts[batch.part].static_vertices)) continue;
             light_surfaces[i] = openusm::render::Surface::LampSprite;
+            // Keep the distant painted overlay, but a lit receiver is not
+            // a second lamp at the foot of the post.
+            if (openusm::render::city_lamps::receiver(batch.material_name)) continue;
             const auto night = batch.time_colors ? static_cast<std::uint32_t>((*batch.time_colors)[1]) : 0xffffffffu;
             Vec tint{};
             for (std::size_t k = 0; k < 3; ++k) tint[k] = std::pow(static_cast<float>((night>>(16-8*k))&255u)/255,2.4f);  // the paint barely hints at it
@@ -236,30 +239,27 @@
         const float side = model.half_extents[0]*0.68f;
         face.head = {side,0.72f,model.center[2]+model.half_extents[2]};
         face.tail = {side,0.95f,model.center[2]-model.half_extents[2]};
-        Vec front{0,FLT_MAX,-FLT_MAX}, back{0,FLT_MAX,FLT_MAX};
-        float fronts = 0, backs = 0, front_top = 0, back_top = 0;
+        openusm::render::city_lamps::Lens front, back;
         for (const auto& batch : model.mesh.batches) {
             if (!light_has(batch.material_name,{"car_light","headlight","cab_light"})) continue;
-            for (std::size_t i = 0; i < batch.count; ++i) {
+            const auto corner = [&](std::size_t i) {
                 const auto& v = model.mesh.vertices[model.mesh.indices[batch.first+i]];
-                const float x = std::abs(v.x-model.center[0]), z = v.z-model.center[2];
-                if (z > 1.5f && v.y < 1.2f) {
-                    front = {front[0]+x,std::min(front[1],v.y),std::max(front[2],v.z)};
-                    front_top = std::max(front_top,v.y);
-                    ++fronts;
-                } else if (z < -1.5f && v.y < 1.5f) {
-                    back = {back[0]+x,std::min(back[1],v.y),std::min(back[2],v.z)};
-                    back_top = std::max(back_top,v.y);
-                    ++backs;
-                }
+                return Vec{std::abs(v.x-model.center[0]),v.y,v.z};
+            };
+            for (std::size_t i = 0; i+2 < batch.count; i += 3) {
+                const auto a = corner(i), b = corner(i+1), c = corner(i+2);
+                const float z = (a[2]+b[2]+c[2])/3-model.center[2], y = (a[1]+b[1]+c[1])/3;
+                if (z > 1.5f && y < 1.2f) front.add(a,b,c);
+                else if (z < -1.5f && y < 1.5f) back.add(a,b,c);
             }
         }
-        if (fronts > 0) face.head = {front[0]/fronts,(front[1]+front_top)*0.5f,front[2]};
-        if (backs > 0) face.tail = {back[0]/backs,(back[1]+back_top)*0.5f,back[2]};
+        face.head = front.center_or(face.head);
+        face.tail = back.center_or(face.tail);
         return face;
     }
     // Head and tail lights of the traffic.
     void beam_traffic(std::vector<Lamp>& out, const Vec& eye, float on) {
+        namespace lamps = openusm::render::city_lamps;
         if (city->interior_return || on < 0.05f) return;
         beam_cars.resize(city->traffic.size());
         for (std::size_t i = 0; i < city->traffic.size(); ++i) {
@@ -270,22 +270,28 @@
             state.brake += ((braking ? 1.0f : 0.0f)-state.brake)*0.25f;
             const auto to = beam_from(eye,car.position);
             const float away = std::sqrt(dot(to,to));
-            if (!car.active || car.parked || away > 110) continue;
+            if (!car.active || car.parked || car.part >= light_body.size() || car.model >= city->traffic_models.size()) continue;
+            const auto body = light_body[car.part];
+            if (body >= scene.batches.size() || !visible(scene.batches[body])) continue;
+            const float dim = lamps::vehicle_strength(on,away,drawn_opacity(scene.batches[body]));
+            if (dim <= 0) continue;  // beam_make divides by the target brightness
             const auto& face = beam_face(car.model);
-            const float middle = city->traffic_models[car.model].center[0];
-            const Vec ahead{std::sin(car.yaw),0,std::cos(car.yaw)}, right{ahead[2],0,-ahead[0]};
-            const float dim = on*(1-std::clamp((away-80)/30,0.0f,1.0f));
-            const auto spot = [&](float x, float y, float z) {
-                return Vec{car.position[0]+right[0]*x+ahead[0]*z,car.position[1]+y,car.position[2]+right[2]*x+ahead[2]*z}; };
+            const auto& model = city->traffic_models[car.model];
+            const float middle = model.center[0];
+            const lamps::VehiclePose pose(car.position,car.yaw,car.axes,model.origin_height,car.tumble,model.center);
+            const auto aim = beam_unit(beam_add(pose.forward,pose.up,-0.085f));
+            const auto rear = beam_unit({-pose.forward[0],-pose.forward[1],-pose.forward[2]});
             const bool pair = away < 45;
-            for (const float side : pair ? std::vector<float>{-1,1} : std::vector<float>{0}) {
+            for (int n = 0; n < (pair ? 2 : 1); ++n) {
+                const float side = pair ? (n == 0 ? -1.0f : 1.0f) : 0.0f;
                 const float many = pair ? 1.0f : 1.7f;
-                auto head = beam_make(spot(middle+face.head[0]*side,face.head[1],face.head[2]+0.03f),beam_unit({ahead[0],-0.085f,ahead[2]}),pair ? 0.27f : 0.36f,0.09f,1,24,
+                // Shorter, narrower shafts leave the two lenses distinct.
+                auto head = beam_make(pose.point(middle+face.head[0]*side,face.head[1],face.head[2]+0.03f),aim,pair ? 0.17f : 0.25f,0.09f,1,18,
                                       {1.0f,0.88f,0.68f},3.0f*dim*many);
-                head.beam *= dim*0.45f;
-                head.glow = 0.40f;
+                head.beam *= dim*0.23f;
+                head.glow = 0.33f;
                 out.push_back(head);
-                auto tail = beam_make(spot(middle+face.tail[0]*side,face.tail[1],face.tail[2]-0.05f),{-ahead[0],0,-ahead[2]},1.40f,0.02f,0.5f,2.4f+2.6f*state.brake,
+                auto tail = beam_make(pose.point(middle+face.tail[0]*side,face.tail[1],face.tail[2]-0.05f),rear,1.40f,0.02f,0.5f,2.4f+2.6f*state.brake,
                                       {1.0f,0.045f,0.03f},dim*many*(0.35f+1.0f*state.brake));
                 tail.beam = 0;
                 tail.glow = 0.7f+0.5f*state.brake;

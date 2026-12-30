@@ -79,6 +79,8 @@ struct VulkanViewport::State::Enhanced {
     bool history_valid = false;
     Image cube;
     std::array<VkImageView,6> cube_faces{};
+    // One recording per face plus the all-faces initialization/invalidation.
+    std::array<VkCommandBuffer,7> cube_copies{};
     std::uint32_t cube_mips = 0;
     unsigned cube_next = 0;
     bool cube_ready = false;
@@ -204,7 +206,7 @@ struct VulkanViewport::State::Enhanced {
         return {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,0,0,VK_IMAGE_LAYOUT_UNDEFINED};
     }
     void turn(VkImage handle, Use from, Use to, bool is_depth, std::uint32_t mip = 0, std::uint32_t mips = 1,
-              std::uint32_t layer = 0, std::uint32_t layers = 1) {
+              std::uint32_t layer = 0, std::uint32_t layers = 1, VkCommandBuffer into = VK_NULL_HANDLE) {
         const auto a = access(from,is_depth), b = access(to,is_depth);
         auto barrier = info<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
         barrier.oldLayout = a.layout;
@@ -215,7 +217,7 @@ struct VulkanViewport::State::Enhanced {
         barrier.image = handle;
         barrier.subresourceRange = {static_cast<VkImageAspectFlags>(is_depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT),
                                     mip,mips,layer,layers};
-        vkCmdPipelineBarrier(s.command,a.stage,b.stage,0,0,nullptr,0,nullptr,1,&barrier);
+        vkCmdPipelineBarrier(into ? into : s.command,a.stage,b.stage,0,0,nullptr,0,nullptr,1,&barrier);
     }
     void turn(Target& t, Use to) {
         if (t.use == to && to == Use::Sample) return;
@@ -328,6 +330,7 @@ struct VulkanViewport::State::Enhanced {
               VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_IMAGE_ASPECT_COLOR_BIT,cube_mips,6);
         for (std::uint32_t i = 0; i < 6; ++i)
             cube_faces[i] = view(cube.handle,kLight,VK_IMAGE_ASPECT_COLOR_BIT,0,1,i,1);
+        prepare_cube_copies();
         target(sun_maps,{kSunMap*2,kSunMap},VK_FORMAT_D32_SFLOAT,true);
         pipelines();
     }
@@ -505,32 +508,55 @@ struct VulkanViewport::State::Enhanced {
         vkDestroyPipeline(s.device,hdr_pipe,nullptr);
         final_pipe = hdr_pipe = {};
     }
-    void resize(float scale) {
+    bool full_bloom = true;
+    void resize(float scale, const openusm::render::Enhanced& e) {
         const VkExtent2D wanted{std::max(1u,static_cast<std::uint32_t>(static_cast<float>(s.extent.width)*scale+0.5f)),
                                 std::max(1u,static_cast<std::uint32_t>(static_cast<float>(s.extent.height)*scale+0.5f))};
-        if (full.width == s.extent.width && full.height == s.extent.height && size.width == wanted.width && size.height == wanted.height) return;
         const bool display_changed = full.width != s.extent.width || full.height != s.extent.height;
+        const bool resolution_changed = !full.width || size.width != wanted.width || size.height != wanted.height;
+        const bool bloom_changed = e.full_bloom != full_bloom;
+        if (!display_changed && !resolution_changed && !bloom_changed &&
+            e.shadow_blur == bool(seen_blur.image.handle) && e.volumetric_fog == bool(fog.image.handle)) return;
         full = s.extent;
         size = wanted;
-        target(paint,size,kLight);
-        target(normal,size,kLight);
-        target(motion,size,kMotion);
-        target(depth,size,VK_FORMAT_D32_SFLOAT,true);
-        target(seen,size,kSeen);
-        target(seen_blur,size,kSeen);
-        target(lit,size,kLight);
-        target(fog,{std::max(1u,size.width/2),std::max(1u,size.height/2)},kLight);
-        rain_resize();
+        full_bloom = e.full_bloom;
+        if (resolution_changed) {
+            target(paint,size,kLight);
+            target(normal,size,kLight);
+            target(motion,size,kMotion);
+            target(depth,size,VK_FORMAT_D32_SFLOAT,true);
+            target(seen,size,kSeen);
+            target(lit,size,kLight);
+            rain_resize();
+        }
+        if (!e.shadow_blur) s.destroy(seen_blur.image);
+        else if (resolution_changed || !seen_blur.image.handle) target(seen_blur,size,kSeen);
+        if (!e.volumetric_fog) s.destroy(fog.image);
+        else if (resolution_changed || !fog.image.handle)
+            target(fog,{std::max(1u,size.width/2),std::max(1u,size.height/2)},kLight);
         if (display_changed) {
             for (auto& picture : history) target(picture,full,kLight);
+        }
+        if (display_changed || bloom_changed) {
             VkExtent2D step = full;
-            for (bloom_levels = 0; bloom_levels < kBloom && std::min(step.width,step.height) > 16; ++bloom_levels) {
+            const std::size_t levels = e.full_bloom ? kBloom : 1;
+            for (bloom_levels = 0; bloom_levels < levels && (!bloom_levels || std::min(step.width,step.height) > 16); ++bloom_levels) {
                 step = {std::max(1u,step.width/2),std::max(1u,step.height/2)};
                 target(bloom[bloom_levels],step,kLight);
             }
+            for (std::size_t i = bloom_levels; i < kBloom; ++i) s.destroy(bloom[i].image);
         }
         history_valid = false;
         std::printf("VULKAN_ENHANCED size=%ux%u full=%ux%u rays=%d\n",size.width,size.height,full.width,full.height,rays);
+    }
+    void release_frame_targets() {
+        for (auto* t : {&far_color_target,&paint,&normal,&motion,&depth,&seen,&seen_blur,&lit,&fog,&history[0],&history[1],&rain})
+            s.destroy(t->image);
+        for (auto& t : bloom) s.destroy(t.image);
+        for (auto& pair : own) for (auto& t : pair) s.destroy(t.image);
+        for (auto& t : own_rain) s.destroy(t.image);
+        full = {};
+        history_valid = false;
     }
     void drop(Accel& accel) {
         if (accel.handle) vkDestroyAccelerationStructureKHR(s.device,accel.handle,nullptr);
@@ -545,10 +571,10 @@ struct VulkanViewport::State::Enhanced {
             for (auto pipe : *pipes) vkDestroyPipeline(s.device,pipe,nullptr);
         for (auto pipe : {stain,sun_pipe,detail_pipe,blur_pipe,add_pipe,temporal_pipe,bloom_pipe,bloom_add_pipe})
             vkDestroyPipeline(s.device,pipe,nullptr);
-        for (auto* t : {&far_color_target,&paint,&normal,&motion,&depth,&seen,&seen_blur,&lit,&fog,&sun_maps,&history[0],&history[1]}) s.destroy(t->image); // release the far-color target
-        for (auto& t : bloom) s.destroy(t.image);
-        for (auto& pair : own) for (auto& t : pair) s.destroy(t.image);
+        release_frame_targets();
+        s.destroy(sun_maps.image);
         rain_release();
+        release_cube_copies();
         for (auto face : cube_faces) vkDestroyImageView(s.device,face,nullptr);
         s.destroy(cube);
         for (auto& [handle, big] : sharp) s.destroy(big);

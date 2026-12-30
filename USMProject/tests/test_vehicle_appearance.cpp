@@ -20,6 +20,7 @@
 #include "format/pcmesh.h"
 #include "format/pcpack_directory.h"
 #include "format/pcpack_payload.h"
+#include "render/city_lamps.h"
 #include "test_harness.h"
 #include "world/vehicle_appearance.h"
 
@@ -118,6 +119,55 @@ OPENUSM_TEST(VehicleAppearance, damage_and_ifl_words_follow_the_retail_bits) {
     CHECK_EQ(grunge_damage_frame(vehicle_damage_word(0x3FFF, 2), 4), 2u);
     CHECK_EQ(grunge_damage_frame(vehicle_damage_word(0x3FFF, 3), 2), 1u);
     CHECK_EQ(grunge_damage_frame(0, 0), 0u);
+}
+
+OPENUSM_TEST(CityLamps, painted_pavement_and_pole_feet_are_not_emitters) {
+    using openusm::render::city_lamps::receiver;
+    CHECK_TRUE(receiver("streetlamp_cone.ifl_grnd"));
+    CHECK_TRUE(receiver("streetlamp_cone.ifl_zbias"));
+    CHECK_TRUE(!receiver("streetlamp_cone.ifl"));
+    CHECK_TRUE(!receiver("streetlamp_cone_add_lampb"));
+}
+
+OPENUSM_TEST(CityLamps, sloped_lens_source_sits_on_the_glass) {
+    openusm::render::city_lamps::Lens lens;
+    CHECK_EQ(lens.center_or({1, 2, 3})[2], 3.0f);
+    lens.add({1, 0, 3}, {2, 0, 3}, {2, 1, 2});
+    lens.add({1, 0, 3}, {1, 1, 2}, {2, 1, 2});
+    lens.add({2, 0, 3}, {2, 0, 1}, {2, 1, 2});  // edge, no frontal area
+    const auto at = lens.center_or({});
+    CHECK_EQ(at[0], 1.5f);
+    CHECK_EQ(at[1], 0.5f);
+    CHECK_EQ(at[2], 2.5f);
+}
+
+OPENUSM_TEST(CityLamps, traffic_lamps_fade_with_the_body) {
+    using openusm::render::city_lamps::vehicle_strength;
+    CHECK_EQ(vehicle_strength(1, 25, 0), 0.0f);
+    CHECK_EQ(vehicle_strength(1, 25, 0.5f), 0.5f);
+    CHECK_EQ(vehicle_strength(1, 95, 0), 0.0f);
+    CHECK_EQ(vehicle_strength(1, 95, 1), 0.5f);
+    CHECK_EQ(vehicle_strength(1, 110, 1), 0.0f);
+    CHECK_EQ(vehicle_strength(0, 25, 1), 0.0f);
+}
+
+OPENUSM_TEST(CityLamps, headlights_follow_yaw_script_axes_and_tumble_pivot) {
+    namespace lamps = openusm::render::city_lamps;
+    constexpr float quarter = 1.570796327f;
+    const lamps::Vec origin{10, 2, 30}, centre{0, 1, 0.5f};
+    const auto near = [](const lamps::Vec& p, const lamps::Vec& q) {
+        return std::hypot(p[0]-q[0], p[1]-q[1], p[2]-q[2]) < 1e-4f;
+    };
+    const lamps::VehiclePose driving(origin, quarter, std::nullopt, 1, 0, centre);
+    CHECK_TRUE(near(driving.point(1, 1, 2), {12, 3, 29}));
+    CHECK_TRUE(near(driving.forward, {1, 0, 0}));
+    const lamps::Axes upside_down{{{-1, 0, 0}, {0, -1, 0}, {0, 0, 1}}};
+    const lamps::VehiclePose scripted(origin, quarter, upside_down, 1, 0, centre);
+    CHECK_TRUE(near(scripted.point(1, 1, 2), {9, 2, 32}));
+    CHECK_TRUE(near(scripted.up, {0, -1, 0}));
+    const lamps::VehiclePose thrown(origin, 0, std::nullopt, 1, quarter, centre);
+    CHECK_TRUE(near(thrown.point(1, 1, 2), {11, 1.5f, 30.5f}));
+    CHECK_TRUE(near(thrown.forward, {0, -1, 0}));
 }
 
 OPENUSM_TEST(VehicleAppearance, weighted_type_pick_matches_the_float_walk) {

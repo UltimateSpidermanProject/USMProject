@@ -347,7 +347,7 @@ struct VulkanViewport::State {
     void record_scene_uploads();
     void set_scene(const std::vector<std::uint32_t>& geometry, const std::vector<VulkanViewport::SceneImage>& images,
                    VulkanViewport::Geometry* prepared = nullptr, std::size_t vertex_count = 0);
-    bool upload_ahead(const std::vector<VulkanViewport::SceneImage>& images, std::size_t budget);
+    bool upload_ahead(const std::vector<VulkanViewport::SceneImage>& images, std::size_t budget, std::size_t max_images);
     void set_overlay(const format::DdsImage& image);
     struct Card {
         Image image;
@@ -1498,7 +1498,7 @@ void VulkanViewport::State::release_frozen_world() {
     page_copy = {};
 }
 
-bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::SceneImage>& images, std::size_t budget) {
+bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::SceneImage>& images, std::size_t budget, std::size_t max_images) {
     if (textures.empty() || !scene_uploads.empty()) return false;  // the last scene is still going up
     std::set<VulkanViewport::TextureKey,RowFirst> resident;
     for (std::size_t i = 1; i < textures.size(); ++i)
@@ -1511,8 +1511,7 @@ bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::Scene
         const auto size = image.pixels->rgba.size();
         // Many tiny textures can be more expensive to create than one
         // large upload. Bound both costs, but always admit the first image.
-        constexpr std::size_t max_images_per_frame = 48;
-        if (batch.size() >= max_images_per_frame || (!batch.empty() && bytes+size > budget)) {
+        if (batch.size() >= max_images || (!batch.empty() && bytes+size > budget)) {
             complete = false;
             break;
         }
@@ -1713,7 +1712,10 @@ void VulkanViewport::State::set_overlay(const format::DdsImage& image) {
 void VulkanViewport::State::set_card(Card& card, const format::DdsImage& image) {
     if (!image.width || !image.height || image.rgba.empty()) return;
     if (!texture_pool) set_scene({},{});
-    check(vkWaitForFences(device,1,&frame_fence,VK_TRUE,UINT64_MAX),"Wait for card texture");
+    {
+        const CostSpan waiting("gpu_wait");
+        check(vkWaitForFences(device,1,&frame_fence,VK_TRUE,UINT64_MAX),"Wait for card texture");
+    }
     const bool reuse = card.image.descriptor && card.extent.width == image.width && card.extent.height == image.height;
     if (!reuse) {
         if (card.image.descriptor)
@@ -1864,8 +1866,11 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     const auto uploaded = clock::now();
     frame_timing_probe.mark(frame_timing_probe.sample.upload);
     begin_commands();
+    frame_timing_probe.other("begin_commands");
     record_scene_uploads();
+    frame_timing_probe.other("record_scene_uploads");
     record_scenery_uploads();
+    frame_timing_probe.other("record_scenery_uploads");
     if (overlay_pending) {
         image_barrier(overlay.handle,overlay_uploaded ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1881,7 +1886,9 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     }
     for (auto& card : cards) upload_card(card);
     for (auto& card : stamps) upload_card(card);
+    frame_timing_probe.other("overlay_cards");
     draw_shadow_map(frame);
+    frame_timing_probe.other("shadow_map");
     if (enhanced) {
         enhanced->hold_state.assign(frame.camera_regions.size(),char{0});
         for (std::size_t i = 0; i < frame.camera_regions.size(); ++i)
@@ -1891,6 +1898,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     }
     const bool remastered = enhanced && frame.enhanced.level && (!use_frozen || refresh_frozen) &&
                             enhanced->draw(frame,copy_all_vertices);
+    frame_timing_probe.other("finish_enhanced");
     if (const auto* probe=std::getenv("USMPROJECT_RENDER_TEST"); probe && *probe) {
         const auto mipmaps=std::count_if(textures.begin(),textures.end(),[](const auto& texture) {
             return texture.mods_levels>1;
@@ -2156,6 +2164,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
 #include "comic_panels.inl" // keep the page composition order
     if (remastered && !frame.paged()) { // ordinary full frame
         enhanced->present();
+        frame_timing_probe.other("present_enhanced");
         vkCmdSetViewport(command,0,1,&viewport);
         vkCmdSetScissor(command,0,1,&scissor);
         vkCmdBindVertexBuffers(command,0,1,&vertices.handle,&offset);
@@ -2355,6 +2364,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
         draw(shadow,identity);
     }
     vkCmdEndRenderPass(command);
+    frame_timing_probe.other("swapchain_pass");
     if (hdr) {
         image_barrier(image,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -2411,9 +2421,10 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,0);
     }
+    frame_timing_probe.other("output_blit_capture");
     check(vkEndCommandBuffer(command),"Finish Vulkan frame");
     const auto recorded = clock::now();
-    frame_timing_probe.mark(frame_timing_probe.sample.other);
+    frame_timing_probe.other("vkEndCommandBuffer");
     check(vkResetFences(device,1,&frame_fence),"Reset Vulkan frame fence");
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     if (scaled && !hdr) wait_stage |= VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -2487,8 +2498,15 @@ VulkanViewport::AdapterInfo VulkanViewport::adapter_info() const { return state_
 std::optional<std::array<unsigned char,16>> VulkanViewport::nvidia_uuid() const {
     return state_->nv_uuid;
 }
-bool VulkanViewport::upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget) {
-    return state_->upload_ahead(textures,budget);
+void VulkanViewport::release_game_scene() {
+    // set_scene waits for the previous frame, including readback and staging.
+    state_->set_scene({},{},nullptr,0);
+    if (state_->scene_uploads.empty()) state_->destroy(state_->scene_staging);
+    state_->destroy(state_->readback);
+    if (state_->enhanced) state_->enhanced->release_frame_targets();
+}
+bool VulkanViewport::upload_ahead(const std::vector<SceneImage>& textures, std::size_t budget, std::size_t max_images) {
+    return state_->upload_ahead(textures,budget,max_images);
 }
 
 std::shared_ptr<VulkanViewport::Geometry> VulkanViewport::prepare_geometry(
@@ -2521,6 +2539,10 @@ bool VulkanViewport::stencil() const { return state_->has_stencil; }
 
 bool VulkanViewport::enhanced_available() const { return state_->enhanced != nullptr; }
 bool VulkanViewport::hdr_available() const { return state_->hdr_offered; }
+bool VulkanViewport::prepare_surface(std::uint32_t width, std::uint32_t height) {
+    return state_->resize(width,height);
+}
+
 void VulkanViewport::set_hdr(bool on) {
     if (on == state_->hdr_wanted) return;
     state_->hdr_wanted = on;

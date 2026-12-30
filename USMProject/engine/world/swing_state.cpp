@@ -529,12 +529,16 @@ Point SwingState::begin(const Point& position, const Point& velocity, const Poin
     visual_point = anchor;
     const auto reach = sub(search_position,pivot);
     constraint = swing_initial_length(std::sqrt(dot3(reach,reach)),target_length);
+    lenience = 0;  // The new line has not yet measured its own inclination.
     measured_length = constraint;
     pendulum_active = constraint >= 3.0f;  // 0x4785E6 (0x87EBC4)
 
     // 0x47DBDB: the actor rises 0.2 along its up row; swing_front
     // (0x958054) has no writer and stays 0.
-    return add(position,mul(up,kActivationRise));
+    const auto raised = add(position,mul(up,kActivationRise));
+    const auto line = sub(raised,pivot);
+    initial_stretch = std::max(0.0f,std::sqrt(dot3(line,line))-constraint);
+    return raised;
 }
 
 Point SwingState::begin(const Point& position, const Point& velocity, const SwingAnchor& anchor,
@@ -694,6 +698,7 @@ SwingStepResult SwingState::step(const CollisionSurface* surface, const Point& p
                 } else if (gap2 < kStickLength*kStickLength) {
                     pivot = hit->point;
                     constraint = std::sqrt(gap2);
+                    initial_stretch = 0;
                     visual_point = pivot;
                 }
             }
@@ -841,8 +846,25 @@ SwingStepResult SwingState::step(const CollisionSurface* surface, const Point& p
     // Gravity generator 0x534C3E: -Y (setup_for_swing 0x694B3F) times
     // g_gravity times the multiplier, type 0.
     const Point gravity_step{0,-params.gravity*params.gravity_multiplier*seconds,0};
-    const auto moved = swing_integrate(position,current_velocity,impulse,gravity_step,pendulum_active,
-                                       pivot,constraint,lenience,seconds);
+    // The initial shortening is a distance per original frame. Projecting
+    // all of it on a single 120 Hz substep turns it into four times the
+    // intended velocity. Take up only the outstanding part of that distance
+    // over 1/30 s, without modifying the target, reel or ground clearance.
+    const float slack = initial_stretch*std::max(0.0f,1.0f-swing_time/kSampleTime);
+    auto moved = swing_integrate(position,current_velocity,impulse,gravity_step,pendulum_active,
+                                 pivot,constraint+slack,lenience,seconds);
+    // Include boosts and the pendulum correction in the optional limit.
+    // Clamp travel on this step too, keeping the vertical arc and heading.
+    if (input.horizontal_limit > 0) {
+        const float speed = std::hypot(moved.velocity[0],moved.velocity[2]);
+        if (speed > input.horizontal_limit) {
+            const float scale = input.horizontal_limit/speed;
+            for (int axis : {0,2}) {
+                moved.velocity[axis] *= scale;
+                moved.position[axis] = position[axis]+moved.velocity[axis]*seconds;
+            }
+        }
+    }
     result.position = moved.position;
     result.velocity = moved.velocity;
     result.can_release = !(params.web_swing_timer > swing_time) &&

@@ -79,6 +79,8 @@ public:
     // one. Setting it says that the host lets them run, so they also speak of
     // it: THUG_RUNA and THUG_CHLO.
     void set_clip_length(std::function<float(EntityHandle, const std::string& category)> length) { clip_length_ = std::move(length); }
+    // Chapters can time puppet commands without enabling free-roam chatter.
+    void set_puppet_length(std::function<float(EntityHandle, const std::string&)> length) { puppet_length_ = std::move(length); }
     // What the policemen's arrests need of the host; none are made without it.
     void set_arrests(Arrests::Host host) { arrests_.set_host(std::move(host)); }
     [[nodiscard]] const Arrests& arrests() const noexcept { return arrests_; }
@@ -121,6 +123,7 @@ private:
         bool interaction = false;
         float healing = 0.0f;  // hit points given by the state 0x34
         std::string category;
+        float play_once = 0.0f;
         float look = -1.0f;    // to the next look for a friend who loses heart, < 0 not drawn yet
         float calling = 0.0f;  // seconds left of the state 0x1AA
         std::string call;      // its category
@@ -136,7 +139,7 @@ private:
     void patrol(MissionWorld& world, EntityHandle handle, const PathResource& path);
     void follow(MissionWorld& world, EntityHandle handle, WorldEntity& e);
     void stop_following(Mind& mind);
-    bool puppet(MissionWorld& world, EntityHandle handle, WorldEntity& e);
+    bool puppet(MissionWorld& world, EntityHandle handle, WorldEntity& e, float seconds);
     void walk(MissionWorld& world, float seconds);
 
     struct Path {
@@ -162,6 +165,7 @@ private:
     std::optional<ChopperPilots::View> view_;
     std::function<float(EntityHandle)> car_speed_;
     std::function<float(EntityHandle, const std::string&)> clip_length_;
+    std::function<float(EntityHandle, const std::string&)> puppet_length_;
     ai_team::Team hero_team_ = ai_team::Team::Spiderman;
     combo::RetailRand rand_;
 };

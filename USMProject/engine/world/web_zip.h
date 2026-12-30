@@ -66,7 +66,7 @@ using Ray = std::function<std::optional<Anchor>(const Point& start, const Point&
 [[nodiscard]] std::optional<Anchor> correct_target(const Ray& ray, const Anchor& hit);
 
 // 0x45DFD0, types 0 and 2. `actor` is the actor origin, `forward` its z row.
-// After a miss in the air, the port also checks for low walls and lower roofs.
+// In the air, only the two rising rays can reach beyond the straight shot.
 [[nodiscard]] std::optional<Anchor> find_anchor_standing(const Ray& ray, const Params& p, const Point& actor,
                                                          const Point& forward, bool standing);
 
@@ -115,7 +115,11 @@ struct DelayedButton {
 struct WebShotButton {
     float remaining = 0;
     bool consumed = false;
+    bool ready = false;
     bool update(bool pressed, bool held, bool swing, float seconds) noexcept;
+    // Render frames can outnumber combat ticks. Keep a resolved shot separate
+    // from the next physical press, including while the button remains held.
+    void sample(bool pressed, bool held, bool swing, float seconds, bool follow_up) noexcept;
 };
 
 }  // namespace openusm::world::web_zip

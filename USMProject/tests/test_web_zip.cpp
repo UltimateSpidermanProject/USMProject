@@ -81,36 +81,46 @@ OPENUSM_TEST(WebZip, airborne_tries_look_up_past_the_straight_line) {
     CHECK_TRUE(near(hit->point[2],45) && hit->point[1] > 4);
 }
 
-OPENUSM_TEST(WebZip, air_zip_fills_the_gap_below_the_rising_rays_without_increasing_reach) {
-    // The straight ray ends at 40. At 55 the first rising ray is over the wall.
+OPENUSM_TEST(WebZip, air_zip_does_not_extend_the_straight_shot_after_a_miss) {
+    const auto close = street(39,5);
+    const auto hit = zip::find_anchor_standing(ray_over(close),spidey(),{0,9,0},{0,0,1},false);
+    CHECK_TRUE(hit && near(hit->point,{0,9,39}));
+    // Beyond 40 m, only the rising rays can reach a building tall enough.
     const auto low = street(55,5);
-    const auto hit = zip::find_anchor_standing(ray_over(low),spidey(),{0,9,0},{0,0,1},false);
-    CHECK_TRUE(hit && near(hit->point,{0,9,55}));
-    CHECK_FALSE(zip::find_anchor_standing(ray_over(low),spidey(),{0,9,0},{0,0,1},true));
-    const auto distant = street(85,5);
-    CHECK_FALSE(zip::find_anchor_standing(ray_over(distant),spidey(),{0,9,0},{0,0,1},false));
-    // A real hit on the original rising ray still wins over the level one.
+    CHECK_FALSE(zip::find_anchor_standing(ray_over(low),spidey(),{0,9,0},{0,0,1},false));
     const auto tall = street(55,20);
     const auto raised = zip::find_anchor_standing(ray_over(tall),spidey(),{0,9,0},{0,0,1},false);
     CHECK_TRUE(raised && near(raised->point[2],55) && raised->point[1] > 16);
 }
 
-OPENUSM_TEST(WebZip, air_zip_can_reach_a_lower_roof_but_not_the_street_under_the_hero) {
+OPENUSM_TEST(WebZip, air_zip_miss_over_a_lower_roof_preserves_flight) {
     std::vector<Triangle> surface;
     append_box_surface(surface,{0,-1,0},{{{80,0,0},{0,1,0},{0,0,80}}});
     const auto ray = ray_over(surface);
     CHECK_FALSE(zip::find_anchor_standing(ray,spidey(),{0,5,0},{0,0,1},false));
-    // Roof at y = 10, z = 14..36. The 15 degree ray from y = 16 lands on it.
+    // Roof at y = 10, z = 14..36. The former 15 and 30 degree downward
+    // assists would have started a zip here instead of continuing the jump.
     append_box_surface(surface,{0,5,25},{{{10,0,0},{0,5,0},{0,0,11}}});
-    const auto hit = zip::find_anchor_standing(ray,spidey(),{0,16,0},{0,0,1},false);
-    CHECK_TRUE(hit && near(hit->point,{0,10,22.3923f}) && near(hit->normal,{0,1,0}));
-    // At 22 the shallow ray misses, but the steeper one still reaches the roof.
-    const auto higher = zip::find_anchor_standing(ray,spidey(),{0,22,0},{0,0,1},false);
-    CHECK_TRUE(higher && near(higher->point,{0,10,20.7846f}));
-    auto limited = spidey();
-    limited.distance_limit = 10;
-    CHECK_FALSE(zip::find_anchor_standing(ray,limited,{0,16,0},{0,0,1},false));
-    CHECK_FALSE(zip::find_anchor_standing(ray,spidey(),{0,16,0},{0,0,-1},false));
+    const auto profile = jumps();
+    const auto params = spidey();
+    for (const float height : {16.0f,22.0f}) {
+        WalkController hero;
+        hero.position = {0,height-params.floor_offset,0};
+        hero.momentum = {0,0,25};
+        hero.vertical_speed = 4;
+        auto coasting = hero;
+        TraversalInput input{{},{0,0,1}};
+        input.jump_profile = &profile;
+        input.zip = &params;
+        input.floor_offset = params.floor_offset;
+        coasting.step_traversal(surface,input,kStep);
+        input.web_zip = true;
+        hero.step_traversal(surface,input,kStep);
+        CHECK_FALSE(hero.zip || hero.zip_started || hero.zip_fired);
+        CHECK_TRUE(hero.position[2] > 0 && near(hero.position,coasting.position));
+        CHECK_TRUE(near(hero.momentum,coasting.momentum));
+        CHECK_TRUE(near(hero.vertical_speed,coasting.vertical_speed));
+    }
 }
 
 OPENUSM_TEST(WebZip, target_slides_until_half_a_metre_is_free) {
@@ -155,6 +165,38 @@ OPENUSM_TEST(WebZip, either_button_can_start_the_chord_without_firing_a_shot) {
         CHECK_FALSE(shot.update(true,true,true,dt));
         CHECK_FALSE(shot.update(false,false,true,dt));
     }
+}
+
+OPENUSM_TEST(WebZip, shot_survives_render_frames_until_a_combat_tick) {
+    zip::WebShotButton shot;
+    constexpr float dt = 1.0f/240;
+    shot.sample(true,true,false,dt,false);
+    for (int i = 0; i < 26; ++i) shot.sample(false,true,false,dt,false);
+    CHECK_TRUE(shot.ready);
+    CHECK_EQ(shot.remaining,0.0f);
+    shot.ready = false;  // combat consumes it once
+    for (int i = 0; i < 48; ++i) shot.sample(false,true,false,dt,false);
+    CHECK_FALSE(shot.ready);
+    shot.sample(true,false,false,dt,false);  // tap between polls
+    shot.sample(false,false,false,dt,false);
+    CHECK_TRUE(shot.ready);
+}
+
+OPENUSM_TEST(WebZip, attack_commits_pending_tie_but_zip_has_priority) {
+    zip::WebShotButton shot;
+    shot.sample(true,true,false,kStep,false);
+    CHECK_FALSE(shot.ready);
+    shot.sample(false,true,false,kStep,true);
+    CHECK_TRUE(shot.ready);
+    CHECK_EQ(shot.remaining,0.0f);
+    shot.sample(false,true,true,kStep,true);
+    CHECK_FALSE(shot.ready);
+    CHECK_TRUE(shot.consumed);
+    shot.sample(false,true,false,kStep,true);
+    CHECK_FALSE(shot.ready);
+    shot.sample(false,false,false,kStep,false);
+    shot.sample(true,true,false,kStep,true);
+    CHECK_TRUE(shot.ready);
 }
 
 OPENUSM_TEST(WebZip, single_shot_tap_or_hold_fires_once) {

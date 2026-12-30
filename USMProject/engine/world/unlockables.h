@@ -123,6 +123,32 @@ struct ProgressInputs {
 // bytes read as 0.
 [[nodiscard]] ProgressInputs progress_from_gv_block(const std::vector<std::uint8_t>& block) noexcept;
 
+// The script and the gallery read the same checklist. Counters keep their
+// actual totals even past the target. Story and TorchRace are boolean flags.
+enum class CostumeGoal { Story, Events, Tokens, TorchRace, CombatTours, Races };
+struct CostumeRequirement {
+    CostumeGoal kind;
+    float value, target;
+    [[nodiscard]] bool met() const noexcept { return value >= target; }
+};
+
+class CostumeRequirements {
+public:
+    [[nodiscard]] std::size_t size() const noexcept { return count_; }
+    [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
+    [[nodiscard]] const CostumeRequirement* begin() const noexcept { return goals_.data(); }
+    [[nodiscard]] const CostumeRequirement* end() const noexcept { return begin() + count_; }
+    [[nodiscard]] const CostumeRequirement& operator[](std::size_t i) const noexcept { return goals_[i]; }
+
+private:
+    friend CostumeRequirements costume_requirements(std::size_t, const ProgressInputs&) noexcept;
+    std::array<CostumeRequirement, 6> goals_{};  // one possible row per kind
+    std::size_t count_ = 0;
+};
+
+// Slots outside the six story costumes have no script requirements.
+[[nodiscard]] CostumeRequirements costume_requirements(std::size_t index, const ProgressInputs& in) noexcept;
+
 // unlock_chars(num,num): sets gv_unlockable_chars from the story step and the
 // city-event / tour difficulty. Never clears a flag.
 void unlock_chars(UnlockState& state, const ProgressInputs& in) noexcept;

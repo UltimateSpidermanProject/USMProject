@@ -115,6 +115,7 @@ struct SwingInput {
     bool swing_category = true;
     // ALS layer 0 plays SwingStickyHangLeft / SwingStickyHangRight (0x477A4F).
     bool sticky_hang_state = false;
+    float horizontal_limit = 0;  // m/s. Zero keeps the game's normal swing speed.
 };
 
 // The ALS category requests of the swing state (0x689D80).
@@ -211,7 +212,6 @@ struct SwingStepResult {
 struct SwingState {
     // Retail statics that outlive one swing (swingers[] at 0x958188, the
     // heading window 0x958E70, the boost timer 0x958100). begin() keeps them.
-    float lenience = 0;                       // pendulum+0x20 (0x9581A8)
     float boost_cooldown_timer = 0;           // 0x958100
     std::array<SwingSamplingWindow, 3> heading_window{};
     // no_swing_timer (0x958034): is_eligible adds dt every check (0x4883FC),
@@ -227,6 +227,8 @@ struct SwingState {
     Point pivot{};                    // pendulum pivot entity position
     Point visual_point{};             // swinger m_visual_point (0x9581DC)
     float constraint = 0;             // pendulum length (0x9581A4)
+    float lenience = 0;               // pendulum+0x20 (0x9581A8)
+    float initial_stretch = 0;        // excess taken up over the first 1/30 s
     float measured_length = 0;        // swing_inode+0x30
     float target_length = 0;          // swing_inode+0x2C
     float reel_target = -1;           // swinger+0x50 (0x9581D8)
@@ -272,6 +274,13 @@ struct SwingState {
     Point hang_axis{};                // +0x64, along the wall, against the actor's z
     float hang_side = 0;              // +0x7C, >= 0 hangs on the left
     SwingRequest request = SwingRequest::None;  // this step's
+
+    // The sticky wall clips are mirrored: one hand braces against the
+    // wall while the raised one grips the line. Use the blended pose so
+    // the line changes hands with the animation, not the stick direction.
+    [[nodiscard]] Point grip(const Point& right, const Point& left) const noexcept {
+        return attached && contact_mode == 1 && left[1] > right[1] ? left : right;
+    }
 
     // swing_state::_activate (0x47DA60) + setup_new_web (0x4783B0). anchor is
     // the proposed attach point, search_position the actor position the

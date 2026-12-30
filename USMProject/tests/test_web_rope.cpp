@@ -23,6 +23,60 @@ SwingState on_a_web() {
 
 }  // namespace
 
+OPENUSM_TEST(WebRope, traversal_web_is_slim_with_and_without_a_texture) {
+    CHECK_TRUE(traversal_web_radius(true) > 0 && traversal_web_radius(true) < WebLineStyle::tube_radius*0.5f);
+    CHECK_TRUE(traversal_web_radius(false) > 0 && traversal_web_radius(false) < 0.018f);
+}
+
+OPENUSM_TEST(WebRope, the_line_and_its_tail_meet_at_the_fist_and_clear_both_forearms) {
+    for (const float side : {-1.0f,1.0f}) {
+        const WebGrip grip{{1,2,3},{1,1.7f,3},{side,0,0}};
+        const auto fist = grip.hand();
+        CHECK_TRUE(distance(fist,{1,2.075f,3}) < 1e-5f);
+        std::vector<Point> clear{fist,{1,3,3},{1,30,3}};
+        const auto before = clear;
+        grip.clear_forearm(clear);
+        CHECK_TRUE(clear == before);
+        // A hanging tail and a long first spline segment pointing back
+        // towards the elbow should both pass on the outside of the arm.
+        WebTail tail;
+        tail.place(fist);
+        auto loose = web_tube_curve({tail.shape.begin(),tail.shape.end()},5);
+        std::vector<Point> line{fist,{1,-1,3}};
+        for (auto* curve : {&line,&loose}) {
+            const auto end = curve->back();
+            grip.clear_forearm(*curve);
+            CHECK_TRUE(distance(curve->front(),fist) < 1e-5f && curve->back() == end);
+            int alongside = 0;
+            for (const auto& p : *curve) if (p[1] <= 2 && p[1] >= 1.7f) {
+                CHECK_TRUE((p[0]-1)*side > 0.08f);
+                ++alongside;
+            }
+            CHECK_TRUE(alongside > 3);
+        }
+    }
+}
+
+OPENUSM_TEST(WebRope, missing_forearm_track_keeps_the_wrist_fallback) {
+    const Point wrist{1,2,3};
+    const WebGrip grip{wrist,wrist,{1,0,0}};
+    std::vector<Point> line{wrist,{1,0,3}};
+    const auto before = line;
+    grip.clear_forearm(line);
+    CHECK_TRUE(grip.hand() == wrist && line == before);
+}
+
+OPENUSM_TEST(WebRope, a_curl_crossing_the_axis_wraps_around_the_arm) {
+    const WebGrip grip{{0,0,0},{0,-0.3f,0},{1,0,0}};
+    std::vector<Point> curve{grip.hand(),{0.01f,-0.14f,0},{-0.01f,-0.16f,0},{-0.03f,-0.18f,0}};
+    grip.clear_forearm(curve);
+    for (std::size_t i = 1; i < curve.size(); ++i) {
+        const auto& a = curve[i-1];
+        const auto& b = curve[i];
+        if (a[1] <= 0) CHECK_TRUE(std::hypot(a[0]+b[0],a[2]+b[2])*0.5f > 0.07f);
+    }
+}
+
 OPENUSM_TEST(WebRope, the_line_ends_on_the_hand_and_the_wall_and_leans_to_the_sag) {
     const auto swing = on_a_web();
     const Point hand{0,1.5f,0};

@@ -153,6 +153,55 @@ OPENUSM_TEST(Unlockables, concept_and_costumes) {
     CHECK_EQ(platinum.unlocked(5), std::size_t{7});
 }
 
+OPENUSM_TEST(Unlockables, costume_checklist_tracks_script_counters_before_story_completion) {
+    using Goal = CostumeGoal;
+    ProgressInputs in;
+    in.shens_successfully_completed = 101;
+    in.token_tally = {30, 40, 50, 69};
+    in.combat_tours_completed = 36;
+    in.easy_trick_races = 21;
+    in.medium_trick_races = 15;
+    in.hard_trick_races = 11;
+    in.insane_trick_races = 8;
+    const auto black = costume_requirements(4, in);
+    CHECK_EQ(black.size(), std::size_t{5});
+    CHECK_TRUE(black[0].kind == Goal::Story && !black[0].met());
+    CHECK_TRUE(black[1].kind == Goal::Events && black[1].value == 101 && black[1].target == 100 && black[1].met());
+    CHECK_TRUE(black[2].kind == Goal::Tokens && black[2].value == 189 && black[2].target == 190 && !black[2].met());
+    CHECK_TRUE(black[3].kind == Goal::CombatTours && black[3].target == 36 && black[3].met());
+    CHECK_TRUE(black[4].kind == Goal::Races && black[4].value == 55 && black[4].target == 55 && black[4].met());
+    CHECK_TRUE(costume_requirements(kCostumeCount, in).empty());
+
+    in.story_finished = -1;
+    in.torch_race_03_done = 0.5f;
+    const auto peter = costume_requirements(1, in);
+    CHECK_EQ(peter.size(), std::size_t{4});
+    CHECK_TRUE(peter[0].value == 1 && peter[0].met());
+    CHECK_TRUE(peter[3].kind == Goal::TorchRace && peter[3].value == 1 && peter[3].met());
+    UnlockState state;
+    CHECK_TRUE(handle_costume_unlocking(state, in, 1));
+    CHECK_TRUE(state.costume(1) && !state.costume(4));
+    ++in.token_tally[3];
+    CHECK_TRUE(handle_costume_unlocking(state, in, 1));
+    CHECK_TRUE(state.costume(4));
+    CHECK_FALSE(handle_costume_unlocking(state, in, 1));
+}
+
+OPENUSM_TEST(Unlockables, costume_checklist_includes_only_applicable_requirements) {
+    const auto classic = costume_requirements(3, {});
+    CHECK_EQ(classic.size(), std::size_t{1});
+    CHECK_TRUE(classic[0].kind == CostumeGoal::Story && !classic[0].met());
+    const auto wrestling = costume_requirements(5, {});
+    CHECK_EQ(wrestling.size(), std::size_t{3});
+    CHECK_TRUE(wrestling[1].target == 30 && wrestling[2].target == 30);
+    const auto hooded = costume_requirements(2, {});
+    CHECK_EQ(hooded.size(), std::size_t{4});
+    CHECK_TRUE(hooded[1].target == 75 && hooded[2].target == 75 && hooded[3].target == 8);
+    const auto arachno = costume_requirements(0, {});
+    CHECK_EQ(arachno.size(), std::size_t{4});
+    CHECK_TRUE(arachno[1].target == 90 && arachno[2].target == 90 && arachno[3].target == 20);
+}
+
 OPENUSM_TEST(Unlockables, token_pickups) {
     UnlockState s;
     CHECK_TRUE(landmark_token_pickup(s, "MV_TOKEN_04") == std::vector<std::size_t>{0});

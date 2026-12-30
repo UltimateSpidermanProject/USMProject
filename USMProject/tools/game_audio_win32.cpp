@@ -308,6 +308,26 @@ struct GameAudio::State {
             job.finished.store(true,std::memory_order_release);
         }
     };
+    // One ambient bed can restart on both sides of a cut; the segment track
+    // belongs only to its voice once played. Neither occupies the short cache.
+    struct Preload {
+        std::uint64_t key = 0;
+        std::unique_ptr<Fetch> job;
+        std::shared_ptr<const WavePcm> retained;
+        bool retired = false;
+    };
+    // At a free-roam start the script can cross into another audio box
+    // on tick two. Its additional prediction is consumed once, like a scene.
+    Preload bed, arrival_bed, scene;
+    // A small, fixed working set for scripted effects that must be ready
+    // synchronously. The caller still owns playback, ordering and duration.
+    std::array<Preload,32> cues;
+    auto preloads() noexcept {
+        std::array<Preload*,3+std::tuple_size_v<decltype(cues)>> slots{&bed,&arrival_bed,&scene};
+        for (std::size_t i=0; i<cues.size(); ++i) slots[3+i]=&cues[i];
+        return slots;
+    }
+
     std::unordered_map<std::uint64_t,std::unique_ptr<Fetch>> fetches;
     bool fetch(const Entry& entry) {
         const auto key = wave_key(entry);
@@ -340,8 +360,30 @@ struct GameAudio::State {
             fetches.erase(job);
         }
         if (!result && allow_read) {
+            if (bed.retained && bed.key == key) return bed.retained;
+            for (auto* slot : preloads()) {
+                if (slot->retired || slot->key != key || !slot->job) continue;
+                const CostSpan wait("sound_wait");
+                auto job = std::move(slot->job);
+                if (!job->finished.load(std::memory_order_acquire))
+                    WaitForThreadpoolWorkCallbacks(job->work,FALSE);
+                result = std::move(job->result);
+                if (result && std::getenv("OPENUSM_TEST_CPU_TRACE"))
+                    std::printf("TEST_SOUND_HIT wave=%08X bytes=%u\n",entry.metadata.hash,entry.metadata.bytes);
+                if (slot == &bed) slot->retained = result;
+                if (result) break;
+            }
+        }
+        if (!result && allow_read) {
             const CostSpan io("sound_read");
+            static const bool trace = std::getenv("OPENUSM_TEST_CPU_TRACE") != nullptr;
+            const auto started = trace ? GetTickCount64() : 0;
             result = read_wave(banks[entry.bank],entry);
+            if (trace) {
+                const auto elapsed = GetTickCount64()-started;
+                if (elapsed > 16) std::printf("TEST_SLOW_WAVE wave=%08X bank=%zu bytes=%u ms=%llu\n",
+                    entry.metadata.hash,entry.bank,entry.metadata.bytes,static_cast<unsigned long long>(elapsed));
+            }
         }
         if (!result) return {};
         ++clips_decoded;
@@ -727,6 +769,55 @@ bool GameAudio::play(std::uint32_t hash, float volume, float pan, float pitch, A
     return true;
 }
 
+void GameAudio::preload(std::uint32_t hash, AudioLayer layer, bool arrival) {
+    const bool cue = layer == AudioLayer::Effect || layer == AudioLayer::Voice;
+    if (!hash || !ready() || (!cue && layer != AudioLayer::Ambience && layer != AudioLayer::Scene)) return;
+    try {
+        // Normal playback still resolves aliases and mods at the exact original tick.
+        if (openusm::mods::snapshot()->sounds.count(hash)) return;
+        const auto* entry = state_->select(hash,0);
+        if (const auto* alias = state_->aliases.lookup(hash,entry != nullptr)) entry = state_->select(alias->wave,0);
+        // IMA expands to at most four bytes per input byte. Bound each slot to 16 MiB PCM.
+        if (!entry || !entry->metadata.bytes || entry->metadata.bytes > 4u*1024u*1024u) return;
+        const auto key = State::wave_key(*entry);
+        if (state_->cache.count(key) || state_->fetches.count(key)) return;
+        auto* target = layer == AudioLayer::Scene ? &state_->scene : arrival ? &state_->arrival_bed : &state_->bed;
+        if (cue) {
+            // Many localized variants are short. Limit their aggregate size
+            // instead of reserving a worst-case 256 KiB for each one. The
+            // previous upper bound stays at 2.5 MiB compressed / 10 MiB PCM.
+            if (entry->metadata.bytes > 256u*1024u) return;
+            std::size_t bytes = entry->metadata.bytes;
+            target = nullptr;
+            for (auto& candidate : state_->cues) {
+                if (candidate.key == key && candidate.job) {
+                    candidate.retired = false;
+                    return;
+                }
+                if (candidate.job) bytes += candidate.job->entry.metadata.bytes;
+                else if (!target) target = &candidate;
+            }
+            if (!target || bytes > 10u*256u*1024u) return;
+        }
+        auto& slot = *target;
+        if (slot.key == key && (slot.job || slot.retained)) {
+            slot.retired = false;  // a fast relaunch wants the same wave
+            return;
+        }
+        // An interrupted cut must never make a new request join a pending read.
+        if (slot.job && !slot.job->finished.load(std::memory_order_acquire)) return;
+        auto job = std::make_unique<State::Fetch>(state_->banks[entry->bank],*entry);
+        job->work = CreateThreadpoolWork(&State::Fetch::callback,job.get(),nullptr);
+        if (!job->work) return;
+        slot.retained.reset();
+        slot.key = key;
+        slot.retired = false;
+        slot.job = std::move(job);
+        SubmitThreadpoolWork(slot.job->work);
+        std::printf("AUDIO_PRELOAD wave=%08X bytes=%u\n",entry->metadata.hash,entry->metadata.bytes);
+    } catch (...) {}  // The ordinary load path remains available.
+}
+
 bool GameAudio::fetch(std::uint32_t hash) {
     if (!ready()) return true;
     const auto* entry = state_->select(hash,0);
@@ -819,7 +910,21 @@ float GameAudio::say(std::uint32_t speaker, std::uint32_t hash, const Point* at)
     return seconds;
 }
 
+void GameAudio::release_preloads() noexcept {
+    for (auto* slot : state_->preloads()) {
+        slot->retained.reset();
+        // Fetch owns an outstanding callback. Never join it on the menu transition.
+        slot->retired = slot->job != nullptr;
+    }
+}
+
 void GameAudio::pump_city(bool background) {
+    for (auto* slot : state_->preloads()) {
+        if (slot->retired && slot->job && slot->job->finished.load(std::memory_order_acquire)) {
+            slot->job.reset();
+            slot->retired = false;
+        }
+    }
     if (!background && state_->stream_city) state_->cancel_city();
     state_->stream_city = background;
     state_->pump_city();

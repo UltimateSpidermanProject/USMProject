@@ -203,6 +203,12 @@ internal static class Game {
             if(k.StartsWith("OPENUSM_",StringComparison.OrdinalIgnoreCase))start.EnvironmentVariables.Remove(k);
         return start;
     }
+    internal static void Launch(Inspection result,bool remaster,bool safeGraphics) {
+        var info=StartInfo(result,remaster);
+        if(safeGraphics)info.EnvironmentVariables["USMPROJECT_SAFE_GRAPHICS"]="1";
+        Running=Process.Start(info);
+        if(Running==null)throw new InvalidOperationException(Words.Get(TextId.LaunchError));
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread] public static int Main(string[] args) {
         SetProcessDPIAware();
@@ -241,10 +247,34 @@ internal static class Game {
                 if(args.Length>2 && args[0]!="--snapshot")Save(Path.GetFullPath(args[2]),"Files "+check.Count+" / "+Files.Length+"\r\nSHA-256 "+check.Hashed+"\r\n"+String.Join("\r\n",check.Errors));
                 return check.Valid?0:2;
             }
+            // Steam and Playnite track this process until RecordExit returns.
+            // Keep the older --play-* switches available for existing shortcuts.
+            string mode=args.Length==0?"":args[0].ToLowerInvariant();
+            bool direct=mode=="--original" || mode=="--remaster";
             bool? play=null;
-            if(args.Length>0 && (args[0]=="--play-original" || args[0]=="--play-remaster")){
-                play=args[0]=="--play-remaster";
-                if(play.Value && !HasRemaster)return 5;
+            if(direct || mode=="--play-original" || mode=="--play-remaster"){
+                if(args.Skip(1).Any(a=>String.Equals(a,"--remaster",StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(a,"--original",StringComparison.OrdinalIgnoreCase)))return 3;
+                play=mode=="--remaster" || mode=="--play-remaster";
+                if(play.Value && !HasRemaster){
+                    Save(Path.Combine(Cache,"diagnostic.txt"),Words.Get(TextId.OnlyOriginal));
+                    return 5;
+                }
+                var input=Find();
+                if(direct && Built && !String.IsNullOrWhiteSpace(input)){
+                    bool safe=(Control.ModifierKeys & Keys.Shift)!=0;
+                    var copy=Check(input,false,null,CancellationToken.None);
+                    if(copy.Valid){
+#if MOVIE_MIGRATION
+                        MovieMigration.Finish();
+#endif
+                        Launch(copy,play.Value,safe);
+                        RecordExit();
+                        return 0;
+                    }
+                }
+                // A new install, missing runtime or invalid copy needs the
+                // regular folder picker and the launcher's repair controls.
             }
             bool restarted=args.Length>0 && (args[0]=="--updated" || args[0]=="--rollback");
             Application.Run(new MenuWindow(args.Length==0 || play.HasValue || restarted?Find():args[0],play));

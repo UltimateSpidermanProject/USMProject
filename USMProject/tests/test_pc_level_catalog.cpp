@@ -477,7 +477,7 @@ OPENUSM_TEST(WalkController, climbs_over_a_supported_ledge_and_camera_stays_on_i
     CHECK_TRUE(camera_position(surface,target,{0,2,-2}) == (Point{0,2,-2}));
 }
 
-OPENUSM_TEST(WalkController, web_button_from_the_ground_is_the_to_swing_jump_and_needs_the_swing_rows) {
+OPENUSM_TEST(WalkController, ground_to_swing_jump_needs_swing_rows_and_a_reachable_anchor) {
     using namespace openusm::world;
     std::vector<Triangle> surface;
     append_box_surface(surface,{0,-1,0},{{{50,0,0},{0,1,0},{0,0,50}}});
@@ -493,18 +493,75 @@ OPENUSM_TEST(WalkController, web_button_from_the_ground_is_the_to_swing_jump_and
     walker.grounded = true;
     walker.step_traversal(surface,press,step);
     CHECK_TRUE(walker.grounded && !walker.web_anchor && walker.vertical_speed == 0);
-    // Spidey: jump type 9 (to_swing) from the ground. With no anchor in
-    // reach (an empty plain) no web attaches: there is no fallback anchor.
+    // No anchor in reach (an empty plain). Even a held button must not
+    // take him off his feet or queue a swing clip.
     const SwingParams spidey;
     press.swing = &spidey;
+    press.floor_offset = 1;
+    profile.type_height[9] = 5;
+    profile.type_distance[9] = 10;
     WalkController jumper;
     jumper.grounded = true;
+    for (int i = 0; i < 60; ++i) jumper.step_traversal(surface,press,step);
+    CHECK_TRUE(jumper.grounded && jumper.vertical_speed == 0 && !jumper.profiled_jump);
+    CHECK_TRUE(int(jumper.jump_type) != int(jump::JumpType::ToSwing));
+    CHECK_FALSE(jumper.swing.attached);
+    CHECK_FALSE(jumper.web_anchor.has_value());
+    // Facing a tall wall, a fresh press still initiates a real jump and
+    // the next airborne check attaches to the wall.
+    append_box_surface(surface,{0,40,18},{{{20,0,0},{0,40,0},{0,0,1}}});
+    press.ability = false;
+    jumper.step_traversal(surface,press,step);
+    press.ability = true;
     jumper.step_traversal(surface,press,step);
     CHECK_EQ(int(jumper.jump_type),int(jump::JumpType::ToSwing));
     CHECK_FALSE(jumper.grounded);
-    for (int i = 0; i < 60; ++i) jumper.step_traversal(surface,press,step);
     CHECK_FALSE(jumper.swing.attached);
-    CHECK_FALSE(jumper.web_anchor.has_value());
+    for (int i = 0; i < 60 && !jumper.swing.attached; ++i) jumper.step_traversal(surface,press,step);
+    CHECK_TRUE(jumper.swing.attached && jumper.web_anchor.has_value());
+}
+
+OPENUSM_TEST(WalkController, fall_damage_uses_takeoff_height_once_and_respects_the_hero_profile) {
+    using namespace openusm::world;
+    JumpProfile profile{};
+    CHECK_EQ(profile.fall_damage(150),0.0f);  // takes_fall_damage off
+    profile.fall_medium_height = 60;
+    profile.fall_large_height = 90;
+    CHECK_EQ(profile.fall_damage(60),0.0f);
+    CHECK_EQ(profile.fall_damage(61),1.0f);
+    CHECK_EQ(profile.fall_damage(90),30.0f);
+    CHECK_EQ(profile.fall_damage(160),100.0f);
+    WalkController roof, rising, landing;
+    FallTracker tracker;
+    roof.grounded = landing.grounded = true;
+    roof.position[1] = 100;
+    rising.position[1] = 113;
+    landing.position[1] = 16;
+    CHECK_EQ(tracker.step(roof,rising),0.0f);
+    CHECK_EQ(profile.fall_damage(tracker.step(rising,landing)),24.0f);
+    CHECK_EQ(tracker.step(landing,landing),0.0f);
+}
+
+OPENUSM_TEST(WalkController, breaking_a_fall_or_teleporting_clears_the_prior_height) {
+    using namespace openusm::world;
+    WalkController ledge, falling, landing;
+    ledge.grounded = landing.grounded = true;
+    ledge.position[1] = 135;
+    falling.position[1] = 94;
+    for (int mode = 0; mode < 5; ++mode) {
+        WalkController stop, released;
+        stop.position[1] = 30;
+        released.position[1] = 25;
+        FallTracker tracker;
+        tracker.step(ledge,falling);
+        if (mode == 0) stop.swing.attached = true;
+        if (mode == 1) stop.wall_normal = Point{1,0,0};
+        if (mode == 2) stop.zip.emplace();
+        if (mode == 3) stop.air_jump_fired = true;
+        if (mode != 4) tracker.step(falling,stop); // the last case teleports
+        tracker.step(stop,released);
+        CHECK_EQ(tracker.step(released,landing),30.0f);
+    }
 }
 
 OPENUSM_TEST(WalkController, air_jump_recharges_on_landing_and_cannot_be_repeated) {

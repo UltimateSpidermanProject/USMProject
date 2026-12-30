@@ -111,7 +111,8 @@
         auto& info=ui.outfits.at(ui.costume_wheel.at.selected-unlock_ui::kCostumeCount);
         if (ui.model && ui.model->file==info.preview_key()) return;
         ui.model.reset();
-        if (info.preview && ui_new(Part::Gallery) && !info.equipped) return;
+        // Keep the author's artwork on the tile. CostumeScope previews the
+        // actual selection without switching the player's active mod.
         try {
             ui.model=mods_costume_model(ui,info);
             mods_make_thumbnail(ui,info,ui.model.get());

@@ -272,6 +272,39 @@ bool item_uses_script(const std::uint8_t* item, std::size_t size, std::uint32_t 
 
 // ---------------------------------------------------------------------------
 
+GunImpact gun_impact(const GunData& gun, std::uint32_t item, bool boss) noexcept {
+    if (item == retail_hash("skins_flamethrower")) return GunImpact::Flame;
+    // Street pistols, rifles and shotguns have a spread cone and no impulse.
+    // Keep boss attacks, energy beams and stun weapons on their own reactions.
+    if (!boss && (gun.flags & GunData::kGunFacing) && gun.spread > 0 && gun.knock == 0 && gun.damage <= 8)
+        return GunImpact::SmallArms;
+    return GunImpact::Heavy;
+}
+
+void HeroGunResponse::advance(float seconds) noexcept {
+    flame_wait = std::max(0.0f, flame_wait-seconds);
+}
+
+bool HeroGunResponse::takes(GunImpact impact) noexcept {
+    if (impact != GunImpact::Flame) return true;
+    if (flame_wait > 0) return false;
+    // NATIVE balance: a continuous flame can burn once per third of a second.
+    // The weapon still fires every 75 ms for its collision and visual effects.
+    flame_wait = 1.0f/3.0f;
+    return true;
+}
+
+Vec3 GunState::burst_aim(GunImpact impact, const Vec3& aim, RetailRand& aim_rand) noexcept {
+    if (impact == GunImpact::Heavy) return aim;
+    if (held_aim) return *held_aim;
+    // A small horizontal sight error is shared by the pellets, and by all
+    // rounds of a burst. At 8 m the outer rays pass 0.70 m either side.
+    const auto direction = impact == GunImpact::SmallArms ?
+        rotate(aim,{0,1,0},(2.0f*unit_rand(aim_rand)-1.0f)*kPi/36.0f) : aim;
+    if (firing) held_aim = direction;
+    return direction;
+}
+
 GunState::Result GunState::shoot(const GunData& gun) noexcept {
     pending.reset();
     wait = gun.rate;  // 0x50083D, 0x501143
@@ -287,7 +320,8 @@ GunState::Result GunState::shoot(const GunData& gun) noexcept {
 }
 
 GunState::Result GunState::trigger(const GunData& gun) noexcept {
-    if (pending) return Result::kNothing;
+    // An ATTACK marker can coincide with the loop's automatic tick.
+    if (pending || (firing && wait > 0.0f)) return Result::kNothing;
     if (gun.delay > 0.0f) {
         pending = gun.delay;
         return Result::kNothing;

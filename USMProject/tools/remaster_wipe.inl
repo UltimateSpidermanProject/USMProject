@@ -88,8 +88,10 @@
         if (waited > 40) return true;  // never leave the player in the dark
         if (wipe.loaded && front.page == FrontPage::Loading) return false;
         if (front_overlay() && wipe_screen != remaster_screen()) return false;
-        if (!front.in_game && front.page != FrontPage::Loading && options.remaster_world && !remaster_world_failed && ui_new(Part::Menus))
-            return remaster_world;
+        // Preview loading only advances on these two pages. A submenu
+        // opened during startup must not wait for a suspended preview.
+        if (!front.in_game && (front.page == FrontPage::Main || front.page == FrontPage::Title) &&
+            menu_city_enabled() && !remaster_world_failed && ui_new(Part::Menus)) return remaster_world;
         return true;
     }
     // One line per step: how long the last one took and where the hero is.

@@ -15,7 +15,16 @@
             const auto* flag = std::getenv("OPENUSM_TEST_CPU_TRACE");
             return flag && flag[0]=='1' && !flag[1];
         }();
+        static constexpr std::size_t sample_limit = 4096;
         std::vector<Sample> saved;
+        // Host recording costs, not GPU timestamps. Save the largest individual
+        // interval for each slow group; never print from inside a frame.
+        struct Part { const char* task = "-"; double duration = 0; };
+        struct Spike { std::size_t frame; const char* group; double total; Part peak; };
+        Part world_peak, maps_peak, other_peak;
+        std::vector<Spike> spikes;
+        std::size_t frame_count = 0;
+        static constexpr std::size_t spike_limit = 512;
         Sample sample;
         double overlay_wait = 0;
         Clock::time_point cursor{};
@@ -34,17 +43,24 @@
             };
             return ticks(kernel)+ticks(user);
         }
-        void mark(double& into) {
+        void mark(double& into, Part* peak = nullptr, const char* task = nullptr) {
             if (!enabled) return;
             const auto now = Clock::now();
-            into += ms(now-cursor);
+            const double elapsed = ms(now-cursor);
             cursor = now;
+            into += elapsed;
+            if (peak && elapsed > peak->duration) *peak = {task,elapsed};
         }
+        void world(const char* task) { mark(sample.world,&world_peak,task); }
+        void maps(const char* task) { mark(sample.maps,&maps_peak,task); }
+        void other(const char* task) { mark(sample.other,&other_peak,task); }
         void begin() {
             if (!enabled) return;
             sample = {};
+            world_peak = maps_peak = other_peak = {};
             if (saved.empty()) {
-                saved.reserve(1024);
+                saved.reserve(sample_limit);
+                spikes.reserve(spike_limit);
                 thread_units = time_units(true);
                 process_units = time_units(false);
                 cursor = Clock::now();
@@ -60,8 +76,16 @@
             if (cpu_process >= process_units) sample.process = static_cast<double>(cpu_process-process_units)*0.0001;
             thread_units = cpu_thread;
             process_units = cpu_process;
-            saved.push_back(sample);
-            if (saved.size() >= 1024) enabled = false;
+            ++frame_count;
+            if (saved.size() < sample_limit) saved.push_back(sample);
+            const auto remember = [&](const char* group, double total, Part peak) {
+                if (total > 12.0 && spikes.size() < spike_limit)
+                    spikes.push_back({frame_count,group,total,peak});
+            };
+            remember("world",sample.world,world_peak);
+            remember("maps",sample.maps,maps_peak);
+            remember("other",sample.other,other_peak);
+            if (saved.size() >= sample_limit && spikes.size() >= spike_limit) enabled = false;
         }
         void report() const {
             std::size_t frame = 0;
@@ -71,5 +95,8 @@
                             "overlay=%.4f thread=%.4f process=%.4f solid=%zu moving=%zu visible=%zu\n",
                             ++frame,v.gap,v.fence,v.acquire,v.upload,v.other,v.geometry,v.draws,v.world,v.maps,
                             v.materials,v.submit,v.present,v.overlay,v.thread,v.process,v.solid,v.moving,v.visible);
+            for (const auto& hit : spikes)
+                std::printf("TEST_CPU_SPIKE frame=%zu group=%s total_ms=%.4f task=%s task_ms=%.4f\n",
+                            hit.frame,hit.group,hit.total,hit.peak.task,hit.peak.duration);
         }
     } frame_timing_probe;

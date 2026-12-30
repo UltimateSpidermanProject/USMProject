@@ -9,6 +9,9 @@
 #endif
 #include <windows.h>
 #include <objidl.h>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -194,6 +197,14 @@ struct Painter::State {
     std::unique_ptr<G::StringFormat> format;
     std::unique_ptr<G::Bitmap> probe;
     std::unique_ptr<G::Graphics> measure;
+    struct Portrait {
+        Image pixels;
+        std::unique_ptr<G::Bitmap> source;
+        G::TextureBrush brush;
+        explicit Portrait(const Image& picture)
+            : pixels(picture), source(bitmap_of(picture)), brush(source.get(),G::WrapModeClamp) {}
+    };
+    std::optional<Portrait> chase_hero, chase_target;
 
     State() {
         G::GdiplusStartupInput input;
@@ -219,6 +230,8 @@ struct Painter::State {
         box_bold = false;
     }
     ~State() {
+        chase_hero.reset();
+        chase_target.reset();
         fonts.clear();
         mods_glyphs.clear(); // MODS: atlas bitmaps must also die before GDI+
         mods_face.reset(); // MODS: release before GDI+
@@ -493,12 +506,25 @@ struct Painter::State {
         g->DrawImage(source.get(),to,from.X,from.Y,from.Width,from.Height,G::UnitPixel,&attributes);
     }
     // A picture clipped to an antialiased outline.
-    void image_in(const Image& picture, const G::GraphicsPath& outline, const G::RectF& to, bool mirror = false) {
+    void image_in(const Image& picture, const G::GraphicsPath& outline, const G::RectF& to,
+                  bool mirror = false, std::optional<Portrait>* portrait = nullptr) {
         if (!picture.width || !picture.height || picture.rgba.empty()) return;
-        const auto source = bitmap_of(picture);
-        G::TextureBrush brush(source.get(),G::WrapModeClamp);
         const float sx = to.Width/static_cast<float>(picture.width), sy = to.Height/static_cast<float>(picture.height);
         G::Matrix m(mirror ? -sx : sx,0,0,sy,mirror ? to.X+to.Width : to.X,to.Y);
+        // In a chase only the position tends to change. Keep the converted
+        // portraits, comparing pixels because a mod can reuse an image address.
+        if (portrait && picture.rgba.size() <= 4*1024*1024) {
+            auto& cached = *portrait;
+            if (!cached || cached->pixels.width != picture.width || cached->pixels.height != picture.height ||
+                cached->pixels.row_stride != picture.row_stride || cached->pixels.rgba != picture.rgba) {
+                cached.emplace(picture);
+            }
+            if (cached->source->GetLastStatus() == G::Ok && cached->brush.GetLastStatus() == G::Ok &&
+                cached->brush.SetTransform(&m) == G::Ok && g->FillPath(&cached->brush,&outline) == G::Ok) return;
+            cached.reset();
+        }
+        const auto source = bitmap_of(picture);
+        G::TextureBrush brush(source.get(),G::WrapModeClamp);
         brush.SetTransform(&m);
         g->FillPath(&brush,&outline);
     }
@@ -1071,6 +1097,7 @@ struct Painter::State {
         ring(x,y,21,kBlack,3);
         lines({{{x-11,y},{x-4,y+8},{x+12,y-10}}},kBlack,6);
     }
+#include "remaster_wardrobe.inl"
     void tile(float x, float y, float w, float h, const Tile& item, bool on, int id) {
         if (item.locked || !item.image) {
             rect(x,y,w,h,0x0B1624);
@@ -1086,17 +1113,11 @@ struct Painter::State {
             const float a = x-m, b = y-m, e = x+w+m, d = y+h+m;
             lines({{{a,b+l},{a,b},{a+l,b}},{{e-l,b},{e,b},{e,b+l}},{{e,d-l},{e,d},{e-l,d}},{{a+l,d},{a,d},{a,d-l}}},kCyan,4);
         }
-        if (item.equipped) {
-            rect(x+1,y+h-5,w-24,5,kGold);
-            worn_mark(x+w-2,y+h-2);
-        }
         zone(x-6,y-6,w+12,h+12,id);
     }
     void tile_grid(const Gallery& v, float x0, float y0, float w, float h, float gap) {
         const auto total = (v.tiles.size()+v.columns-1)/v.columns;
-        std::size_t start = v.selected/v.columns;
-        start = start > v.rows/2 ? start-v.rows/2 : 0;
-        start = std::min(start,total > v.rows ? total-v.rows : 0);
+        const auto start = v.first_row();
         for (std::size_t i = start*v.columns; i < std::min(v.tiles.size(),(start+v.rows)*v.columns); ++i) {
             const auto cell = i-start*v.columns;
             if (i == v.selected) continue;
@@ -1110,22 +1131,6 @@ struct Painter::State {
             const float all = static_cast<float>(v.rows)*(h+gap)-gap, n = static_cast<float>(total);
             rect(x0-26,y0,8,all,kNight);
             rect(x0-26,y0+all*static_cast<float>(start)/n,8,all*static_cast<float>(v.rows)/n,kCyan);
-            // Long mod lists can scroll the active suit out of sight. Keep
-            // a read-only thumbnail of the browsed hero's outfit below the text.
-            if (!v.worn_name.empty() && v.worn_index < v.tiles.size() &&
-                (v.worn_index < start*v.columns || v.worn_index >= (start+v.rows)*v.columns)) {
-                const auto* current = v.tiles[v.worn_index].image;
-                const float worn_top = kFoot-128;
-                rule(x0,worn_top-14,526);
-                if (current) image(*current,{x0,worn_top,128,92},true);
-                frame(x0,worn_top,128,92,kGold,3);
-                worn_mark(x0+128,worn_top+92);
-                text(x0+150,worn_top+32,L"EQUIPADO",25,{kGold,700,At::Left,false,1,false});
-                auto label = v.worn_name.substr(0,48);
-                while (!label.empty() && text_width(label,24,600,false) > 346) label.pop_back();
-                if (label.size() != v.worn_name.size()) label += L"\u2026";
-                text(x0+150,worn_top+75,label,24,{kPaper,600,At::Left,false,1,false});
-            }
         }
     }
     void column() {
@@ -1207,10 +1212,7 @@ const Image& Painter::finish() {
         for (std::uint32_t a = 1; a < 256; ++a) t[a] = (255u*65536u+a/2)/a;
         return t;
     }();
-    auto* to = s.out.rgba.data();
-    std::memset(to,0,s.out.rgba.size());
-    for (const auto p : s.pixels) {
-        if (!p) { to += 4; continue; }
+    const auto straight_rgba = [](std::uint32_t p) {
         const auto a = p >> 24;
         std::uint32_t v = 0;
         if (a == 255) v = (p&0xff00ff00u) | ((p >> 16)&0xffu) | ((p&0xffu) << 16);
@@ -1219,8 +1221,53 @@ const Image& Painter::finish() {
             const auto un = [k](std::uint32_t c) { return std::min(255u,(c*k+32768u) >> 16); };
             v = un((p >> 16)&0xffu) | (un((p >> 8)&0xffu) << 8) | (un(p&0xffu) << 16) | (a << 24);
         }
-        std::memcpy(to,&v,4);
-        to += 4;
+        return v;
+    };
+
+    // Each output pixel is overwritten, including fully transparent ones.
+    // Most menu and HUD quads are opaque art, flat tints or untouched pixels.
+    // Keep GDI+ on its owning thread and avoid an extra full-frame clear.
+    auto* out = s.out.rgba.data();
+    const auto* src = s.pixels.data();
+    const auto count = s.pixels.size();
+    std::size_t i = 0;
+#if defined(_M_X64) || defined(__SSE2__)
+    for (; i+4 <= count; i += 4) {
+        __m128i quad;
+        std::memcpy(&quad,src+i,sizeof(quad));
+        const auto opaque = _mm_cmpeq_epi8(quad,_mm_set1_epi8(-1));
+        if ((_mm_movemask_epi8(opaque)&0x8888) == 0x8888) {
+            // Swap B and R in all four BGRA pixels, preserving green and alpha.
+            const auto diff = _mm_and_si128(_mm_xor_si128(quad,_mm_srli_epi32(quad,16)),_mm_set1_epi32(255));
+            quad = _mm_xor_si128(quad,_mm_or_si128(diff,_mm_slli_epi32(diff,16)));
+        } else if (_mm_movemask_epi8(_mm_cmpeq_epi32(quad,_mm_shuffle_epi32(quad,0))) == 0xffff) {
+            quad = _mm_set1_epi32(static_cast<int>(straight_rgba(src[i])));
+        } else {
+            for (std::size_t j = i; j < i+4; ++j) {
+                const auto v = straight_rgba(src[j]);
+                std::memcpy(out+4*j,&v,4);
+            }
+            continue;
+        }
+        std::memcpy(out+4*i,&quad,sizeof(quad));
+    }
+#endif
+    for (; i < count; ++i) {
+        const auto v = straight_rgba(src[i]);
+        std::memcpy(out+4*i,&v,4);
+    }
+
+    // Opt-in validation against the original scalar output, without a second image.
+    static const bool verify = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"USMPROJECT_VERIFY_UI_PIXELS",value,2) == 1 && value[0] == L'1';
+    }();
+    if (verify) {
+        for (std::size_t j = 0; j < count; ++j) {
+            const auto expected = straight_rgba(src[j]);
+            if (std::memcmp(out+4*j,&expected,4) != 0)
+                throw std::runtime_error("Remaster pixel conversion mismatch at pixel "+std::to_string(j));
+        }
     }
     return s.out;
 }
@@ -1303,12 +1350,12 @@ void Painter::minimap(const Image& map, const Image& marks, std::array<float,2> 
 
 void Painter::health(const Health& v, bool boss) { s_->health(v,boss); }
 
-void Painter::hud(const Hud& v) {
+void Painter::hud(const Hud& v, bool draw_chase) {
     auto& s = *s_;
     if (v.hero) s.health(*v.hero,false);
     if (v.boss) s.health(*v.boss,true);
     const float right_y = std::max(v.boss || v.room_for_boss ? 236.0f : 100.0f,v.retail_above);
-    if (v.chase) {
+    if (v.chase && draw_chase) {
         const State::Anchor layout(s,W/2,0,kUi);
         constexpr float start = W/2-268, finish = W/2+206;
         constexpr float target_x = finish+82, radius = 34;
@@ -1321,15 +1368,17 @@ void Painter::hud(const Hud& v) {
 
         s.ramp_x(start-62,y-44,target_x-start+124,88,
                  {{0,kDeep,0},{0.12f,kDeep,0.91f},{0.88f,kDeep,0.91f},{1,kDeep,0}});
-        s.rect(start,y-5,target_x-start,10,0x080E20);
-        s.rect(start,y-5,target_x-start,2,0x3B536D);
+        const float track_end = v.chase->unknown_quarry ? target_x-16 : target_x;
+        s.rect(start,y-5,track_end-start,10,0x080E20);
+        s.rect(start,y-5,track_end-start,2,0x3B536D);
         s.rect(start,y-3,runner_x-start,6,runner_color);
         for (int step=1; step<=7; ++step) {
             const float tick = start+(finish-start)*static_cast<float>(step)/8.0f;
             s.rect(tick,y+8,2,step == 4 ? 8.0f : 5.0f,kIce,0.42f);
         }
 
-        const auto medallion = [&](float cx, const Image* portrait, std::uint32_t color, Sign fallback) {
+        const auto medallion = [&](float cx, const Image* portrait, std::uint32_t color, Sign fallback,
+                                   std::optional<State::Portrait>& cached) {
             s.circle(cx,y+3,radius+6,kBlack,0.8f);
             s.circle(cx,y,radius+3,0x0B1527);
             s.circle(cx,y,radius-2,0x253A50);
@@ -1339,16 +1388,33 @@ void Painter::hud(const Hud& v) {
                 const float scale = (radius*2-4)/std::min(width,height);
                 G::GraphicsPath aperture;
                 aperture.AddEllipse(cx-radius+2,y-radius+2,2*radius-4,2*radius-4);
-                s.image_in(*portrait,aperture,{cx-width*scale/2,y-height*scale/2,width*scale,height*scale});
+                s.image_in(*portrait,aperture,{cx-width*scale/2,y-height*scale/2,width*scale,height*scale},false,&cached);
             } else {
                 s.sign(fallback,cx,y,0.64f);
             }
             s.ring(cx,y,radius,color,3.5f);
             s.ring(cx,y,radius-4,kIce,1.0f,0.35f);
         };
-        medallion(target_x,v.chase->target_portrait,target_color,Sign::Goal);
-        medallion(runner_x,v.chase->hero_portrait,runner_color,Sign::Info);
-    } else if (v.track) {
+        if (v.chase->unknown_quarry) {
+            // CHASE_METER_QUESTION has a free-standing comic mark. Draw it
+            // at HUD resolution, independent of the portrait cache and font.
+            const auto saved = s.g->Save();
+            s.g->TranslateTransform(target_x,y);
+            s.g->RotateTransform(10.0f);
+            G::GraphicsPath mark;
+            parse_path(mark,L"M-26 -24 Q-16 -36 1 -36 Q25 -36 25 -17 Q25 -7 12 1 "
+                             L"8 4 Q5 6 5 12 L-10 12 Q-12 1 -3 -5 L4 -11 "
+                             L"Q9 -15 6 -19 Q0 -25 -14 -13 z M-10 20 L5 20 5 35 -10 35 z");
+            s.stroke(mark,kIce,12.0f);
+            s.stroke(mark,kBlack,7.0f);
+            const G::SolidBrush yellow(rgb(kYellow));
+            s.g->FillPath(&yellow,&mark);
+            s.g->Restore(saved);
+        } else {
+            medallion(target_x,v.chase->target_portrait,target_color,Sign::Goal,s.chase_target);
+        }
+        medallion(runner_x,v.chase->hero_portrait,runner_color,Sign::Info,s.chase_hero);
+    } else if (!v.chase && v.track) {
         const State::Anchor small(s,W/2,0,kUi);
         constexpr float x = 690, w = 540, y = 74;
         s.ramp_x(x-40,y-44,w+80,92,{{0,kDeep,0},{0.1f,kDeep,0.82f},{0.9f,kDeep,0.82f},{1,kDeep,0}});
@@ -1657,6 +1723,10 @@ void Painter::letters(const Letters& v) {
 
 void Painter::gallery(const Gallery& v) {
     auto& s = *s_;
+    if (v.form == Gallery::Form::Suits) {
+        s.wardrobe(v);
+        return;
+    }
     const std::uint32_t glow = v.theme == Theme::Venom ? 0x33195C : 0x0F4254;
     s.whole(kNight,0.84f);
     if (!v.track_names.empty()) { // collector index, independent of progression

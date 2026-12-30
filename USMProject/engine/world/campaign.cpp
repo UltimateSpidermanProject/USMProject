@@ -8,6 +8,10 @@ namespace openusm::world {
 
 bool campaign_needs_objective(const CampaignChapter& current, const CampaignChapter& next) noexcept {
     using Kind = CampaignChapter::Kind;
+    // Rhino's pursuit and the fight at the tank are one encounter. This
+    // predicate also validates CITY1 in older saves that already point to S04.
+    if (std::string_view(current.script) == "s03_rhino_rampage_enc" &&
+        std::string_view(next.script) == "s04_rhino_beatdown") return false;
     return city_break_after(current.script) || (current.kind != Kind::Opening && next.kind != Kind::Closing);
 }
 
