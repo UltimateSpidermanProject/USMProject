@@ -74,7 +74,8 @@ struct Hud {
     std::optional<Health> hero, boss, third;  // third: an ally's, painted under the hero's
     bool room_for_boss = false;  // the boss bar is painted apart, keep its place
     float retail_above = 0;      // the objective goes below this, under retail widgets
-    float retail_map = 0;        // the subtitle ends before this, beside the retail map
+    float map_space = 0;         // width beside the minimap in layout units, zero when hidden
+    bool map_left = true;
     std::optional<Note> objective;
     std::optional<Tip> tip;        // these two are painted apart, as cards
     std::optional<Dialog> dialog;
@@ -248,9 +249,10 @@ public:
     void picture(const Image& image, float left, float top, float width, float height);
     // The minimap: `map` is the retail map without its frame; `marks` its
     // compass and markers, reaching `spread` (shares of the map) past each
-    // side. All of it stays inside kMapX, kMapY, kMapWidth, kMapHeight.
+    // side. Keep the same inset at either bottom corner.
     static constexpr float kMapX = 8, kMapY = 806, kMapWidth = 312, kMapHeight = 248;
-    void minimap(const Image& map, const Image& marks, std::array<float,2> spread, const std::vector<MiniPin>& pins = {});
+    void minimap(const Image& map, const Image& marks, std::array<float,2> spread, const std::vector<MiniPin>& pins = {},
+                 bool map_changed = true, bool marks_changed = true, bool left = true);
 
     // The city map, in pieces that repaint on their own: the page under the
     // icons (veil, grid, title, rail), then each panel in its area.

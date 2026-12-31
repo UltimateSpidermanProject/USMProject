@@ -112,6 +112,8 @@ struct RetiredScenery {
     Image image;
     std::uint32_t slot = 0;
     VkAccelerationStructureKHR accel{};
+    std::size_t mesh_page = kNoTexturePage;
+    VkDeviceSize mesh_offset = 0;
 };
 
 struct TexturePage {
@@ -297,12 +299,16 @@ struct VulkanViewport::State {
     // Distant districts (vulkan_scenery.inl). The mutex guards what workers share.
     SceneryLock scenery_mutex;
     std::vector<RetiredScenery> scenery_retired;
+    // A single coherent TRANSFER_SRC allocation, protected by scenery_mutex.
+    // Reuse is allowed only after the frame fence retires its last copy.
+    Buffer scenery_spare;
+    unsigned scenery_spare_frames = 0;
     std::map<std::uint64_t,std::weak_ptr<SceneryTexture>> scenery_textures;
-    std::vector<TexturePage> scenery_pages;
+    std::vector<TexturePage> scenery_pages, scenery_mesh_pages;
     VkDescriptorPool scenery_pool{};
     std::vector<std::pair<VkDescriptorSet,VkImageView>> scenery_descriptors;  // by slot
     std::vector<std::uint32_t> scenery_free, scenery_fresh;  // slots; `fresh`: new to the remastered picture
-    VkDeviceSize scenery_texture_bytes = 0;
+    VkDeviceSize scenery_texture_bytes = 0, scenery_mesh_slack = 0;
     std::vector<std::shared_ptr<Scenery>> scenery_queue;
     bool scenery_rays = false;
     void retire(RetiredScenery item);
@@ -710,7 +716,10 @@ void VulkanViewport::State::init(HWND hwnd,bool allow_enhanced,bool safe) {
     std::printf("VULKAN_DEVICE name=%s api=%u.%u\n",properties.deviceName,
                 VK_VERSION_MAJOR(properties.apiVersion),VK_VERSION_MINOR(properties.apiVersion));
     auto pool_info = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
-    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    // The pool contains just the viewport's primary buffer. Its entire
+    // recording lives for one submission and the frame fence is waited
+    // before the next recording. Let the driver recycle its pages together.
+    pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     pool_info.queueFamilyIndex = family;
     check(vkCreateCommandPool(device,&pool_info,nullptr,&commands),"Create command pool");
     auto allocation = info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
@@ -1256,9 +1265,10 @@ bool VulkanViewport::State::resize(std::uint32_t width, std::uint32_t height) {
     immediate_active=!vsync && immediate_available;
     if (immediate_active)
         create.presentMode=mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
-    usm_report::line("Presentation: mode=%s borderless=%d transfer_src=%d extent=%ux%u",
+    usm_report::line("Presentation: mode=%s borderless=%d transfer_src=%d extent=%ux%u requested=%ux%u drawn=%ux%u scaled=%d dpi_aware=%d",
         !immediate_active?"FIFO":mailbox?"MAILBOX":"IMMEDIATE",popup,
-        (create.imageUsage&VK_IMAGE_USAGE_TRANSFER_SRC_BIT)!=0,surface_extent.width,surface_extent.height);
+        (create.imageUsage&VK_IMAGE_USAGE_TRANSFER_SRC_BIT)!=0,surface_extent.width,surface_extent.height,
+        width,height,extent.width,extent.height,scaled,IsProcessDPIAware()!=FALSE);
     create.clipped = VK_FALSE;  // keep pixels covered by other desktop windows
     auto fullscreen = info<VkSurfaceFullScreenExclusiveInfoEXT>(VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT);
     fullscreen.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
@@ -1481,7 +1491,8 @@ VkPipeline VulkanViewport::State::make_pipeline(VkShaderModule vertex, VkShaderM
 }
 
 void VulkanViewport::State::begin_commands() {
-    check(vkResetCommandBuffer(command,0),"Reset Vulkan commands");
+    check(vkResetCommandPool(device,commands,0),"Reset Vulkan frame pool");
+    frame_timing_probe.other("reset_pool");
     auto begin = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(command,&begin),"Begin Vulkan commands");
@@ -1664,7 +1675,10 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     std::vector<VkDescriptorSet> removed;
     if (!grow) removed.reserve(textures.size());
     if (grow) {
-        const auto capacity = std::max(minimum_descriptors,descriptor_capacity*2);
+        // Joining a tank or adding a comic page can add a single image.
+        // Keep room for small scene changes: growing invalidates every set.
+        const auto slack = images.empty() ? 0u : std::min(128u,minimum_descriptors/4);
+        const auto capacity = std::max(minimum_descriptors+slack,descriptor_capacity*2);
         VkDescriptorPool replacement{};
         const VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,capacity};
         auto pool = info<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
@@ -1721,7 +1735,11 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
         written = prepared->index_count;
         resident_vertex_count = vertex_count;
     }
-    make_buffer(indices,std::max<std::size_t>(sizeof(std::uint32_t),index_bytes),VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    // Leave bounded headroom for script props. Keep the exact draw and
+    // copy sizes above/below; a prepared allocation that fits stays valid.
+    const auto index_capacity = index_bytes > indices.size && index_bytes >= (1u<<20)
+        ? index_bytes + (256u<<10) : std::max<std::size_t>(sizeof(std::uint32_t),index_bytes);
+    make_buffer(indices,index_capacity,VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     if (geometry.size() > written)
         std::memcpy(static_cast<std::uint32_t*>(indices.mapped)+written,geometry.data()+written,
                     (geometry.size()-written)*sizeof(geometry.front()));
@@ -1922,7 +1940,9 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     const auto buffer_bytes = std::max(sizeof(Vertex),world_offset+freeze_bytes);
     const bool copy_all_vertices = !frame.preserve_static_vertices || vertices.size < buffer_bytes ||
         resident_vertex_count != frame.vertex_count;
-    make_buffer(vertices,buffer_bytes,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    const auto vertex_capacity = buffer_bytes > vertices.size && buffer_bytes >= (1u<<20)
+        ? buffer_bytes + (512u<<10) : buffer_bytes;
+    make_buffer(vertices,vertex_capacity,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     std::size_t copied_vertices = 0;
     if (copy_all_vertices && vertex_bytes) {
         std::memcpy(vertices.mapped,frame.vertices,vertex_bytes);
@@ -2632,6 +2652,22 @@ bool VulkanViewport::stencil() const { return state_->has_stencil; }
 
 bool VulkanViewport::enhanced_available() const { return state_->enhanced != nullptr; }
 bool VulkanViewport::hdr_available() const { return state_->hdr_offered; }
+// First allocation only. Never resize active targets outside draw(),
+// which owns the frame fence and the automatic resolution controller.
+void VulkanViewport::prepare_targets(const Enhanced& picture) {
+#if OPENUSM_REMASTER
+    auto& s = *state_;
+    if (!s.enhanced || s.enhanced->full.width || !s.swapchain || !s.extent.width || !s.extent.height) return;
+    const auto start = std::chrono::steady_clock::now();
+    s.enhanced->resize(picture.scale,picture);
+    if (std::getenv("OPENUSM_TEST_CPU_TRACE"))
+        std::printf("TEST_COLD_TARGETS ms=%.3f\n",
+            std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+#else
+    (void)picture;
+#endif
+}
+
 bool VulkanViewport::prepare_surface(std::uint32_t width, std::uint32_t height) {
     return state_->resize(width,height);
 }

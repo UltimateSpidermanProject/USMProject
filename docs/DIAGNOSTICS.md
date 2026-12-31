@@ -6,6 +6,15 @@ Start the game from the launcher. **Diagnostics > Open logs** opens the local `D
 - **Stutter or unexpected behavior** — Sort by date and open the latest `USMProject-<process ID>.txt`. Each run starts a new report or replaces the one with a reused process ID. You can remove old reports after closing the game.
 - **What to include** — Add the mission or location, what you did just before the problem, how often it happens and whether it still happens without mods. Review the text before posting it. Keep saves and original game files private.
 
+## Check the resolution
+
+In the session report, find the last `Presentation` line after changing resolution. On a native 4K borderless desktop,
+`requested`, `drawn` and `extent` should all be `3840x2160`, with `scaled=0` and `dpi_aware=1`.
+A smaller window or a lower desktop resolution can require a final resize even if the game draws a 4K image.
+
+In Remaster, `internal` on the `Remaster` line shows the size of the 3D scene before smart scaling.
+Choose **Smart scaling → Off** to keep the scene at the selected resolution. Auto can reduce it under GPU load.
+
 ## Choose a GPU
 
 Open **Diagnostics → GPU on next launch**. The launcher asks the game for the GPU models Vulkan detects on this computer. Select a model, close the game if it's running and start either edition. **Last GPU** shows which card rendered the last session. That card can differ from the one driving your laptop screen.

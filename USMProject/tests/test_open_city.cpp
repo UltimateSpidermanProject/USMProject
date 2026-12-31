@@ -19,6 +19,7 @@
 #include "test_harness.h"
 #include "world/mission_natives.h"
 #include "world/open_city.h"
+#include "world/parked_cars.h"
 #include "world/progression.h"
 
 namespace {
@@ -1189,6 +1190,50 @@ OPENUSM_TEST(OpenCity, districts_place_their_parking_markers) {
         }
         CHECK_EQ(markers, expected);
     }
+}
+
+OPENUSM_TEST(OpenCity, rhino_parking_uses_the_lot_and_leaves_the_street_alone) {
+    const char* root = std::getenv("OPENUSM_CORPUS");
+    if (!root || !*root) SKIP_AT("set OPENUSM_CORPUS for the city packs");
+    Packs packs{root, {}};
+    const auto map = packs.get("CITY_ARENA", retail_hash("CITY_ARENA"), format::kMapTriggerResource);
+    const auto gm = packs.get("GM", retail_hash("GM"), 10);
+    CHECK_TRUE(map && gm);
+    if (!map || !gm) return;
+    const auto zones = format::parse_map_triggers(map->data(), map->size());
+    const auto entities = format::parse_pc_scene_entities(gm->data(), gm->size());
+    CHECK_TRUE(zones && entities);
+    if (!zones || !entities) return;
+    const format::MapTrigger *main = nullptr, *side = nullptr;
+    for (const auto& zone : *zones) {
+        if (zone.name == "S04_PHASE2") main = &zone;
+        if (zone.name == "S04_PHASE2A") side = &zone;
+    }
+    CHECK_TRUE(main && side);
+    if (!main || !side) return;
+    std::vector<ParkingSpot> spots;
+    for (const auto& e : *entities) {
+        if (e.class_id != format::kParkingMarkerClass || !e.marker_transform) continue;
+        const auto& m = *e.marker_transform;
+        spots.push_back({{m[12], m[13], m[14]}});
+    }
+    CHECK_EQ(spots.size(), std::size_t{19});
+    const std::array<float, 3> hero{-1095, 0, -640}, boss{-1085, 0, -640};
+    CHECK_TRUE(arena_parking(spots, *main, *side, {-1130, 0, -640}, boss).empty());
+    auto lot = arena_parking(spots, *main, *side, hero, boss);
+    CHECK_EQ(lot.size(), spots.size());
+    std::size_t filled = 0;
+    for (; filled < lot.size(); ++filled) {
+        const auto i = parking_spot(lot, hero, {1, 0, 0}, ParkingPass::PrepareArena);
+        if (!i) break;
+        const auto& p = lot[*i].position;
+        CHECK_TRUE(main->contains(p) || side->contains(p));
+        lot[*i].taken = true;
+    }
+    CHECK_EQ(filled, std::size_t{17});
+    if (spots.size() < 2) return;
+    const auto late = arena_parking(spots, *main, *side, spots.front().position, spots[1].position);
+    CHECK_TRUE(late.size() == spots.size() && late.front().taken && late[1].taken);
 }
 
 OPENUSM_TEST(OpenCity, water_exit_markers_have_their_own_class) {

@@ -93,6 +93,7 @@ If the game does not detect a controller, open `joy.cpl` in Windows and test it 
 - **Climbing**: hold the key near a wall and use the movement keys. Jump pushes you off.
 - **Combos**: press an attack again during the current one to chain the next.
 - **Web shot**: wraps an enemy. Shoot again to pull, and once more to throw.
+- **Minimap position** is under **Options** in Original and **Options → Interfaces** in Remaster. Choose **Left** or **Right** to move the map, compass and markers together. Each edition remembers its own corner. The **Minimap** setting in Remaster changes the design independently.
 - **Swing speed limit** is under **Options → Game** in Remaster and **Options** in Original. Use left or right to choose **Original** (default, no extra limit) or 60–180 km/h in steps of 10. This limits horizontal travel while swinging, including boosts. It leaves jumps, web zips and your saved upgrades alone.
 - **Web zip** works when Spider-Man faces a surface his web can reach. Press web swing and web shot together. Either button can go first if the presses overlap within a tenth of a second. If the normal aim misses, Spider-Man keeps moving instead of snapping to a lower roof or a distant wall.
 - **Web to pole** works on an ordinary enemy near a reachable streetlight or power pole. Press jump during the web tie to hang the enemy from it.

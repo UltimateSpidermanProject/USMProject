@@ -24,8 +24,7 @@ Canvas::Canvas(unsigned canvas_width, float scale)
                                        pixels_for(kLayoutHeight, scale_) * 4)} {}
 
 CanvasClip Canvas::full_bounds() const noexcept {
-    return {-static_cast<float>(side_margin), 0,
-            static_cast<float>(layout_width_) - static_cast<float>(side_margin), kLayoutHeight};
+    return {-origin_x_, 0, static_cast<float>(layout_width_) - origin_x_, kLayoutHeight};
 }
 
 const Canvas::Image& Canvas::finish() {
@@ -45,7 +44,7 @@ void Canvas::quad(const std::array<Vertex, 4>& v, const Image* texture, CanvasCl
 
 void Canvas::triangle(Vertex a, Vertex b, Vertex c, const Image* texture, CanvasClip clip, bool sharpen) {
     // Layout units to pixels. Stretched: layout 0..640 spans the whole width.
-    const float margin = layout_stretch_ ? 0.0f : static_cast<float>(side_margin);
+    const float margin = origin_x();
     const float stretch = layout_stretch_ ? static_cast<float>(layout_width_) / kLayoutWidth : 1.0f;
     const auto to_pixels = [&](Vertex& v) {
         v.x = (v.x * stretch + margin) * scale_;

@@ -26,7 +26,7 @@ struct SceneryTexture {
     SceneryTexture& operator=(const SceneryTexture&) = delete;
     VulkanViewport::State& owner;
     Image image;
-    std::uint32_t slot = 0;
+    std::uint32_t slot = kSceneryTextures; // no descriptor slot until image creation succeeds
     VkExtent2D size{};
     std::vector<VkDeviceSize> levels;  // offsets in `from`, until it is on the card
     std::shared_ptr<SceneryStaging> from;
@@ -35,11 +35,13 @@ struct SceneryTexture {
 
 struct Scenery {
     explicit Scenery(VulkanViewport::State& state) : owner(state) {}
-    ~Scenery() { owner.retire({buffer,accel_storage,{},0,accel}); }
+    ~Scenery() { owner.retire({buffer,accel_storage,{},0,accel,mesh_page,mesh_offset}); }
     Scenery(const Scenery&) = delete;
     Scenery& operator=(const Scenery&) = delete;
     VulkanViewport::State& owner;
     Buffer buffer;
+    std::size_t mesh_page = kNoTexturePage;
+    VkDeviceSize mesh_offset = 0;
     VkDeviceSize positions = 0, indices = 0, bytes = 0;
     std::uint32_t vertex_count = 0, solid = 0;  // the first `solid` indices throw shadows
     std::vector<std::shared_ptr<SceneryTexture>> textures;
@@ -64,6 +66,8 @@ void VulkanViewport::State::free_retired_scenery(bool flush) {
     constexpr std::size_t per_frame = 48;
     std::vector<RetiredScenery> gone;
     const SceneryGuard lock(scenery_mutex);
+    if (scenery_spare.handle && (flush || ++scenery_spare_frames >= 120))
+        destroy(scenery_spare);
     if (flush || scenery_retired.size() <= per_frame) gone.swap(scenery_retired);
     else {
         const auto first = scenery_retired.end()-per_frame;
@@ -72,11 +76,29 @@ void VulkanViewport::State::free_retired_scenery(bool flush) {
     }
     for (auto& item : gone) {
         if (item.accel) vkDestroyAccelerationStructureKHR(device,item.accel,nullptr);
+        // The only mapped retiree is SceneryStaging. Never cache device-local
+        // geometry, a partial allocation, or a large one-off transfer.
+        if (!flush && item.first.mapped && item.first.size && item.first.size <= (16u<<20) &&
+            item.first.size > scenery_spare.size) {
+            std::swap(scenery_spare,item.first);
+            scenery_spare_frames = 0;
+        }
+        if (item.mesh_page != kNoTexturePage) item.first.memory = {};
         destroy(item.first);
         destroy(item.second);
+        if (item.mesh_page != kNoTexturePage) {
+            auto& page = scenery_mesh_pages[item.mesh_page];
+            const auto range = page.occupied.find(item.mesh_offset);
+            scenery_mesh_slack += range->second;
+            page.occupied.erase(range);
+            if (page.occupied.empty()) {
+                scenery_mesh_slack -= kTexturePageBytes;
+                vkFreeMemory(device,page.memory,nullptr);
+                page = {};
+            }
+        }
         if (!item.image.handle) continue;
-        scenery_texture_bytes -= item.image.bytes;
-        vkFreeDescriptorSets(device,scenery_pool,1,&item.image.descriptor);
+        if (item.image.descriptor) vkFreeDescriptorSets(device,scenery_pool,1,&item.image.descriptor);
         vkDestroyImageView(device,item.image.view,nullptr);
         vkDestroyImage(device,item.image.handle,nullptr);
         if (item.image.page == kNoTexturePage) vkFreeMemory(device,item.image.memory,nullptr);
@@ -88,6 +110,8 @@ void VulkanViewport::State::free_retired_scenery(bool flush) {
                 page = {};
             }
         }
+        if (item.slot == kSceneryTextures) continue;
+        scenery_texture_bytes -= item.image.bytes;
         scenery_descriptors[item.slot] = {};
         scenery_free.push_back(item.slot);
     }
@@ -97,10 +121,75 @@ void VulkanViewport::State::release_scenery() {
     scenery_queue.clear();
     free_retired_scenery(true);
     for (const auto& page : scenery_pages) vkFreeMemory(device,page.memory,nullptr);
+    for (const auto& page : scenery_mesh_pages) vkFreeMemory(device,page.memory,nullptr);
     vkDestroyDescriptorPool(device,scenery_pool,nullptr);
 }
 
-// The caller holds scenery_mutex.
+// Lock only the page metadata. A driver allocation can block long enough to
+// stall retirement on the render thread. Recheck after allocating, as a fence
+// or another worker may have made a range available in the meantime.
+// Return the handle by value: the vector may grow as soon as the lock drops.
+static VkDeviceMemory reserve_scenery_memory(VkDevice device, SceneryLock& mutex,
+        std::vector<TexturePage>& pages, VkMemoryRequirements needs, VkMemoryAllocateInfo allocation,
+        std::size_t& index, VkDeviceSize& start, VkDeviceSize* slack = nullptr) {
+    const auto claim = [&]() -> VkDeviceMemory { // caller holds mutex
+        for (std::size_t i = 0; i < pages.size(); ++i) {
+            auto& page = pages[i];
+            if (!page.memory || page.type != allocation.memoryTypeIndex) continue;
+            const auto room = page.first_fit(needs.size,needs.alignment);
+            if (!room) continue;
+            page.occupied.emplace(*room,needs.size);
+            if (slack) *slack -= needs.size;
+            index = i;
+            start = *room;
+            return page.memory;
+        }
+        return {};
+    };
+    if (needs.size <= kTexturePageBytes/2) {
+        {
+            const SceneryGuard lock(mutex);
+            if (const auto memory = claim()) return memory;
+        }
+        allocation.allocationSize = kTexturePageBytes;
+        VkDeviceMemory fresh{};
+        const auto result = vkAllocateMemory(device,&allocation,nullptr,&fresh);
+        if (result == VK_SUCCESS) {
+            VkDeviceMemory existing{};
+            try {
+                const SceneryGuard lock(mutex);
+                existing = claim();
+                if (!existing) {
+                    std::size_t i = 0;
+                    while (i < pages.size() && pages[i].memory) ++i;
+                    if (i == pages.size()) pages.emplace_back();
+                    auto& page = pages[i];
+                    // Finish all potentially throwing operations before publishing.
+                    page.occupied.emplace(0,needs.size);
+                    page.type = allocation.memoryTypeIndex;
+                    page.memory = fresh;
+                    if (slack) *slack += kTexturePageBytes-needs.size;
+                    index = i;
+                    start = 0;
+                    return fresh;
+                }
+            } catch (...) {
+                vkFreeMemory(device,fresh,nullptr);
+                throw;
+            }
+            vkFreeMemory(device,fresh,nullptr);
+            return existing;
+        }
+        // A full page may not fit on a small device. No slot was published.
+        if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_OUT_OF_HOST_MEMORY)
+            check(result,"Allocate distant scenery page");
+    }
+    allocation.allocationSize = needs.size;
+    VkDeviceMemory dedicated{};
+    check(vkAllocateMemory(device,&allocation,nullptr,&dedicated),"Allocate distant scenery memory");
+    return dedicated;
+}
+
 void VulkanViewport::State::make_scenery_image(Image& image, VkExtent2D size, std::uint32_t levels) {
     auto create = info<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
     create.imageType = VK_IMAGE_TYPE_2D;
@@ -110,43 +199,17 @@ void VulkanViewport::State::make_scenery_image(Image& image, VkExtent2D size, st
     create.arrayLayers = 1;
     create.samples = VK_SAMPLE_COUNT_1_BIT;
     create.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
-    check(vkCreateImage(device,&create,nullptr,&image.handle),"Create distant texture");
+    VkImage handle{};
+    check(vkCreateImage(device,&create,nullptr,&handle),"Create distant texture");
+    image.handle = handle;
     VkMemoryRequirements needs{};
     vkGetImageMemoryRequirements(device,image.handle,&needs);
     const auto type = memory_type(needs.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     auto allocation = info<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
     allocation.memoryTypeIndex = type;
-    if (needs.size > kTexturePageBytes/2) {
-        allocation.allocationSize = needs.size;
-        check(vkAllocateMemory(device,&allocation,nullptr,&image.memory),"Allocate distant texture");
-        check(vkBindImageMemory(device,image.handle,image.memory,0),"Bind distant texture");
-    } else {
-        auto at = scenery_pages.size();
-        VkDeviceSize offset = 0;
-        for (std::size_t i = 0; i < scenery_pages.size(); ++i) {
-            const auto& page = scenery_pages[i];
-            if (!page.memory) {
-                if (at == scenery_pages.size()) at = i;
-                continue;
-            }
-            const auto room = page.type == type ? page.first_fit(needs.size,needs.alignment) : std::nullopt;
-            if (!room) continue;
-            at = i;
-            offset = *room;
-            break;
-        }
-        if (at == scenery_pages.size()) scenery_pages.emplace_back();
-        auto& page = scenery_pages[at];
-        if (!page.memory) {
-            allocation.allocationSize = kTexturePageBytes;
-            check(vkAllocateMemory(device,&allocation,nullptr,&page.memory),"Allocate distant texture page");
-            page.type = type;
-        }
-        page.occupied.emplace(offset,needs.size);
-        image.page = at;
-        image.page_offset = offset;
-        check(vkBindImageMemory(device,image.handle,page.memory,offset),"Bind distant texture to its page");
-    }
+    image.memory = reserve_scenery_memory(device,scenery_mutex,scenery_pages,needs,allocation,
+                                          image.page,image.page_offset);
+    check(vkBindImageMemory(device,image.handle,image.memory,image.page_offset),"Bind distant texture");
     image.bytes = needs.size;
     image.mods_levels = levels;
     image.view = make_view(image.handle,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_ASPECT_COLOR_BIT);
@@ -237,6 +300,10 @@ std::shared_ptr<Scenery> VulkanViewport::State::prepare_scenery(const SceneryMod
             staged += level.rgba.size();
         }
     auto staging = std::make_shared<SceneryStaging>(*this);
+    {
+        const SceneryGuard lock(scenery_mutex);
+        if (scenery_spare.size >= staged) std::swap(staging->buffer,scenery_spare);
+    }
     make_buffer(staging->buffer,staged,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     auto* to = static_cast<std::uint8_t*>(staging->buffer.mapped);
     std::memcpy(to,model.vertices.data(),vertex_bytes);
@@ -255,17 +322,19 @@ std::shared_ptr<Scenery> VulkanViewport::State::prepare_scenery(const SceneryMod
     const bool traced = scenery_rays;
     if (traced) create.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT|
                                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-    check(vkCreateBuffer(device,&create,nullptr,&out->buffer.handle),"Create distant district buffer");
+    VkBuffer handle{};
+    check(vkCreateBuffer(device,&create,nullptr,&handle),"Create distant district buffer");
+    out->buffer.handle = handle;
     VkMemoryRequirements needs{};
     vkGetBufferMemoryRequirements(device,out->buffer.handle,&needs);
     auto address = info<VkMemoryAllocateFlagsInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO);
     address.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
     auto allocation = info<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
     allocation.pNext = traced ? &address : nullptr;
-    allocation.allocationSize = needs.size;
     allocation.memoryTypeIndex = memory_type(needs.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    check(vkAllocateMemory(device,&allocation,nullptr,&out->buffer.memory),"Allocate distant district buffer");
-    check(vkBindBufferMemory(device,out->buffer.handle,out->buffer.memory,0),"Bind distant district buffer");
+    out->buffer.memory = reserve_scenery_memory(device,scenery_mutex,scenery_mesh_pages,needs,allocation,
+        out->mesh_page,out->mesh_offset,&scenery_mesh_slack);
+    check(vkBindBufferMemory(device,out->buffer.handle,out->buffer.memory,out->mesh_offset),"Bind distant district buffer");
     out->buffer.size = needs.size;
 
     // Do not hold the frame's retirement lock throughout a whole district's
@@ -285,19 +354,21 @@ std::shared_ptr<Scenery> VulkanViewport::State::prepare_scenery(const SceneryMod
         }
     }
     for (std::size_t i = 0; i < owners.size(); ++i) {
-        const SceneryGuard lock(scenery_mutex);
         auto& texture = *owners[i];
+        make_scenery_image(texture.image,texture.size,static_cast<std::uint32_t>(fresh[i].size()));
+        const SceneryGuard lock(scenery_mutex);
         if (scenery_free.empty()) throw std::runtime_error("Too many distant textures");
         texture.slot = scenery_free.back();
         scenery_free.pop_back();
-        make_scenery_image(texture.image,texture.size,static_cast<std::uint32_t>(fresh[i].size()));
         scenery_texture_bytes += texture.image.bytes;
         texture.from = staging;
         auto sets = info<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
         sets.descriptorPool = scenery_pool;
         sets.descriptorSetCount = 1;
         sets.pSetLayouts = &texture_layout;
-        check(vkAllocateDescriptorSets(device,&sets,&texture.image.descriptor),"Allocate distant texture descriptor");
+        VkDescriptorSet descriptor{};
+        check(vkAllocateDescriptorSets(device,&sets,&descriptor),"Allocate distant texture descriptor");
+        texture.image.descriptor = descriptor;
         const VkDescriptorImageInfo sampled{mods_sampler,texture.image.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto write = info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
         write.dstSet = texture.image.descriptor;
@@ -398,7 +469,15 @@ void VulkanViewport::upload_scenery(const std::shared_ptr<Scenery>& item, bool p
 std::uint32_t VulkanViewport::scenery_texture(const Scenery& item, std::size_t picture) {
     return kSceneryPicture|item.textures.at(picture)->slot;
 }
-std::size_t VulkanViewport::scenery_bytes(const Scenery& item) { return static_cast<std::size_t>(item.bytes+item.accel_storage.size); }
+std::size_t VulkanViewport::scenery_bytes(const Scenery& item) { return static_cast<std::size_t>(item.buffer.size+item.accel_storage.size); }
+std::size_t VulkanViewport::scenery_budget_overhead() const {
+    const SceneryGuard lock(state_->scenery_mutex);
+    // Charge page capacity once, with at most one reusable page of slack.
+    // Rounding holes alone to page multiples could raise usage on eviction.
+    const auto slack = state_->scenery_mesh_slack;
+    const auto unused = slack > kTexturePageBytes ? slack-kTexturePageBytes : 0;
+    return static_cast<std::size_t>(state_->scenery_texture_bytes+unused);
+}
 std::size_t VulkanViewport::scenery_picture_bytes() const {
     const SceneryGuard lock(state_->scenery_mutex);
     return static_cast<std::size_t>(state_->scenery_texture_bytes);

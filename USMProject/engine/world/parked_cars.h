@@ -26,6 +26,7 @@
 #include <optional>
 #include <vector>
 
+#include "format/map_triggers.h"
 #include "world/city_settings.h"
 
 namespace openusm::world {
@@ -49,8 +50,17 @@ struct ParkingSpot {
 [[nodiscard]] bool parking_seen(const std::array<float, 3>& spot, const std::array<float, 3>& hero,
                                 const std::array<float, 3>& facing) noexcept;
 [[nodiscard]] bool parking_left(const std::array<float, 3>& spot, const std::array<float, 3>& hero) noexcept;
+// During arena setup the parked cars are part of the encounter. Only ambient
+// spawns wait for the hero to look away.
+enum class ParkingPass { Ambient, PrepareArena };
+// Wait until the full lot is in parking range. Keep district indices intact
+// so a car placed here owns the same marker as one from the ambient pass.
+[[nodiscard]] std::vector<ParkingSpot> arena_parking(const std::vector<ParkingSpot>& spots,
+                                                      const format::MapTrigger& main, const format::MapTrigger& side,
+                                                      const std::array<float, 3>& hero, const std::array<float, 3>& boss);
 // The marker a car takes now, if any.
 [[nodiscard]] std::optional<std::size_t> parking_spot(const std::vector<ParkingSpot>& spots, const std::array<float, 3>& hero,
-                                                      const std::array<float, 3>& facing) noexcept;
+                                                      const std::array<float, 3>& facing,
+                                                      ParkingPass pass = ParkingPass::Ambient) noexcept;
 
 }  // namespace openusm::world

@@ -3,7 +3,7 @@
     // actor, timer, skip or reward writes. A nonzero course preloads its prior
     // wins. Only the winning mode moves Spider-Man after accepting the offer.
     template <typename Tick, typename Place, typename Shot>
-    void probe_johnny(const Tick& tick, const Place& place, const Shot& shot) {
+    void probe_johnny(const Tick& tick, const Place& place, const Shot& shot, bool check_render) {
         namespace ow = openusm::world;
         namespace st = openusm::world::storm;
         auto& walk = *city;
@@ -79,6 +79,9 @@
         int hero = 0, rival = 0, cuts = 0, placements = 0, frame = 0, last_node = -1;
         bool finish_shot = false, in_cut = false, pictured = false, dialog = false, metered = false;
         bool cut_pose_changed = false, cut_fire = false;
+        bool hero_animated = false, body_fire = false, dialogue_shot = false;
+        std::optional<float> first_height;
+        std::size_t body_quads = 0;
         float first_cut_frame = -1;
         const openusm::format::PcanimPreview* first_cut_clip = nullptr;
         bool flew = false, visible = false, hero_won = false, rival_won = false;
@@ -100,8 +103,28 @@
                 }
                 cut_pose_changed |= torch.actor_presented != first_cut_clip ||
                     std::abs(torch.actor_presented_frame-first_cut_frame) >= 1;
-                for (const auto& fire : roam.torch_fire)
-                    cut_fire |= ow::aeps::live_particles(fire.live) != 0;
+                // Compare local height, so the initial rooftop teleport cannot count as motion.
+                if (walk.igc->time > 0.5f) {
+                    const float height = walk.hero.head[1]-walk.hero.body.position[1];
+                    if (!first_height) first_height = height;
+                    hero_animated |= std::abs(height-*first_height) > 0.001f;
+                }
+                for (const auto& fire : roam.torch_fire) {
+                    if (!ow::aeps::live_particles(fire.live)) continue;
+                    cut_fire = true;
+                    body_fire |= fire.mode == RoamView::TorchFx::Hover;
+                }
+                if (!dialogue_shot && walk.igc->time >= 2.25f) {
+                    shot(label+"-dialogue");
+                    if (check_render) body_quads = storm_aura_drawn;
+#if OPENUSM_REMASTER && defined(OPENUSM_HAS_VULKAN)
+                    if (check_render && options.shaders && drawn_level()) {
+                        std::printf("JOHNNY_LIGHT sources=%zu\n",storm_lights);
+                        if (storm_lights != 2) fail("Missing Storm fire lighting in the dialogue");
+                    }
+#endif
+                    dialogue_shot = true;
+                }
             }
             if (in_cut && !pictured && walk.igc->time>=0.8f) {
                 shot(label+"-cut-"+std::to_string(cuts));
@@ -210,9 +233,11 @@
         const auto errors = open.vm().faults().size();
         std::printf("JOHNNY_CLIP js_flyfd=%d frames=%zu sample=%zu deforms=%d\n",
                     clip_frames!=0,clip_frames,sampled,varied);
-        std::printf("JOHNNY_CUT_PRESENTATION animated=%d fire=%d\n",cut_pose_changed,cut_fire);
+        std::printf("JOHNNY_CUT_PRESENTATION animated=%d fire=%d hero=%d aura=%d quads=%zu\n",
+                    cut_pose_changed,cut_fire,hero_animated,body_fire,body_quads);
         const bool pass = !open.mission() && credit && outcome && flew && !nodes.empty() && visible && varied &&
-                          metered && cuts==2 && errors==faults && cut_pose_changed && cut_fire;
+                          metered && cuts==2 && errors==faults && cut_pose_changed && cut_fire &&
+                          hero_animated && body_fire && (!check_render || body_quads != 0);
         std::printf("JOHNNY_END course=%s mode=%s ticks=%d moves=%d hero=%d rival=%d won=%d lost=%d "
                     "cuts=%d dialog=%d meter=%d flew=%d visible=%d nodes=%zu total=%.0f done=%.0f credit=%d "
                     "ended=%d faults=%zu unbound=%zu pass=%d\n",arg.c_str(),idle ? "idle" : "assisted",frame,

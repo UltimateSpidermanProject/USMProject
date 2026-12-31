@@ -69,6 +69,7 @@ public:
     static bool scenery_resident(const Scenery& item);
     static std::uint32_t scenery_texture(const Scenery& item, std::size_t picture);  // for Draw::diffuse
     static std::size_t scenery_bytes(const Scenery& item);
+    std::size_t scenery_budget_overhead() const; // textures and unused mesh pages
     std::size_t scenery_picture_bytes() const;  // of the textures of all of them
     void set_graphics(unsigned samples, bool vsync);
     // The window changed. render() draws at the size it is given; when that is
@@ -85,6 +86,7 @@ public:
     // HDR10 output: the screen offers it, and whether to use it.
     bool hdr_available() const;
     bool prepare_surface(std::uint32_t width, std::uint32_t height);
+    void prepare_targets(const Enhanced& picture);
     void set_hdr(bool on);
     void set_overlay(const format::DdsImage& image);
     // Small pictures over the overlay (a tip, a question): painted once, they

@@ -1,4 +1,6 @@
 #include "remaster_ui_win32.h"
+#include "cost_span.h"
+#include <cstdio>
 #include "ui_language.h"
 
 #ifndef NOMINMAX
@@ -205,6 +207,7 @@ struct Painter::State {
             : pixels(picture), source(bitmap_of(picture)), brush(source.get(),G::WrapModeClamp) {}
     };
     std::optional<Portrait> chase_hero, chase_target;
+    std::unique_ptr<G::Bitmap> terrain, compass;
 
     State() {
         G::GdiplusStartupInput input;
@@ -230,6 +233,8 @@ struct Painter::State {
         box_bold = false;
     }
     ~State() {
+        terrain.reset();
+        compass.reset();
         chase_hero.reset();
         chase_target.reset();
         fonts.clear();
@@ -463,6 +468,60 @@ struct Painter::State {
     }
 
     // ----- pictures -------------------------------------------------------
+    // A single bitmap per layer, owned by the map painter. Explicit writes
+    // through LockBits invalidate the GDI+ source before any brush uses it.
+    // If allocation or locking fails, let the original bitmap_of path retry.
+    static G::Bitmap* map_source(std::unique_ptr<G::Bitmap>& cached, const Image& image, bool changed) {
+        const CostSpan cost("hud_map_pixels");
+        if (!image.width || !image.height || image.rgba.empty()) {
+            cached.reset();
+            return nullptr;
+        }
+        if (!cached || cached->GetWidth()!=image.width || cached->GetHeight()!=image.height) {
+            cached = std::make_unique<G::Bitmap>(static_cast<INT>(image.width),static_cast<INT>(image.height),PixelFormat32bppPARGB);
+            changed = true;
+        }
+        if (!changed) return cached.get();
+        G::BitmapData data;
+        const G::Rect all(0,0,static_cast<INT>(image.width),static_cast<INT>(image.height));
+        if (cached->LockBits(&all,G::ImageLockModeWrite,PixelFormat32bppPARGB,&data) != G::Ok) {
+            cached.reset();
+            return nullptr;
+        }
+        for (unsigned y = 0; y < image.height; ++y) {
+            const auto* from = image.rgba.data()+static_cast<std::size_t>(y)*image.row_stride;
+            auto* to = static_cast<std::uint8_t*>(data.Scan0)+static_cast<std::ptrdiff_t>(y)*data.Stride;
+            unsigned x = 0;
+#if defined(_M_X64) || defined(__SSE2__)
+            // The map is mostly opaque and the arrow canvas mostly transparent.
+            // Use the scalar premultiply for edges and odd final pixels.
+            for (; x+4 <= image.width; x += 4, from += 16, to += 16) {
+                __m128i pixels;
+                std::memcpy(&pixels,from,16);
+                if ((_mm_movemask_epi8(_mm_cmpeq_epi8(pixels,_mm_set1_epi8(-1)))&0x8888) == 0x8888) {
+                    const auto diff = _mm_and_si128(_mm_xor_si128(pixels,_mm_srli_epi32(pixels,16)),_mm_set1_epi32(255));
+                    pixels = _mm_xor_si128(pixels,_mm_or_si128(diff,_mm_slli_epi32(diff,16)));
+                } else if ((_mm_movemask_epi8(_mm_cmpeq_epi8(pixels,_mm_setzero_si128()))&0x8888) == 0x8888) {
+                    pixels = _mm_setzero_si128();
+                } else {
+                    for (unsigned j=0; j<16; j+=4) premultiply_pixel(to+j,from+j);
+                    continue;
+                }
+                std::memcpy(to,&pixels,16);
+            }
+#endif
+            for (; x < image.width; ++x, from += 4, to += 4) premultiply_pixel(to,from);
+        }
+        if (cached->UnlockBits(&data) != G::Ok) cached.reset();
+        return cached.get();
+    }
+    static void premultiply_pixel(std::uint8_t* to, const std::uint8_t* from) {
+        const unsigned a = from[3];
+        to[0] = static_cast<std::uint8_t>(from[2]*a/255u);
+        to[1] = static_cast<std::uint8_t>(from[1]*a/255u);
+        to[2] = static_cast<std::uint8_t>(from[0]*a/255u);
+        to[3] = static_cast<std::uint8_t>(a);
+    }
     static std::unique_ptr<G::Bitmap> bitmap_of(const Image& image) {
         auto out_bitmap = std::make_unique<G::Bitmap>(static_cast<INT>(image.width),static_cast<INT>(image.height),PixelFormat32bppPARGB);
         G::BitmapData data;
@@ -482,9 +541,10 @@ struct Painter::State {
         out_bitmap->UnlockBits(&data);
         return out_bitmap;
     }
-    void image(const Image& picture, G::RectF to, bool cover, float focus_y = 0.3f, float alpha = 1) {
+    void image(const Image& picture, G::RectF to, bool cover, float focus_y = 0.3f, float alpha = 1,
+               G::Bitmap* cached_source = nullptr) {
         if (!picture.width || !picture.height || picture.rgba.empty()) return;
-        const auto source = bitmap_of(picture);
+        const auto source = cached_source ? nullptr : bitmap_of(picture);
         const auto iw = static_cast<float>(picture.width), ih = static_cast<float>(picture.height);
         G::RectF from(0,0,iw,ih);
         const float k = cover ? std::max(to.Width/iw,to.Height/ih) : std::min(to.Width/iw,to.Height/ih);
@@ -503,11 +563,11 @@ struct Painter::State {
             G::ColorMatrix m = {{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,alpha,0},{0,0,0,0,1}}};
             attributes.SetColorMatrix(&m);
         }
-        g->DrawImage(source.get(),to,from.X,from.Y,from.Width,from.Height,G::UnitPixel,&attributes);
+        g->DrawImage(cached_source ? cached_source : source.get(),to,from.X,from.Y,from.Width,from.Height,G::UnitPixel,&attributes);
     }
     // A picture clipped to an antialiased outline.
     void image_in(const Image& picture, const G::GraphicsPath& outline, const G::RectF& to,
-                  bool mirror = false, std::optional<Portrait>* portrait = nullptr) {
+                  bool mirror = false, std::optional<Portrait>* portrait = nullptr, G::Bitmap* cached_source = nullptr) {
         if (!picture.width || !picture.height || picture.rgba.empty()) return;
         const float sx = to.Width/static_cast<float>(picture.width), sy = to.Height/static_cast<float>(picture.height);
         G::Matrix m(mirror ? -sx : sx,0,0,sy,mirror ? to.X+to.Width : to.X,to.Y);
@@ -523,8 +583,8 @@ struct Painter::State {
                 cached->brush.SetTransform(&m) == G::Ok && g->FillPath(&cached->brush,&outline) == G::Ok) return;
             cached.reset();
         }
-        const auto source = bitmap_of(picture);
-        G::TextureBrush brush(source.get(),G::WrapModeClamp);
+        const auto source = cached_source ? nullptr : bitmap_of(picture);
+        G::TextureBrush brush(cached_source ? cached_source : source.get(),G::WrapModeClamp);
         brush.SetTransform(&m);
         g->FillPath(&brush,&outline);
     }
@@ -1326,19 +1386,49 @@ void Painter::picture(const Image& image, float left, float top, float width, fl
     s.g->Restore(saved);
 }
 
-void Painter::minimap(const Image& map, const Image& marks, std::array<float,2> spread, const std::vector<MiniPin>& pins) {
+void Painter::minimap(const Image& map, const Image& marks, std::array<float,2> spread, const std::vector<MiniPin>& pins,
+                      bool map_changed, bool marks_changed, bool left) {
     auto& s = *s_;
-    const State::Anchor small(s,0,H,kUi);
-    // A slanted plate at the lower left, under the health bar.
-    constexpr float x = kMapX+30, y = kMapY+32, w = 260, h = 186, k = 26;
+    // Move the entire plate, keeping the compass and terrain facing the same way.
+    const State::Anchor small(s,left ? 0.0f : W,H,kUi);
+    constexpr float inset = kMapX+30, y = kMapY+32, w = 260, h = 186, k = 26;
+    const float x = left ? inset : W-inset-w;
     const Points p{{x,y},{x+w-k,y+8},{x+w,y+h-14},{x+10,y+h}};
     const auto outline = State::polygon(p);
-    s.stroke(*outline,kBlack,14,0.9f);
-    s.fill(p,0x10305E);
-    s.image_in(map,*outline,{x,y,w,h});
-    s.stroke(*outline,kCyan,3.5f);
-    s.lines({{{x+w-k-40,y-4},{x+w-k+6,y-2},{x+w-k+10,y+40}},{{x-4,y+h-34},{x,y+h+12},{x+48,y+h+10}}},kCyan,4,0.8f);
-    s.image(marks,{x-w*spread[0],y-h*spread[1],w*(1+2*spread[0]),h*(1+2*spread[1])},false);
+    const auto compose = [&](G::Bitmap* terrain, G::Bitmap* compass) {
+        s.stroke(*outline,kBlack,14,0.9f);
+        s.fill(p,0x10305E);
+        {
+            const CostSpan cost("hud_map_base");
+            s.image_in(map,*outline,{x,y,w,h},false,nullptr,terrain);
+        }
+        s.stroke(*outline,kCyan,3.5f);
+        s.lines({{{x+w-k-40,y-4},{x+w-k+6,y-2},{x+w-k+10,y+40}},{{x-4,y+h-34},{x,y+h+12},{x+48,y+h+10}}},kCyan,4,0.8f);
+        const CostSpan cost("hud_compass");
+        s.image(marks,{x-w*spread[0],y-h*spread[1],w*(1+2*spread[0]),h*(1+2*spread[1])},false,0.3f,1,compass);
+    };
+    // Pixels behind the markers are still drawn every time in exactly
+    // the original order. Only the conversion of the input layers is cached.
+    auto* terrain = State::map_source(s.terrain,map,map_changed);
+    auto* compass = State::map_source(s.compass,marks,marks_changed);
+    static const bool verify = [] {
+        wchar_t v[2]{};
+        return GetEnvironmentVariableW(L"USMPROJECT_VERIFY_MAP_CARD",v,2) == 1 && v[0] == L'1';
+    }();
+    if (verify) {
+        s.g->Flush(G::FlushIntentionSync);
+        auto start = s.pixels;
+        compose(terrain,compass);
+        s.g->Flush(G::FlushIntentionSync);
+        // Keep the storage address backing the GDI+ target stable.
+        std::swap_ranges(start.begin(),start.end(),s.pixels.begin());
+        compose(nullptr,nullptr);
+        s.g->Flush(G::FlushIntentionSync);
+        if (s.pixels != start) throw std::runtime_error("Minimap card differs from uncached GDI+ output");
+        static unsigned matched = 0;
+        if (++matched == 1 || matched%100 == 0) std::printf("MINIMAP_CARD_MATCH pass=%u\n",matched);
+    } else compose(terrain,compass);
+    const CostSpan pins_cost("hud_pins");
     for (const auto& mark : pins) {  // the furthest first
         const float px = x+w*mark.x, py = y+h*mark.y, foot = y+h*mark.foot;
         const bool hero = mark.pin == Pin::Hero || mark.pin == Pin::Venom;
@@ -1466,12 +1556,13 @@ void Painter::hud(const Hud& v, bool draw_chase) {
     }
     if (!v.subtitle.empty()) {
         const State::Anchor small(s,W/2,H,kPage);
-        const float last = v.retail_map > 0 ? W/2+(v.retail_map-W/2)/kPage-100 : W;
-        auto rows = s.wrap(v.subtitle,36,std::min(1300.0f,last-130));
+        const float space = v.map_space > 0 ? W/2+(v.map_space-W/2)/kPage-100 : W;
+        auto rows = s.wrap(v.subtitle,36,std::min(1300.0f,space-130));
         const float h = 28+46*static_cast<float>(rows.size()), y = 1010-h;
         float w = 0;
         for (const auto& row : rows) w = std::max(w,s.line_width(row,36,500,true));
-        const float middle = std::min(W/2,last-w/2);
+        const float shift = std::max(0.0f,W/2+w/2-space);
+        const float middle = W/2+(v.map_left ? shift : -shift);
         s.ramp_x(middle-w/2-90,y,w+180,h,{{0,kDeep,0},{0.12f,kDeep,0.84f},{0.88f,kDeep,0.84f},{1,kDeep,0}});
         for (std::size_t i = 0; i < rows.size(); ++i)
             s.draw_line(middle,y+46+46*static_cast<float>(i),rows[i],36,{kIce,500,At::Middle});

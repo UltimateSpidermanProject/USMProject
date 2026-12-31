@@ -10,7 +10,8 @@
     std::array<float,2> remaster_spread{};
     std::vector<openusm::remaster::MiniPin> remaster_pins, remaster_pins_drawn;  // remaster_map.inl
     std::wstring remaster_hud_key, remaster_front_key;
-    bool remaster_map_dirty = false;
+    bool remaster_map_dirty = false, remaster_marks_dirty = false;
+    std::array<float,2> remaster_spread_drawn{};
     std::vector<openusm::remaster::Zone> remaster_zones;
     std::map<std::string,RmImage> remaster_pictures;  // gallery pictures by panel quad
     openusm::remaster::Painter::Skyline menu_skyline;
@@ -76,9 +77,11 @@
     // The HUD canvas is kept between frames: it is almost always empty.
     HudCanvas& remaster_canvas() {
         const float scale = remaster_hud_scale();
-        if (!remaster_hud_canvas || remaster_hud_canvas->scale() != scale) {
+        // A classic map or objective keeps its screen-edge inset even in a mixed HUD.
+        const unsigned columns = ui_new(Part::Minimap) && ui_new(Part::Messages) ? HudCanvas::width : gameplay_hud_width();
+        if (!remaster_hud_canvas || remaster_hud_canvas->scale() != scale || remaster_hud_canvas->layout_width() != columns) {
             remaster_hud_canvas.reset();
-            remaster_hud_canvas.emplace(HudCanvas::width,scale);
+            remaster_hud_canvas.emplace(columns,scale);
         } else if (remaster_canvas_used) {
             auto& pixels = remaster_hud_canvas->pixels();
             std::fill(pixels.rgba.begin(),pixels.rgba.end(),std::uint8_t{0});
@@ -376,6 +379,8 @@
         auto& walk = *city;
         auto& sink = remaster_sink;
         sink.start(now);
+        sink.map_left = minimap_left();
+        sink.view.map_left = sink.map_left;
         sink.venom = walk.venom;
         const bool pad = remaster_controller();
         sink.buttons.clear();
@@ -426,11 +431,11 @@
         canvas.over = &marks;
         std::vector<HudCanvas::MapMark> told;
         canvas.map_marks = &told;
-        const auto tiles = draw_hud_minimap(canvas,walk,yaw,pitch,std::nullopt,minimap_cache,ui_art.map_art_generation);
+        const auto tiles = draw_hud_minimap(canvas,walk,yaw,pitch,std::nullopt,false,minimap_cache,ui_art.map_art_generation);
         canvas.map_marks = nullptr;
         remaster_pins = remaster_mini_pins(told,{v[0].x,v[0].y,v[3].x,v[3].y});
         remaster_map_dirty |= remaster_crop_into(remaster_map,canvas.finish(),v[0].x*scale,v[0].y*scale,v[3].x*scale,v[3].y*scale);
-        remaster_map_dirty |= remaster_crop_into(remaster_marks,marks.finish(),minimap_crop.left*scale,minimap_crop.top*scale,
+        remaster_marks_dirty |= remaster_crop_into(remaster_marks,marks.finish(),minimap_crop.left*scale,minimap_crop.top*scale,
                                                   minimap_crop.right*scale,minimap_crop.bottom*scale);
         static const bool verify = std::getenv("USMPROJECT_VERIFY_MINIMAP") != nullptr;
         if ((verify || (options.interfaces_test && compared_minimaps < 3)) && minimap_cache && tiles) {
@@ -451,17 +456,26 @@
         }
         remaster_spread = {past/(v[3].x-v[0].x),past/(v[3].y-v[0].y)};
         remaster_map_shown = !remaster_map.rgba.empty();
+        if (remaster_map_shown) {
+            using P = openusm::remaster::Painter;
+            remaster_beside_map(960-P::kMapX-P::kMapWidth);
+        }
         return tiles;
     }
-    // Where the retail minimap starts, for the new texts beside it: a share of
-    // the window for the cards, the painter's 1920x1080 for the words.
+    // The inner edge of either design, measured from the centre of the picture.
+    // Tips use window shares and subtitles use the painter's 1920x1080 layout.
+    void remaster_beside_map(float from_centre) {
+        const auto w = static_cast<float>(std::max(1u,width)), h = static_cast<float>(std::max(1u,height));
+        remaster_sink.map_space = 0.5f+from_centre*std::min(w/1920,h/1080)/w;
+        remaster_sink.view.map_space = 960+from_centre;
+    }
     void remaster_beside_map() {
         const auto* hole = city->minimap_frame.find("map_frame_map_placeholder");
         if (!hole || hole->sections.empty()) return;
-        const float from = (hole->sections.front().vertices[0].x-14)/HudCanvas::width-0.5f, wide = hud_display_size()[0];
+        const float inset = HudCanvas::width-hole->sections.front().vertices[0].x+14;
         const auto w = static_cast<float>(std::max(1u,width)), h = static_cast<float>(std::max(1u,height));
-        remaster_sink.retail_map = 0.5f+from*wide/w;
-        remaster_sink.view.retail_map = 960+from*wide/std::min(w/1920,h/1080);
+        const float from = 0.5f-inset/static_cast<float>(gameplay_hud_width());
+        remaster_beside_map(from*gameplay_hud_size()[0]/std::min(w/1920,h/1080));
     }
     struct RemasterKey {
         std::wstring s;
@@ -492,7 +506,7 @@
         // The words over the game: repainted only when one of them changes.
         RemasterKey key;
         page_view.room_for_boss |= page_view.boss.has_value();
-        key.add(static_cast<int>(page_view.room_for_boss)).add(page_view.retail_above).add(page_view.retail_map);
+        key.add(static_cast<int>(page_view.room_for_boss)).add(page_view.retail_above).add(page_view.map_space).add(page_view.map_left);
         if (page_view.objective) key.add(page_view.objective->title).add(page_view.objective->body).add(page_view.objective->extra);
         key.add(L"|");
         if (page_view.chase) key.add(L"chase");
@@ -515,8 +529,13 @@
                 words.hero.reset();
                 words.boss.reset();
                 words.third.reset();
-                paint.hud(words,false);
-                upload_overlay(paint.finish());
+                {
+                    const CostSpan draw("hud_draw_words");
+                    paint.hud(words,false);
+                }
+                const auto& painted = paint.finish();
+                const CostSpan transfer("hud_upload_words");
+                upload_overlay(painted);
             }
             remaster_hud_key = key.s;
             remaster_hud_up = true;
@@ -525,7 +544,7 @@
         cards[kWidgetCard].want = !canvas.idle();
         if (cards[kWidgetCard].want) {
             remaster_canvas_used = true;
-            const auto size = fit_display(static_cast<float>(HudCanvas::width)/HudCanvas::height);
+            const auto size = canvas.layout_width() == HudCanvas::width ? hud_display_size() : gameplay_hud_size();
             remaster_place_card(kWidgetCard,canvas.finish(),(static_cast<float>(width)-size[0])/2,(static_cast<float>(height)-size[1])/2,size[0],size[1]);
         }
         using P = rm::Painter;
@@ -563,13 +582,17 @@
         }
         auto& map = cards[kMapCard];
         map.want = remaster_map_shown;
-        const auto size_key = std::to_wstring(width)+L"x"+std::to_wstring(height);
-        if (remaster_map_shown && (map.key != size_key || remaster_map_dirty || !(remaster_pins == remaster_pins_drawn))) {
-            map.key = size_key;
-            remaster_map_dirty = false;
+        const auto map_key = std::to_wstring(width)+L"x"+std::to_wstring(height)+(page_view.map_left ? L"L" : L"R");
+        if (remaster_map_shown && (map.key != map_key || remaster_map_dirty || remaster_marks_dirty ||
+                                   remaster_spread != remaster_spread_drawn || !(remaster_pins == remaster_pins_drawn))) {
+            const float x = page_view.map_left ? P::kMapX : 1920-P::kMapX-P::kMapWidth;
+            static_cast<void>(remaster_draw_card(kMapCard,{x,P::kMapY,P::kMapWidth,P::kMapHeight},[&](P& p) {
+                p.minimap(remaster_map,remaster_marks,remaster_spread,remaster_pins,remaster_map_dirty,remaster_marks_dirty,page_view.map_left);
+            }));
+            map.key = map_key;
+            remaster_map_dirty = remaster_marks_dirty = false;
+            remaster_spread_drawn = remaster_spread;
             remaster_pins_drawn = remaster_pins;
-            static_cast<void>(remaster_draw_card(kMapCard,{P::kMapX,P::kMapY,P::kMapWidth,P::kMapHeight},
-                                                 [&](P& p) { p.minimap(remaster_map,remaster_marks,remaster_spread,remaster_pins); }));
         }
         remaster_live(page_view.tip);
         // An answered box waits one more step for its script: it is already gone here.
@@ -694,7 +717,7 @@
         case FrontAction::Msaa: case FrontAction::Vsync: case FrontAction::FpsLimit: case FrontAction::ShowFps:
         case FrontAction::Resolution: case FrontAction::WindowMode: case FrontAction::ResourceDisplay: return 4;
         case FrontAction::RemasterUi: case FrontAction::InterfacePart: case FrontAction::InterfacesDefault:
-        case FrontAction::Subtitles: case FrontAction::EnemyMarks: return kInterfacesGroup;
+        case FrontAction::MinimapSide: case FrontAction::Subtitles: case FrontAction::EnemyMarks: return kInterfacesGroup;
         case FrontAction::Language: case FrontAction::UnlockAll: case FrontAction::SwingLimit: return 6;
         default: return 3;
         }
@@ -805,6 +828,7 @@
         case FrontAction::Msaa: return L"*Suaviza los bordes*. M\u00e1s muestras exigen m\u00e1s a la tarjeta gr\u00e1fica.";
         case FrontAction::Vsync: return L"Sincroniza con el monitor y *evita cortes* en la imagen.";
         case FrontAction::FpsLimit: return L"Un l\u00edmite da un *ritmo estable* y gasta menos energ\u00eda.";
+        case FrontAction::MinimapSide: return L"Elige la *esquina inferior* del minimapa sin cambiar su diseño.";
         case FrontAction::Subtitles: return L"El *texto de los di\u00e1logos* en el juego, las escenas y los v\u00eddeos.";
         case FrontAction::ShowFps: return L"Muestra los *FPS* en la esquina superior derecha.";
         case FrontAction::Resolution: return L"De *800x600 a 4K*. M\u00e1s resoluci\u00f3n se ve *m\u00e1s n\u00edtida* y exige m\u00e1s a la tarjeta gr\u00e1fica.";
@@ -2083,9 +2107,11 @@
         const auto yes = [&](bool on) { return frontend->text(on ? 238 : 239); };
         std::vector<FrontRow> rows{{std::string("TODAS LAS INTERFACES   ")+(shown.all() ? "NUEVAS" : shown.any() ? "PERSONALIZADO" : "ORIGINALES"),
                                     FrontAction::RemasterUi}};
-        for (std::size_t i = 0; i < openusm::remaster::kParts.size(); ++i)
+        for (std::size_t i = 0; i < openusm::remaster::kParts.size(); ++i) {
             rows.push_back({std::string(openusm::remaster::kParts[i].name)+"   "+(shown.on(static_cast<Part>(i)) ? "NUEVA" : "ORIGINAL"),
                             FrontAction::InterfacePart,i});
+            if (static_cast<Part>(i) == Part::Minimap) rows.push_back(minimap_side_row());
+        }
         rows.push_back({"SUBT" "\xCD" "TULOS   "+yes(options.subtitles),FrontAction::Subtitles});
         rows.push_back({"INDICADORES DE ENEMIGOS   "+yes(options.enemy_marks),FrontAction::EnemyMarks});
         rows.push_back({"VALORES DE F" "\xC1" "BRICA",FrontAction::InterfacesDefault});
@@ -2099,6 +2125,7 @@
         if (row.action == FrontAction::InterfacesDefault) {
             next = {};
             options.subtitles = options.enemy_marks = true;
+            set_minimap_left(true);
         } else if (row.action == FrontAction::InterfacePart) {
             const auto part = static_cast<Part>(row.value);
             next.set(part,!next.on(part));
@@ -2258,6 +2285,7 @@
                 rows += front_rows().size();
                 if (i == 1) verify_camera_inversion();
                 if (i == 2) verify_mouse_slider(prefix,frame);
+                if (frontend->page == FrontPage::Interfaces) verify_minimap_side(prefix,frame);
                 if (frontend->page == FrontPage::Game) verify_swing_limit(prefix,frame);
                 if (i == 3) { front_key(VK_DOWN); front_key(VK_DOWN); }
                 frame(prefix+L"options-"+std::to_wstring(i));

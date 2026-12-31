@@ -293,20 +293,39 @@
     }
     // The page under it all depends on the window alone. It is the one large
     // picture here, so it is painted when the city starts, not when M is pressed.
+#ifdef OPENUSM_HAS_VULKAN
+    std::wstring remaster_map_page_key() const {
+        return std::to_wstring(width)+L"x"+std::to_wstring(height);
+    }
+    void stage_map_page(CityLoad::MapPage& page) {
+        const auto start = std::chrono::steady_clock::now();
+        page.join();
+        const auto wait_ms = ms_since(start);
+        if (ui_new(Part::Map) && page.w == width && page.h == height &&
+            page.assets == openusm::mods::snapshot() && page.language == openusm::ui::language() &&
+            !page.image.rgba.empty() && rmap.panels[RemasterMap::kPage].key != remaster_map_page_key()) {
+            const auto upload = std::chrono::steady_clock::now();
+            install_map_page(page.image,page.zones);
+            std::printf("FRONT_MAP_STAGED size=%ux%u worker_ms=%.3f wait_ms=%.3f stamp_ms=%.3f\n",
+                        page.w,page.h,page.paint_ms,wait_ms,ms_since(upload));
+        }
+    }
+    void install_map_page(const openusm::remaster::Image& image,
+                          const std::vector<openusm::remaster::Zone>& zones) {
+        auto& kept = rmap.panels[RemasterMap::kPage];
+        vulkan_view->set_stamp(RemasterMap::kPage,image);
+        kept.zones = zones;
+        kept.share = {0.5f,0.5f,1,1};
+        kept.key = remaster_map_page_key();
+    }
+#endif
     void remaster_map_page() {
 #ifdef OPENUSM_HAS_VULKAN
-        auto& kept = rmap.panels[RemasterMap::kPage];
-        const auto size = std::to_wstring(width)+L"x"+std::to_wstring(height);
-        if (kept.key == size) return;
-        kept.key = size;
+        if (rmap.panels[RemasterMap::kPage].key == remaster_map_page_key()) return;
+        const CostSpan cost("zoom_page");
         if (!rmap.paint) rmap.paint = std::make_unique<openusm::remaster::Painter>();
-        openusm::remaster::Map page;
-        page.title = L"Mapa de Nueva York";
-        rmap.paint->begin(width,height);
-        rmap.paint->map(page);
-        kept.zones = rmap.paint->zones();
-        kept.share = {0.5f,0.5f,1,1};
-        vulkan_view->set_stamp(RemasterMap::kPage,rmap.paint->finish());
+        const auto& image = CityLoad::draw_map_page(*rmap.paint,width,height);
+        install_map_page(image,rmap.paint->zones());
 #endif
     }
     void remaster_map_frame() {
@@ -449,6 +468,9 @@
         // ----- panels -----
         const float in_ = rmap.shown, late = 1-in_, ease = 1-late*late*late;
         remaster_map_page();
+        // When the loader supplied the page the first actual panel is
+        // the first use of the game thread's GDI+ painter.
+        if (!rmap.paint) rmap.paint = std::make_unique<openusm::remaster::Painter>();
         remaster_map_panel(RemasterMap::kHints,P::kMapHints,RemasterKey{}.add(page.hints),[&](P& p) { p.map_hints(page); });
         {
             RemasterKey k;

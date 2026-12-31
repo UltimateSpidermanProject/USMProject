@@ -129,6 +129,7 @@
         expect(frontend->page == FrontPage::Main,"start did not open the main menu");
         // The row for all of them, and the factory values.
         open_page(false);
+        verify_minimap_side(L"",shot);
         const auto everything = [&](WPARAM key, unsigned wanted) {
             pick(FrontAction::RemasterUi);
             front_key(key);
@@ -146,10 +147,11 @@
         shot(L"opciones-personalizado");
         everything(VK_RETURN,all);
         options.subtitles = false;
+        set_minimap_left(false);
         set(bit(Part::Hero));
         pick(FrontAction::InterfacesDefault);
         front_key(VK_RETURN);
-        expect(options.interfaces.all() && options.subtitles && options.enemy_marks,"the factory values did not come back");
+        expect(options.interfaces.all() && options.subtitles && options.enemy_marks && minimap_left(),"the factory values did not come back");
         const auto spoken = options.language;
         for (std::size_t i = 0; i < kLanguageNames.size(); ++i) {
             choose_language(static_cast<openusm::world::GameLanguage>(i));
@@ -307,6 +309,15 @@
             objective[0] += 25.0f;
             const auto saved_target = std::exchange(walk.roam->target,objective);
             still(mix.name+L"-4juego");
+            if (mix.full || !options.interfaces.on(Part::Minimap) || !options.interfaces.on(Part::Messages)) {
+                const bool side = minimap_left();
+                set_minimap_left(!side);
+                still(mix.name+L"-4opposite");
+                if (ui_new(Part::Minimap)) expect((cards[kMapCard].share[0] < 0.5f) != side,"minimap did not change sides");
+                else if (ui_hud()) expect(cards[kWidgetCard].want && cards[kWidgetCard].share[2] > 0.99f,
+                                          "the classic minimap lost its screen-edge inset");
+                set_minimap_left(side);
+            }
             expect(s01_arrow_drawn,"the navigation arrow is missing from the HUD");
             walk.roam->target = saved_target;
             const auto& told = remaster_sink.view;

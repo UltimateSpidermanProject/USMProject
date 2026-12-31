@@ -98,6 +98,16 @@
                                       VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ticks[count-1] >= ticks[0]) {
                 elapsed = static_cast<double>(ticks[count-1]-ticks[0])*tick_ms;
                 if (report) {
+                    if (elapsed >= 16.667 && g_cost_parts) {
+                        // Timestamps describe the last submitted frame. Keep
+                        // individual panels separate from their 120-frame mean.
+                        std::printf("TEST_GPU_LONG views=%zu total=%.2f",views.size(),elapsed);
+                        for (std::size_t i = 1; i < count; ++i) {
+                            const auto ms = static_cast<double>(ticks[i]-ticks[i-1])*tick_ms;
+                            if (ms >= 0.25) std::printf(" %s=%.2f",stamp_names[i],ms);
+                        }
+                        std::printf("\n");
+                    }
                     for (std::size_t i = 1; i < count; ++i)
                         stamp_sum[stamp_names[i]] += static_cast<double>(ticks[i]-ticks[i-1])*tick_ms;
                     stamp_sum["~total"] += elapsed;
@@ -1036,6 +1046,8 @@
         const auto gpu_ms = read_stamps(e.automatic_scale || captured);
         if (captured) *captured=gpu_ms;
         s.frame_timing_probe.other("read_stamps");
+        // Timings from the previous output resolution don't describe this one.
+        if (full.width != s.extent.width || full.height != s.extent.height) frame_budget = {};
         resize(frame_budget.scale(e,gpu_ms),e);
         s.frame_timing_probe.other("resize");
         views.clear();

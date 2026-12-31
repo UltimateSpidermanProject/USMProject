@@ -54,6 +54,23 @@ public:
     [[nodiscard]] float scale() const noexcept { return scale_; }
     [[nodiscard]] CanvasClip full_bounds() const noexcept;
 
+    // Keep the 640-unit panel and its clips together while drawing at a screen edge.
+    enum class Edge { Left, Right };
+    class ScopedAnchor {
+    public:
+        ScopedAnchor(Canvas& canvas, Edge edge, float dx = 0) : canvas_(canvas), saved_(canvas.origin_x_) {
+            canvas_.origin_x_ = dx + (edge == Edge::Left ? 0.0f : static_cast<float>(canvas.layout_width_ - kLayoutWidth));
+        }
+        ScopedAnchor(const ScopedAnchor&) = delete;
+        ScopedAnchor& operator=(const ScopedAnchor&) = delete;
+        ~ScopedAnchor() { canvas_.origin_x_ = saved_; }
+    private:
+        Canvas& canvas_;
+        float saved_;
+    };
+    // Direct pixel writers (the terrain minimap) need the same origin as the quads.
+    [[nodiscard]] float origin_x() const noexcept { return layout_stretch_ ? 0.0f : origin_x_; }
+
     // Nothing is waiting to be drawn (before the first finish / pixels).
     [[nodiscard]] bool idle() const noexcept { return pending_.empty(); }
     // Rasterizes pending triangles and returns the composed image.
@@ -105,6 +122,7 @@ private:
     Image image_;
     std::vector<Prepared> pending_;
     unsigned workers_ = 0;
+    float origin_x_ = static_cast<float>(side_margin);
     bool layout_stretch_ = false;
     bool detailed_art_sampling_ = false;
 

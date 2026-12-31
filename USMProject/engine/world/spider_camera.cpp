@@ -352,6 +352,33 @@ void SpiderCamera::shake(float dt, Frame& f) {
     f.eye = steady_eye_;
     f.forward = steady_forward_;
     still(dt, f);
+    // Viewer safeguard for a script-followed mount. The stick's regular
+    // 1.3*r orbit can be inside the armour. Back up on the same sight line
+    // before storing the steady eye, so releasing the stick or dismounting
+    // carries on from this view. Keep world collision and the scripted aim.
+    if (input_->rider && !fixed_) {
+        const Point dir = unit(f.forward);
+        const auto margin = [&](const Point& center, float radius) {
+            const Point offset = center-f.eye;
+            const float depth = dot(offset,dir);
+            const float side = length(offset-dir*depth);
+            // The narrower half angle is vertical. The silhouette fits if
+            // depth * sin(angle) - side * cos(angle) >= radius.
+            return side*kRetailAspect+radius*std::sqrt(1+kRetailAspect*kRetailAspect)-depth;
+        };
+        const auto& rider = *input_->rider;
+        const Point boss = input_->visual_center-f.eye;
+        const float depth = dot(boss,dir);
+        const float clearance = input_->visual_radius-depth;
+        const float cover = std::max(margin(input_->visual_center,target_.radius),
+                                     margin(rider.position,rider.visual_radius));
+        const float retreat = std::min(target_.max_look-depth,std::max(clearance,cover*(1-mix_.fast)));
+        if (retreat > 0.01f) {
+            Point back{};
+            pull_from_hit(back,f.eye,f.eye-dir*retreat,CastFilter::All);
+            if (dot(f.eye-back,dir) > 0) f.eye = back;
+        }
+    }
     steady_eye_ = f.eye;
     steady_forward_ = f.forward;
     const auto add = [&f](const Point& v, const Point& from) {

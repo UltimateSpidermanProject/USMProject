@@ -547,6 +547,7 @@ struct VulkanViewport::State::Enhanced {
             for (std::size_t i = bloom_levels; i < kBloom; ++i) s.destroy(bloom[i].image);
         }
         history_valid = false;
+        usm_report::line("Remaster: internal=%ux%u output=%ux%u",size.width,size.height,full.width,full.height);
         std::printf("VULKAN_ENHANCED size=%ux%u full=%ux%u rays=%d\n",size.width,size.height,full.width,full.height,rays);
     }
     void release_frame_targets() {

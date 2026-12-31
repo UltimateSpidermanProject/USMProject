@@ -215,7 +215,10 @@
                     pose.dim = 0.60f;
                 } else if (i == kTipCard) {
                     pose.y += (1-ease)*0.075f-remaster_tip_lift;
-                    if (remaster_sink.retail_map > 0) pose.x = std::max(0.005f,std::min(pose.x,remaster_sink.retail_map-pose.w-0.005f));
+                    if (const float space = remaster_sink.map_space; space > 0) {
+                        const float limit = std::max(0.005f,space-pose.w-0.005f);
+                        pose.x = remaster_sink.map_left ? std::max(pose.x,1-pose.w-limit) : std::min(pose.x,limit);
+                    }
                     grow = 0.94f+0.06f*ease;
                 } else if (i == kHeroCard || i == kThirdCard) pose.x -= (1-ease)*0.05f;
                 else if (i == kBossCard) pose.x += (1-ease)*0.05f;

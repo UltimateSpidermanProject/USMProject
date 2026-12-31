@@ -449,6 +449,17 @@ OPENUSM_TEST(CityLife, spare_cars_park_near_him_and_out_of_his_sight) {
     CHECK_TRUE(parking_left({95, 1, 0}, hero));
 }
 
+OPENUSM_TEST(CityLife, arena_parking_still_obeys_occupancy_and_range) {
+    const std::array<float, 3> hero{0, 0, 0}, north{0, 0, 1};
+    std::vector<ParkingSpot> spots{{{0, 1, 10}, 0, true}, {{0, 1, 20}}, {{0, 1, 90}}};
+    CHECK_FALSE(parking_spot(spots, hero, north).has_value());
+    CHECK_EQ(parking_spot(spots, hero, north, ParkingPass::PrepareArena).value_or(9), std::size_t{1});
+    spots[1].taken = true;
+    CHECK_FALSE(parking_spot(spots, hero, north, ParkingPass::PrepareArena).has_value());
+    spots[0].taken = false;  // a car has been lifted during the fight
+    CHECK_FALSE(parking_spot(spots, hero, north).has_value());
+}
+
 // add_civilian_info(_entity): the crowd flees from a point or from someone.
 OPENUSM_TEST(CityLife, scripts_tell_the_crowd_where_to_flee) {
     MissionWorld world;

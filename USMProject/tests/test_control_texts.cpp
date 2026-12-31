@@ -32,6 +32,7 @@ OPENUSM_TEST(ControlTexts, a_gamepad_keeps_its_sticks) {
 OPENUSM_TEST(ControlTexts, the_map_text_follows_the_map) {
     const std::string text = "IN THE LOWER RIGHT CORNER OF THE SCREEN IS THE MINI-MAP!";
     CHECK_EQ(control_texts(text), text);
+    CHECK_EQ(control_texts("CANTO INFERIOR DIREITO", {true, true}), std::string("CANTO INFERIOR ESQUERDO"));
     CHECK_EQ(control_texts(text, {false, true}), std::string("IN THE LOWER LEFT CORNER OF THE SCREEN IS THE MINI-MAP!"));
 }
 

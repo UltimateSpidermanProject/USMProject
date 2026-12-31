@@ -75,12 +75,11 @@
     }
     float picture_scale() const {
         if (options.picture_scale) return static_cast<float>(std::clamp(options.picture_scale,50u,100u))/100.0f;
-        // Automatic: as many pixels as a mid-range card lights in a 60 Hz frame.
-        const float window_pixels = std::max(1.0f,static_cast<float>(width)*static_cast<float>(height));
+        // This is the ceiling for DynamicFrameBudget, not a fixed GPU budget.
+        // Uncapped Auto can return to native after a demanding scene.
         const auto target = options.resources[resource_settings::AutoHeight];
-        if (target && height) return std::clamp(static_cast<float>(target)/static_cast<float>(height),0.5f,1.0f);
-        const float budget = picture_level() > 1 ? 1.55e6f : 1.8e6f;
-        return std::clamp(std::sqrt(budget/window_pixels),0.5f,1.0f);
+        if (!target || !height) return 1.0f;
+        return std::clamp(static_cast<float>(target)/static_cast<float>(height),0.5f,1.0f);
     }
 
     static bool light_has(std::string_view text, std::initializer_list<std::string_view> words) {
@@ -379,6 +378,39 @@
         out.solid = &light_solid;
         out.revision = light_revision;
     }
+    // Two short-range sources follow the burning joints, independent of the
+    // street lamps and the number of particles or camera panels on screen.
+    std::size_t storm_lights = 0;
+    void light_storm(openusm::render::Enhanced& out) const {
+        if (!city->roam || !city->roam->torch || !city->roam->torch->shown) return;
+        const auto& torch = *city->roam->torch;
+        if (torch.part >= scene.parts.size() || !scene.parts[torch.part].visible) return;
+        Vec sum[2]{};
+        unsigned count[2]{};
+        for (const auto& fire : city->roam->torch_fire) {
+            if (!openusm::world::aeps::live_particles(fire.live)) continue;
+            const int group = fire.mode == RoamView::TorchFx::Always ? 0 : 1;
+            const auto& p = fire.live.origin;
+            sum[group][0] += p.x;
+            sum[group][1] += p.y;
+            sum[group][2] += p.z;
+            ++count[group];
+        }
+        // Use the actor clock so pausing freezes the flicker in every view.
+        const float time = torch.actor_elapsed;
+        const float intensity = 1.0f + 0.045f*std::sin(13.0f*time) + 0.025f*std::sin(23.0f*time);
+        for (int group = 0; group < 2; ++group) {
+            if (!count[group]) continue;
+            // Place the light just outside the skin so the face and suit
+            // receive it even with ray-traced occlusion.
+            Vec at{};
+            for (int i = 0; i < 3; ++i)
+                at[i] = sum[group][i]/count[group] + torch.presented_forward[i]*(group ? 0.34f : 0.46f);
+            at[1] += group ? -0.30f : 0.12f;
+            const float power = intensity*(group ? 1.2f : 1.9f);
+            out.lights.push_back({at, group ? 5.0f : 8.0f, {power,0.32f*power,0.045f*power}});
+        }
+    }
     // Lamps near the camera: the game's own light entities.
     void light_nearby(openusm::render::Enhanced& out, const Vec& eye, float strength,
                       std::optional<std::size_t> room) {
@@ -427,12 +459,26 @@
             if (left > 0) out.lights.push_back(lamp);
         }
     }
+    void light_target_options(openusm::render::Enhanced& out) const {
+        out.scale = picture_scale();
+        out.volumetric_fog = options.resources[resource_settings::VolumetricFog] != 0;
+        out.shadow_blur = options.resources[resource_settings::ShadowBlur] != 0;
+        out.full_bloom = options.resources[resource_settings::FullBloom] != 0;
+    }
+    void prepare_city_targets() {
+        if (!picture_level() || !options.shaders || !textured || wire || options.hidden) return;
+        openusm::render::Enhanced picture{};
+        light_target_options(picture);
+        vulkan_view->prepare_targets(picture);
+    }
+
     // After the frame is assembled, before it is drawn.
     template<class Regions>
     void light_frame(openusm::render::Frame& frame, std::size_t shadow_first, std::size_t shadow_last,
                      const Regions& regions) {
         using openusm::render::Pass;
         using openusm::render::Surface;
+        storm_lights = 0;
         const auto level = picture_level();
         if (!level || !city || !options.shaders || !textured || wire || frame.draws.empty()) return;
         // Comic pages are laid out by the original path, which draws the bodies in this same light.
@@ -445,10 +491,7 @@
             out.level = remaster_world ? 1u : level;
         }
         out.rim = body_rim(kRimRemaster);
-        out.scale = picture_scale();
-        out.volumetric_fog = options.resources[resource_settings::VolumetricFog] != 0;
-        out.shadow_blur = options.resources[resource_settings::ShadowBlur] != 0;
-        out.full_bloom = options.resources[resource_settings::FullBloom] != 0;
+        light_target_options(out);
         out.automatic_scale = !options.picture_scale && render_stages::on(render_stages::Budget) &&
             !render_stages::FixedIgcFrame::current &&
             (!options.hidden || options.frontend_benchmark || options.play_probe_benchmark);
@@ -566,6 +609,9 @@
             }
         }
         if (page) return;
+        const auto before_fire = out.lights.size();
+        light_storm(out);
+        storm_lights = out.lights.size()-before_fire;
         const float lamps_on = out.interior ? 0.8f : hour.night > 0.05f ? 0.3f+1.2f*hour.night : 0.0f;
         light_nearby(out,room_key ? regions.front().camera.position : eye,lamps_on,
                      room_key ? std::optional<std::size_t>{room_index} : std::nullopt);

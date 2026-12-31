@@ -151,7 +151,7 @@
         scenery_eye = eye;
         const auto chosen_mb = options.remaster_edition ? options.resources[resource_settings::SceneryMb] : 0u;
         const std::size_t budget = (chosen_mb ? chosen_mb : far_level.megabytes)<<20;
-        const auto used = [&] { return scenery_total+vulkan_view->scenery_picture_bytes(); };
+        const auto used = [&] { return scenery_total+vulkan_view->scenery_budget_overhead(); };
         const float step = cut ? 1 : openusm::world::draw_reach::kOpacityStep*60*elapsed;
         scenery_total = 0;
         for (auto it = scenery.begin(); it != scenery.end();) {

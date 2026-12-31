@@ -100,6 +100,7 @@ struct Input {
     // The same of everybody else on the scene.
     struct Shaker { Point position{}, shake{}; };
     std::vector<Shaker> shakers;
+    std::optional<Other> rider;  // S04 only, while physically attached to the follow target
 };
 
 struct Contact {

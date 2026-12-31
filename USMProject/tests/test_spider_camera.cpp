@@ -226,6 +226,53 @@ OPENUSM_TEST(Camera, venom_is_followed_from_farther_away) {
     CHECK_TRUE(near_to(venom.target().max_look, 5.6655f));
 }
 
+OPENUSM_TEST(Camera, script_follow_uses_the_mount_sphere_then_releases_it) {
+    SpiderCamera camera;
+    auto hero = standing({0, 1, 0});
+    camera.sync({{0, 2, -4}, {0, 0, 1}, {0, 1, 0}}, hero);
+    auto mount = standing({0, 2, 0});
+    mount.hero = HeroType::None;
+    mount.visual_radius = 5.584614f;  // CH_VWR_RHINO, nglMesh+0x30
+    mount.visual_center[2] = 0.4964f;
+    for (int hz : {30, 60, 120}) {
+        for (int i = 0; i < hz*2; ++i) camera.advance(mount,1.0f/hz);
+        CHECK_TRUE(near_to(camera.target().radius,2.5f));
+        CHECK_TRUE(near_to(camera.target().visual_center[1],3.75f));
+        CHECK_TRUE(near_to(camera.target().visual_center[2],0.4964f));
+        CHECK_TRUE(near_to(camera.target().min_look,4.8375f));
+        CHECK_TRUE(near_to(camera.target().max_look,8.0f));
+        CHECK_TRUE(distance(camera.view().eye,camera.target().position) > 4.5f);
+        for (int i = 0; i < hz*2; ++i) camera.advance(hero,1.0f/hz);
+        CHECK_TRUE(near_to(camera.target().radius,0.75f));
+        CHECK_TRUE(near_to(camera.target().max_look,4.4775f));
+    }
+}
+
+OPENUSM_TEST(Camera, manual_orbit_keeps_clear_of_the_mounted_actor) {
+    auto mount = standing({0, 2, 0});
+    mount.hero = HeroType::None;
+    mount.visual_radius = 5.584614f;
+    mount.mouse_look = true;
+    mount.look_x = 0.3f;
+    const Frame close{{0, 4, -3}, {0, 0, 1}, {0, 1, 0}};
+    SpiderCamera camera;
+    camera.place(close,mount);
+    const auto plain = camera.advance(mount,1.0f/60);
+    mount.rider = Other{{0, 5, 0},1.335f};
+    camera.place(close,mount);
+    const auto safe = camera.advance(mount,1.0f/60);
+    CHECK_TRUE(distance(plain.forward,safe.forward) < 1e-4f);
+    CHECK_TRUE(distance(safe.eye,mount.visual_center) >= mount.visual_radius);
+    CHECK_TRUE(distance(plain.eye,mount.visual_center) < mount.visual_radius);
+    Collision wall;
+    wall.cast = [](const Point& from, const Point& to, CastFilter) -> std::optional<Contact> {
+        if (from[2] > -4 && to[2] < -4) return Contact{{from[0],from[1],-4},{0,0,1}};
+        return std::nullopt;
+    };
+    camera.place(close,mount);
+    CHECK_TRUE(camera.advance(mount,1.0f/60,wall).eye[2] > -4);
+}
+
 OPENUSM_TEST(Camera, autocorrect_turns_behind_the_hero) {
     auto in = standing({0, 1, 0});
     in.facing = {1, 0, 0};

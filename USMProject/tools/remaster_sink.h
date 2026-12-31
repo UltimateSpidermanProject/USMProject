@@ -31,7 +31,8 @@ struct RemasterSink {
     bool gamepad = false;
     std::wstring last_objective;
     std::vector<std::wstring> log;  // latest texts first
-    float retail_map = 0;           // where the retail minimap starts, as a share of the window
+    bool map_left = true;
+    float map_space = 0;            // available width beside the map, as a share of the window
     bool retail_subtitle = false;   // the retail box is up, on its own canvas
 
     // After a hit the lost part stays for kHitMillis, then drains.
@@ -42,12 +43,12 @@ struct RemasterSink {
 
     void start(std::uint64_t tick) {
         view = {};
-        retail_map = 0;
+        map_space = 0;
         now = tick;
     }
 
     [[nodiscard]] std::wstring text(std::string_view retail) const {
-        auto out = openusm::remaster::latin(openusm::world::control_texts(retail,{gamepad,true}));
+        auto out = openusm::remaster::latin(openusm::world::control_texts(retail,{gamepad,map_left}));
         const auto replace_all = [&](std::wstring_view from, const std::wstring& to) {
             for (auto at = out.find(from); at != std::wstring::npos; at = out.find(from,at+to.size())) out.replace(at,from.size(),to);
         };

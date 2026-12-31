@@ -58,6 +58,10 @@ Vulkan has a second rendering path alongside the original. Level 0 leaves the or
 | Ultra and Ray tracing | Ray-traced shadows, occlusion, reflections and light beams. Requires a 64-bit executable and a GPU with ray query support |
 
 Options > Picture includes graphics, smart scaling (Auto, Off, 77%, 67% or 58%), free-roam time and HDR display.
+Auto starts at the selected resolution unless you set an automatic height limit. It can scale down under
+sustained GPU load and return to that ceiling when load drops. Off locks the scene to 100%. Fixed percentages
+ignore the automatic height limit. To test the Vulkan output, run `scripts/test_player_features.ps1 -Game "<game folder>" -FourK` on Windows.
+
 Settings are saved in `graphics.txt` (`picture`, `picture_scale`, `picture_time`, `picture_hdr`). The first visible session
 starts at the highest level the GPU supports. With `--hidden`, the level defaults to 0 unless you pass `--picture N`.
 

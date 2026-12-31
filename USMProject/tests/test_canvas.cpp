@@ -143,6 +143,36 @@ OPENUSM_TEST(Canvas, wide_canvas_keeps_layout_origin_in_the_centre) {
     CHECK_EQ(static_cast<int>(pixel(image, 106, 0)[3]), 0);
 }
 
+OPENUSM_TEST(Canvas, hud_edges_preserve_clips_and_restore_centred_coordinates) {
+    // 4:3, 16:10, 16:9 (odd spare column), ultrawide and double-wide.
+    for (const auto width : {640u,768u,853u,1147u,1707u}) {
+        Canvas canvas(width,2.0f);
+        const float centre_origin = canvas.origin_x();
+        {
+            const Canvas::ScopedAnchor left(canvas,Canvas::Edge::Left);
+            CHECK_EQ(canvas.origin_x(),0.0f);
+            canvas.quad(rectangle(10,0,30,2,0xffffffffu),nullptr,{10,0,20,2});
+        }
+        {
+            const Canvas::ScopedAnchor right(canvas,Canvas::Edge::Right);
+            CHECK_EQ(canvas.origin_x(),static_cast<float>(width-640));
+            canvas.quad(rectangle(610,0,630,2,0xffffffffu),nullptr,{620,0,630,2});
+        }
+        CHECK_EQ(canvas.origin_x(),centre_origin);
+        canvas.quad(rectangle(319,2,321,4,0xffffffffu),nullptr);
+        const auto bounds = canvas.full_bounds();
+        canvas.quad(rectangle(bounds.left,4,bounds.right,6,0xff000000u),nullptr,bounds);
+        const auto& image = canvas.finish();
+        const auto middle = 2u*(static_cast<unsigned>(canvas.side_margin)+320u);
+        for (unsigned x = 0; x < image.width; ++x) {
+            const bool edge = (x >= 20 && x < 40) || (x >= image.width-40 && x < image.width-20);
+            CHECK_EQ(pixel(image,x,0)[3] != 0,edge);
+            CHECK_EQ(pixel(image,x,4)[3] != 0,x >= middle-2 && x < middle+2);
+            CHECK_EQ(static_cast<int>(pixel(image,x,8)[3]),255);
+        }
+    }
+}
+
 OPENUSM_TEST(Canvas, scaled_canvas_draws_layout_units_at_display_resolution) {
     Canvas canvas(854, 2.25f);
     CHECK_EQ(canvas.pixel_width(), 1922u);

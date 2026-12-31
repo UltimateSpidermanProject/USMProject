@@ -95,9 +95,13 @@ void main() {
         float spark = ink_step(0.42, pow(max(dot(reflect(-view, n), S.sun.xyz), 0.0), 220.0), 0.22);
         color += (S.sun_color.rgb * shade * spark * 0.55 + lamp_shine * 0.9) * gloss * mix(0.4, 1.0, ink);
     } else if (gloss > 0.02) {
-        float base = surface == kGlass ? 0.10 : surface == kWater ? (pool ? 0.10 : 0.04) : surface == kMetal ? 0.16 : surface == kPerson && gloss < 0.3 ? 0.0 : 0.12;  // a wet suit is still cloth
+        float base = surface == kGlass ? 0.10 : surface == kWater ? (pool ? 0.10 : 0.0204) : surface == kMetal ? 0.16 : surface == kPerson && gloss < 0.3 ? 0.0 : 0.12;  // a wet suit is still cloth
         float amount = (base + (1.0 - base) * fresnel) * gloss;
         float rough = surface == kGlass || surface == kWater ? 0.03 : surface == kSymbiote ? 0.35 : 1.0 - gloss;
+        // USOcean2 keeps the same reflection query. Water (IOR 1.33)
+        // reflects ~2% head-on, with broader highlights under rain.
+        bool sea = surface == kWater && !pool;
+        if (sea) rough = mix(0.07, 0.18, S.sky_color.w);
         vec3 seen_there = surface == kSymbiote || surface == kPerson ? sky_light(reflect(-view, n), 3.0)
                                                                       : mirror(place, n, view, rough, far);
         if (surface == kGlass) color = mix(color, paint.rgb * light, gloss);
@@ -105,6 +109,10 @@ void main() {
         if (surface == kSymbiote) color += seen_there * (paint.rgb * 4.0 + 0.02) * fresnel * gloss;  // ink, not oil: black stays black
         else color = mix(color, seen_there, clamp(amount, 0.0, 0.92));
         float spark = pow(max(dot(reflect(-view, n), S.sun.xyz), 0.0), mix(24.0, 420.0, gloss));
+        if (sea) {
+            float glint = ink_step(0.50, spark, 0.16);
+            spark = mix(spark, glint, 0.63 * (1.0 - smoothstep(32.0, 105.0, far)));
+        }
         color += S.sun_color.rgb * shade * (surface == kSymbiote ? ink_step(0.62, spark, 0.08) * (paint.rgb * 1.5 + 0.01) * (1.0 - S.ground_color.w) : vec3(spark * gloss * 1.6)) + lamp_shine * (pool ? 0.35 : gloss);
     }
     if (!pool && !body) color += paint.rgb * paint.a * (surface == kGlow ? 1.6 : 2.4);

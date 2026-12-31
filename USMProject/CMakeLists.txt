@@ -557,6 +557,10 @@ if(OPENUSM_BUILD_TOOLS)
     add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp tools/player_music.cpp
                    tools/mods_runtime.cpp tools/collector_session.cpp tools/collector_video.cpp # MODS: in-memory resources and collector extras
                    tools/ui_language.cpp tools/controller_win32.cpp)
+    if(MSVC)
+      # The game presents its own Vulkan surface in a separate process from the launcher.
+      target_sources(asset_viewer_win32 PRIVATE tools/game.manifest)
+    endif()
     if(OPENUSM_REMASTER)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()

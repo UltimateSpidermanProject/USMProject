@@ -59,7 +59,7 @@ void main() {
     vec2 dx = dFdx(texcoord), dy = dFdy(texcoord);
     vec3 px = dFdx(world), py = dFdy(world);
     Paint p = retail_paint(d);
-    uint surface = d.surface;
+    uint surface = (d.flags & kOcean) != 0u ? kWater : d.surface;
     if ((d.flags & kSilhouette) != 0u) surface = kPlain;
     motion_out = pass_motion();
     vec3 to_eye = S.eye.xyz - world;
@@ -151,15 +151,46 @@ void main() {
         float crest = smoothstep(0.30, 0.75, drawn.r) * p.alpha;
         foam = clamp(max(crest * 0.85, 0.35 * steep), 0.01, 1.0);
     } else if (surface == kWater) {
-        // Two trains of waves over the retail frames.
-        vec2 w = world.xz;
-        float t = S.eye.w;
-        vec2 slope = vec2(value_noise(w * 0.35 + t * 0.5) - value_noise(w * 0.35 + vec2(0.4, 0.0) + t * 0.5),
-                          value_noise(w * 0.35 + t * 0.5) - value_noise(w * 0.35 + vec2(0.0, 0.4) + t * 0.5)) * 0.9 +
-                     vec2(value_noise(w * 1.7 - t) - value_noise(w * 1.7 + vec2(0.4, 0.0) - t),
-                          value_noise(w * 1.7 - t) - value_noise(w * 1.7 + vec2(0.0, 0.4) - t)) * 0.35;
-        n = normalize(vec3(slope.x, 1.0, slope.y) * vec3(1.0 / (1.0 + distance * 0.02), 1.0, 1.0 / (1.0 + distance * 0.02)));
-        gloss = 0.85;
+        // World metres: the USOcean2 mesh moves with the camera. Each
+        // component travels at sqrt(g * |k|) radians/s. Fade subpixel waves.
+        const vec4 kx = vec4(-0.41, 0.52, 1.52, -3.20);
+        const vec4 kz = vec4(0.45, 0.925, 1.25, 2.16);
+        vec4 width = max(abs(px.x * kx + px.z * kz), abs(py.x * kx + py.z * kz));
+        vec4 resolved = 1.0 - smoothstep(vec4(0.72), vec4(2.70), width);
+        vec4 phase = world.x * kx + world.z * kz - S.eye.w * vec4(2.445, 3.228, 4.394, 6.157);
+
+        // Bend each wave front differently. Smaller gusts drift along the
+        // wind and break up the tips. Filter them out before the horizon.
+        vec2 wind = vec2(dot(world.xz, vec2(-0.67, 0.74)), dot(world.xz, vec2(0.74, 0.67)));
+        float gust = value_noise(wind * 0.16 - vec2(0.23, -0.05) * S.eye.w) - 0.5;
+        float detail = 1.0 - smoothstep(0.18, 0.90, max(length(px.xz), length(py.xz)));
+        float chop = (value_noise(wind * vec2(0.91, 0.46) - vec2(1.72, 0.11) * S.eye.w + gust) - 0.5) * detail;
+        phase += gust * vec4(2.68, -3.73, 4.52, -5.71) + chop * vec4(0.27, 0.54, -1.15, 1.86);
+        vec4 weights = vec4(0.54, 0.21, 0.16, 0.09) * resolved;
+        vec4 wave = sin(phase), slope = cos(phase);
+        float swell = dot(wave, weights);
+        vec4 gradient = slope * weights * mix(0.28, 0.40, S.sky_color.w);
+        n = normalize(vec3(-dot(gradient, kx), 1.0, -dot(gradient, kz)));
+
+        // Keep the retail mask, animation and time of day. Let the larger
+        // waves carry the color instead of repeating the tile at full contrast.
+        float shore = 1.0 - smoothstep(0.10, 0.88, p.alpha);
+        float bank = smoothstep(-0.28, 0.63, swell + 0.27 * chop);
+        vec3 sea = mix(vec3(0.045, 0.22, 0.34), vec3(0.12, 0.51, 0.55),
+                       0.58 * shore + 0.42 * bank);
+        paint = mix(sea, paint, 0.16 + 0.10 * detail);
+
+        // Trace broken strokes along the leading slope rather than dots at
+        // every intersection of two waves. Alpha is reserved for ponds.
+        float edge = 0.024 + 0.30 * dot(width, weights);
+        float breaking = smoothstep(0.08, 0.40, chop + 0.31 * wave.y - 0.24 * gust +
+                                    0.17 * shore + 0.09 * S.sky_color.w);
+        float tip = smoothstep(0.57, 0.89, wave.x) * breaking * detail;
+        float stroke = abs(slope.x + 0.18 + 0.19 * slope.z + 0.11 * wave.w + 0.43 * chop);
+        float lip = (1.0 - smoothstep(0.10, 0.23 + edge, stroke)) * tip;
+        float white = (1.0 - smoothstep(0.036, 0.12 + edge, stroke)) * tip;
+        paint = mix(paint * (1.0 - 0.29 * lip), vec3(0.65, 0.85, 0.89), white);
+        gloss = mix(0.88 + 0.16 * chop, 0.15, white);
     }
     if (surface == kSymbiote) {  // it never holds still
         vec3 q = world * 9.0 + vec3(0.0, -S.eye.w * 0.9, S.eye.w * 0.35);

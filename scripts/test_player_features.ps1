@@ -1,6 +1,6 @@
 # Windows integration check. Run in a separate PowerShell process after BUILD.bat.
 # The isolated copy has its own profile, no real songs and no installed mods.
-param([Parameter(Mandatory=$true)][string]$Game)
+param([Parameter(Mandatory=$true)][string]$Game,[switch]$FourK)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $packs=Join-Path $Game 'Data\packs\pc'
@@ -24,6 +24,9 @@ function Invoke-PlayerCheck([string]$Name,[string]$Arguments,[string]$Expected){
     if ($p.ExitCode -ne 0 -or !([IO.File]::ReadAllText("$file.out") -match $Expected)){throw "Failed $Name. See $file.out and $file.err"}
     $report=[IO.File]::ReadAllText("$work\Diagnostics\USMProject-$($p.Id).txt")
     if ($report -notmatch 'GPU=' -or $report -notmatch 'Engine exit=0' -or $report.Contains($work)){throw "Review diagnostics for $Name"}
+    if ($Name -like '4k-*' -and $report -notmatch 'extent=3840x2160 requested=3840x2160 drawn=3840x2160 scaled=0 dpi_aware=1'){
+        throw "The 4K frame did not reach a native, DPI-aware surface. See $file.out"
+    }
     Write-Output "PASS $Name"
 }
 $env:USMPROJECT_TEST_VENOM_SUITS='1'
@@ -34,6 +37,23 @@ foreach($ui in $interfaces){
     Invoke-PlayerCheck "venom-$ui" $options 'VENOM_SUITS_TEST equipped=2 preview=2 health=ok position=ok'
 }
 $env:USMPROJECT_TEST_VENOM_SUITS=$null
+# Optional GPU check. Render beyond the initial fade on a real 4K swapchain,
+# even on a smaller desktop. The HUD remains at output size in every case.
+if ($FourK) {
+    $env:USMPROJECT_TEST_4K='1'
+    $city='--city "{0}" --renderer vulkan --hidden --frames 125 --no-mods --msaa 1' -f $packs
+    try {
+        Invoke-PlayerCheck '4k-original' "$city --retail-ui --picture 0" 'VULKAN_SWAPCHAIN width=3840 height=2160'
+        if ($interfaces -contains 'remaster') {
+            $enhanced="$city --remaster-ui --picture 1"
+            Invoke-PlayerCheck '4k-auto' "$enhanced --picture-scale 0" 'VULKAN_ENHANCED size=3840x2160 full=3840x2160'
+            Invoke-PlayerCheck '4k-capped' "$enhanced --picture-scale 0 --auto-height 1440" 'VULKAN_ENHANCED size=2560x1440 full=3840x2160'
+            Invoke-PlayerCheck '4k-fixed' "$enhanced --picture-scale 50 --auto-height 1440" 'VULKAN_ENHANCED size=1920x1080 full=3840x2160'
+        }
+    } finally {
+        $env:USMPROJECT_TEST_4K=$null
+    }
+}
 # MPEG-1 Layer III silence at 44.1 kHz. Exercise stereo and mono decoders.
 $frame=[byte[]]::new(417)
 $frame[0]=255; $frame[1]=251; $frame[2]=144
