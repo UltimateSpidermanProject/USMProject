@@ -1,0 +1,163 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the version and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then python3 scripts/release.py check; fi
+          python3 scripts/check_repo.py
+          python3 scripts/check_pages.py
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64-win32 nasm python3-pefile
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-win32
+      - name: Fetch pinned assets and extract the launcher icon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 scripts/release.py fetch "$RUNNER_TEMP/inputs"
+      - name: Build the Bink-only movie SDK
+        run: bash scripts/build_movie_sdk.sh "$RUNNER_TEMP/inputs/assets/ffmpeg-8.1.4.tar.xz" "$RUNNER_TEMP/inputs/sdk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-inputs
+          path: |
+            ${{ runner.temp }}/inputs/sdk
+            ${{ runner.temp }}/inputs/GameIcon.ico
+          if-no-files-found: error
+          retention-days: 5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bundle-dependencies
+          path: ${{ runner.temp }}/inputs/assets
+          if-no-files-found: error
+          retention-days: 5
+
+  package:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [standard, original]
+    defaults:
+      run:
+        shell: powershell
+    env:
+      OPENUSM_NO_PAUSE: '1'
+      EDITION: ${{ matrix.edition }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: build-inputs
+          path: ${{ runner.temp }}/inputs
+      - name: Build, test and probe the portable ZIP
+        run: |
+          $env:USMPROJECT_FFMPEG_ROOT = (Resolve-Path "$env:RUNNER_TEMP\inputs\sdk").Path
+          $env:OPENUSM_GAME_ICON = (Resolve-Path "$env:RUNNER_TEMP\inputs\GameIcon.ico").Path
+          $original = $env:EDITION -eq 'original'
+          if ($original) {
+            python scripts/release.py original "$env:RUNNER_TEMP\original"
+            if ($LASTEXITCODE) { throw 'Could not prepare Original' }
+            Set-Location "$env:RUNNER_TEMP\original"
+          }
+          .\BUILD.bat all
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          foreach ($test in 'test_updates','test_build_repair','test_launcher_pad','test_gpu_picker','test') {
+            powershell.exe -NoProfile -File ".\scripts\$test.ps1"
+            if ($LASTEXITCODE) { throw "$test failed" }
+          }
+          powershell.exe -NoProfile -File .\modtool\build.ps1 -Test
+          if ($LASTEXITCODE) { throw 'Mod manager tests failed' }
+          .\scripts\package_windows.ps1 -Destination "$env:RUNNER_TEMP\package" -Original:$original
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bundle-${{ matrix.edition }}
+          path: ${{ runner.temp }}/package/*.zip
+          if-no-files-found: error
+          retention-days: 5
+
+  sign:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    environment: ${{ github.event_name == 'push' && 'release-signing' || 'release-preview' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/assets
+      - name: Rehearse with a temporary key
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        run: .\scripts\release_assets.ps1 -Directory "$env:RUNNER_TEMP\assets" -Mode Rehearse
+      - name: Recheck the tag before signing
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release.py check
+      - name: Sign the two update manifests
+        if: github.event_name == 'push'
+        env:
+          USMPROJECT_UPDATE_KEY: ${{ secrets.USMPROJECT_UPDATE_KEY }}
+        shell: powershell
+        run: .\scripts\release_assets.ps1 -Directory "$env:RUNNER_TEMP\assets" -Mode Sign
+      - name: Check all seven digests and the asset list
+        run: python scripts/release.py verify "$env:RUNNER_TEMP\assets"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push'
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: sign
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/assets
+      - name: Independently verify the public key and both manifests
+        shell: powershell
+        run: .\scripts\release_assets.ps1 -Directory "$env:RUNNER_TEMP\assets" -Mode Verify
+      - name: Upload a draft, verify GitHub digests and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release.py publish "$env:RUNNER_TEMP\assets"
