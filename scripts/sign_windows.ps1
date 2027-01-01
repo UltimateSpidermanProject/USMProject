@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Directory,
     [string]$KeyFile=(Join-Path $env:LOCALAPPDATA 'USMProject\Publishing\windows-v1.dpapi'),
-    [switch]$IncludeLegacy
+    [switch]$IncludeLegacy,
+    [switch]$ActionsKey
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Security, System.IO.Compression, System.IO.Compression.FileSystem
@@ -123,7 +124,13 @@ $key=[Security.Cryptography.RSACryptoServiceProvider]::new($parameters)
 $key.PersistKeyInCsp=$false
 $manifests=[ordered]@{}
 try{
-    $blob=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $KeyFile).Path),$null,'CurrentUser')
+    if($ActionsKey){
+        if(!$env:USMPROJECT_UPDATE_KEY -or $IncludeLegacy){throw 'Missing or invalid CI signing configuration.'}
+        try{$blob=[Convert]::FromBase64String($env:USMPROJECT_UPDATE_KEY)}
+        finally{$env:USMPROJECT_UPDATE_KEY=$null}
+    }else{
+        $blob=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $KeyFile).Path),$null,'CurrentUser')
+    }
     try{$key.ImportCspBlob($blob)}finally{[Array]::Clear($blob,0,$blob.Length)}
     if($key.PublicOnly -or $key.ToXmlString($false) -cne $public){throw 'Wrong release key.'}
     foreach($edition in 'standard','original'){

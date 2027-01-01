@@ -73,12 +73,20 @@ To require publisher signatures, pass `-RequireSignature` to `scripts/package_wi
 
 ## Publishing a stable version
 
-1. Choose a new three-part package version in [version.txt](../launcher/version.txt) on both source editions. Each version corresponds to one immutable tag such as `v1.0.0`. Keep the version, public key and package layout compatible with installed launchers.
-2. Build the [Bink-only FFmpeg SDK](BUILDING.md#movie-libraries) and set `USMPROJECT_FFMPEG_ROOT` to its absolute path. Set `$env:OPENUSM_GAME_ICON` to the absolute path of the release `GameIcon.ico` outside the checkout. Keep both variables set for builds, tests and packaging. Build each edition with `BUILD.bat all` in a clean checkout without a game installation. Run `scripts\test_updates.ps1`, `scripts\test_build_repair.ps1` and the usual engine and manager tests. The package script uses Roslyn from Visual Studio Build Tools and checks the Windows icon of each extracted executable against the selected file.
-3. Run `scripts\package_windows.ps1 -Destination <output-folder>` on main and add `-Original` in the separately built Original checkout. Use a single empty output folder for the pair. For v1.0.6 only, add `-IncludeLegacy` to both commands. It also produces the v1-compatible ZIPs. Test both editions, movie playback and a fresh installation. Scan the archives and their extracted contents with up-to-date antivirus protection. Investigate any detection before publishing.
-4. For the transition, fetch tag v1.0.5 and run `scripts\test_migration.ps1 -Directory <output-folder>` with and without `-Original`. It uses the original installer and a temporary signing key, executes the new launcher's probe and simulates its window-ready signal.
-5. On the publishing computer run `scripts\sign_windows.ps1 -Directory <output-folder>` in Windows PowerShell. For v1.0.6 add `-IncludeLegacy` and repeat both migration tests with `-Signed` to validate the actual release using the v1.0.5 public key. Keep the publishing account’s protected key outside the repository and release.
-6. Create a draft GitHub release on the matching main commit. Attach the ZIPs, matching `.update` files, `SHA256SUMS.txt` and the exact FFmpeg source archive used by `scripts/build_movie_sdk.sh`. Verify the uploaded files, publish and check the public links.
+The [Windows release workflow](../.github/workflows/release.yml) builds both editions from one reviewed commit. The Original job applies [the Remaster exclusion list](../USMProject/remaster_files.txt) before building. The two Windows runners compile the game and Mod Tool, run the tests and probe the ZIPs using the same Bink-only SDK. The workflow checks the v1 manifests, FFmpeg source and launcher icon source against pinned hashes.
+
+1. Update [version.txt](../launcher/version.txt) on `main` to a higher three-part version. Review all changes, especially the workflow, signer and launcher public key. Wait for the regular builds. Test gameplay, movies, installation and rollback on both editions and scan the packages before tagging.
+2. In **Actions → Windows release → Run workflow**, select `main` for a rehearsal. This uses a disposable key, verifies both manifests and all seven checksums, and skips publication. The two ZIP artifacts are available for five days.
+3. From the reviewed, up-to-date `main` checkout, push the matching tag once. This starts the production release.
+
+```powershell
+$tag = 'v' + (Get-Content launcher/version.txt -Raw).Trim()
+git push origin "HEAD:refs/tags/$tag"
+```
+
+Only tag pushes to the canonical repository can publish. The workflow checks the tag, version and current `main` commit before building, signing and publishing. The `release-signing` environment permits only version tags. Its `USMPROJECT_UPDATE_KEY` secret holds the launcher's private signing key as a Base64 CSP blob. Only the signing step receives it. Keep the protected local backup. Limit tag creation to trusted maintainers and review changes to workflows before pushing a tag. The separate publishing job has write access and verifies both signatures against the checked-in public key. Windows publisher signing is a separate step described above.
+
+GitHub receives a draft with eight files. The workflow checks each uploaded name, size, state and SHA-256 digest before publishing and verifies that the result is immutable and latest. Keep release immutability enabled in the repository settings. If a run fails after creating a draft, inspect its assets and the Actions log before removing the unpublished draft and rerunning. Never reuse a published version. You can edit the title and release notes after publication.
 
 ### Maintaining compatibility after v1.0.6
 
