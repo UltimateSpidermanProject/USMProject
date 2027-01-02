@@ -13,17 +13,19 @@
 <h1>Gameplay SDK</h1>
 <p>Use JSON to give a player slot a default character, moveset, maximum health, attack damage or jump height in Original and Remaster. The same SDK supports optional menus. Player rules take effect when the slot loads, including in saved games.</p>
 
-<h2 id="play">Open the included Mod Menu</h2>
-<p>The first game launch with mods enabled installs <code>example_mod_menu</code> in the active mods folder, usually <code>USMProject/mods</code>. It enables the new example on first install. If a local copy already exists, the game keeps it and respects its saved enable state.</p>
-<p>Press <kbd>F7</kbd> during play or <kbd>X</kbd> on the pause screen. Move with the arrow keys or D-pad, select with Enter, A or a mouse click, and close with Esc or B. Use Q/E or LB/RB to switch between enabled mod menus.</p>
-<p>Open <strong>Characters and bosses</strong> in outdoor free roam to change the current player model. The menu includes hero costumes and bosses such as Carnage, Rhino, Wolverine and Electro. Selecting a regular hero loads their normal slot. A model choice lasts for the current session until you change it or load another character.</p>
-<p>Install <strong>Debug Tools</strong>, <strong>Training Menu</strong>, <strong>Carnage Player</strong> or <strong>Wolverine Player</strong> in the Mod Tool’s <strong>Examples</strong> tab. Enable the example in <strong>Library</strong> and apply the change. The in-game Mods library can also enable or disable each example.</p>
-
-<figure><img src="../media/screenshots/gameplay-mod-menu-original.jpg" alt="The character roster in Original with hero slots and costumes" width="960" loading="lazy" style="max-width:100%;height:auto"><figcaption>The character roster in Original.</figcaption></figure>
-<figure><img src="../media/screenshots/gameplay-mod-debug-remaster.jpg" alt="Detail of the live Remaster debug overlay with frame time, position, health and district" width="320" loading="lazy" style="max-width:100%;height:auto"><figcaption>The debug overlay runs during gameplay.</figcaption></figure>
+<h2 id="play">Gameplay mods and development examples</h2>
+<p>Enabled gameplay mods with a menu open with <kbd>F7</kbd> during play or <kbd>X</kbd> from pause. Use the arrow keys or D-pad to move, Enter or A to select, and Esc or B to close. Use Q/E or LB/RB to switch between enabled mod menus.</p>
+<p>The repository contains five development examples for the SDK. Their packages are held back from the public game and Mod Tool libraries. Use their JSON as a reference when creating your own mod with its own ID.</p>
+<ul>
+<li><a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/mods_examples/example_mod_menu/README.md">Mod Menu</a> demonstrates the playable roster and boss appearances.</li>
+<li><a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/mods_examples/example_carnage/README.md">Carnage Player</a> configures the Venom slot.</li>
+<li><a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/mods_examples/example_wolverine/README.md">Wolverine Player</a> configures the Spider-Man slot.</li>
+<li><a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/mods_examples/example_debug_tools/README.md">Debug Tools</a> demonstrates telemetry, player HP, weather and interior teleports.</li>
+<li><a href="https://github.com/UltimateSpidermanProject/USMProject/blob/main/USMProject/mods_examples/example_training/README.md">Training Menu</a> demonstrates a small menu with parameterized healing.</li>
+</ul>
 
 <h2 id="players">Set a default player without a menu</h2>
-<p>Install <strong>Carnage Player</strong> from Examples or create a gameplay change pointing to your own <code>player.json</code>.</p>
+<p>Create a gameplay change pointing to your own <code>player.json</code>. The development example below configures the Venom slot with 200 HP and 24 damage.</p>
 <pre>{
   "api": 1,
   "players": {

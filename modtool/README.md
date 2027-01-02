@@ -182,7 +182,7 @@ The ZIP importer accepts a single manifest at the archive root or inside one fol
 powershell -ExecutionPolicy Bypass -File modtool\build.ps1 -Test
 ```
 
-The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into `modtool\bin`, alongside `usm_anim.dll` if you've already built the game. Animation playback requires this library. The examples from `USMProject\mods_examples` are embedded in the executable. Rebuild the tool when they change.
+The build uses the C# compiler from Visual Studio or its Build Tools and the .NET Framework libraries included with Windows. It downloads nothing. The executable goes into `modtool\bin`, alongside `usm_anim.dll` if you've already built the game. Animation playback requires this library. The public examples from `USMProject\mods_examples` are embedded in the executable. `gameplay_previews.txt` lists the development examples that are held back. Rebuild the tool when the public examples change.
 
 `-Test` runs `USMProjectMods.exe --self-test` without opening any windows. It uses a separate library and profile in `build\modtool` and writes the result to `build\modtool\test.log`. To capture every page, use `--captures --size 1280x780 --scale 1.5 --lang en --theme dark --out FOLDER`. **Do not publish screenshots from the viewer** because they contain game material.
 

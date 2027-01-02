@@ -148,6 +148,13 @@ namespace UsmModTool
                 ws.StateFile==Path.Combine(root,@"local\OpenUSM\mods.json"),"Existing library and profile");
             var lib=ws.Library;
             Pass(lib.All.Count==0 && ws.Samples.Count>=9 && ws.Samples.Values.All(m=>m.Info.Example && !m.Info.Enabled),"biblioteca limpia y "+ws.Samples.Count+" ejemplos embebidos");
+            var gameplayPreview="example_mod_menu";
+            var previewManifest=Path.Combine(ws.Mods,gameplayPreview,"mod.json");
+            Safe.New(previewManifest,Json.Utf8.GetBytes("{\"format\":1,\"id\":\"example_mod_menu\",\"name\":\"Preview\",\"author\":\"Test\",\"version\":\"1.0\",\"type\":\"texture\",\"changes\":[]}"));
+            ws.Reload();
+            Pass(lib.All.Count==0 && File.Exists(previewManifest) && !ws.Samples.ContainsKey(gameplayPreview),
+                "The gameplay preview is hidden and its existing files are preserved");
+            Reject(()=>ws.Install(Package.Import(previewManifest)),"Reserved gameplay example");
             const string a="example.conflicto_a",b="example.conflicto_b";
             Mod Find(string id)=>lib.All.Single(x=>x.Id==id);
             foreach(var sample in ws.Samples.Values.OrderBy(s=>s.Info.Id))ws.Install(sample);

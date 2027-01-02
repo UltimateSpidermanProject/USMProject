@@ -556,8 +556,11 @@ if(OPENUSM_BUILD_TOOLS)
   # No D3DX, no retail process, no material/skeleton policy.
   if(WIN32)
     set(bundled_mod "${CMAKE_CURRENT_SOURCE_DIR}/mods_examples/example_mod_menu")
+    set(gameplay_previews "${CMAKE_CURRENT_SOURCE_DIR}/mods_examples/gameplay_previews.txt")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-      "${bundled_mod}/mod.json" "${bundled_mod}/menu.json")
+      "${bundled_mod}/mod.json" "${bundled_mod}/menu.json" "${gameplay_previews}")
+    file(STRINGS "${gameplay_previews}" gameplay_preview_ids)
+    string(JOIN "\",\"" USM_GAMEPLAY_PREVIEWS ${gameplay_preview_ids})
     file(READ "${bundled_mod}/mod.json" USM_BUNDLED_MOD_MANIFEST)
     file(READ "${bundled_mod}/menu.json" USM_BUNDLED_MOD_MENU)
     configure_file(tools/bundled_mod_menu.h.in "${CMAKE_CURRENT_BINARY_DIR}/bundled_mod_menu.h" @ONLY)

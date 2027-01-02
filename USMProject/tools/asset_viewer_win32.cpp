@@ -55500,7 +55500,7 @@ int run(HINSTANCE instance) {
         const bool gameplay_probe=options.hidden && options.game_menu &&
             std::getenv("USMPROJECT_TEST_GAMEPLAY_MODS") && !options.mods_dir.empty() && !options.capture.empty();
         if (options.game_menu) app.mods.start(options.mods_dir,app.options.remaster_edition?"remaster":"original",
-                                              options.hidden,options.no_mods,true,gameplay_probe);
+                                              options.hidden,options.no_mods,gameplay_probe);
         if (app.frontend && !options.hidden) app.mods_catalog_start();
         app.configure_ui_art();
         usm_report::line("Graphics init: picture=%u vsync=%d fps_limit=%u msaa=%u mods=%zu",

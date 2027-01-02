@@ -114,7 +114,8 @@ void Entry::issue(Level level, const std::string& text) {
     if (findings.size()<128) findings.push_back({level,text});
     else if (level==Level::error && !broken()) findings.back()={level,text};
 }
-Library discover(const fs::path& root, const std::string& edition, const State& state, bool disabled, const Known& known) {
+Library discover(const fs::path& root, const std::string& edition, const State& state, bool disabled,
+                 const Known& known, const std::vector<std::string_view>& excluded) {
     Library lib;
     lib.edition=edition;
     lib.editing=!disabled && state.editing;
@@ -133,6 +134,7 @@ Library discover(const fs::path& root, const std::string& edition, const State& 
             try {
                 if (!safe_relative(name)) throw std::runtime_error("Nombre de carpeta inválido");
                 e.mod=parse_manifest(read_data(e.dir,"mod.json",262144),(e.dir/"mod.json").u8string());
+                if (std::find(excluded.begin(),excluded.end(),e.mod.id)!=excluded.end()) continue;
                 changes+=e.mod.changes.size();
                 if (changes>4096) {
                     e.mod.changes.clear();

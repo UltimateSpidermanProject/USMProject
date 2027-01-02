@@ -1,6 +1,6 @@
 # Example mods
 
-These packs ship as examples. The game installs `example_mod_menu` in the active mods folder on first launch with mods enabled. Open `Mods.cmd` to use an example, or copy its complete folder into `USMProject/mods/` and enable the mod in the game. Each pack has its own `mod.json` and instructions. The `_source/` directory contains tools for maintainers.
+Open `Mods.cmd` to try the public samples in the Mod Tool. The five gameplay previews below are development references stored in this repository. They are held back from the game and Mod Tool libraries in public builds. Each pack has its own `mod.json` and instructions. The `_source/` directory contains tools for maintainers.
 
 | Example | What to try |
 | --- | --- |

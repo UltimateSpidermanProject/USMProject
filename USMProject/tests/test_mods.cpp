@@ -124,6 +124,20 @@ OPENUSM_TEST(ModsLibrary, damaged_and_missing) {
     CHECK(lib.entries[1].broken() && lib.entries[2].broken());
     CHECK_FALSE(discover(dir.root,"original",s,true).entries[0].active());
 }
+OPENUSM_TEST(ModsLibrary, development_examples_are_excluded_by_manifest_id) {
+    Sandbox dir;
+    dir.add("from_old_release",sample("example_mod_menu"));
+    dir.add("other_mod",sample("author.custom"));
+    const State state{{},{"example_mod_menu","author.custom"},false};
+    for (const char* edition : {"original","remaster"}) {
+        const auto filtered=discover(dir.root,edition,state,false,{},{"example_mod_menu"});
+        CHECK_EQ(filtered.entries.size(),1u);
+        CHECK_EQ(filtered.entries[0].mod.id,"author.custom");
+        CHECK(filtered.entries[0].active());
+    }
+    CHECK_EQ(discover(dir.root,"original",state).entries.size(),2u);
+    CHECK(fs::is_regular_file(dir.root/"from_old_release/mod.json"));
+}
 OPENUSM_TEST(ModsLibrary, links_and_limits) {
     Sandbox dir;
     dir.add("a",sample("a"));

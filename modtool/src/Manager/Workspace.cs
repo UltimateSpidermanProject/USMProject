@@ -21,6 +21,7 @@ namespace UsmModTool
         internal readonly bool HasRemaster;
         readonly bool portable;
         Obj state;
+        readonly HashSet<string> gameplayPreviews=new HashSet<string>(StringComparer.Ordinal);
         string previous;
 
         // The game: OPENUSM_GAME, the folder saved by SETUP, pc\ or a folder inside pc\.
@@ -66,6 +67,9 @@ namespace UsmModTool
             using (var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("USMProject.Examples.zip"))
                 Samples=Package.Archive(s,true).Values.ToDictionary(m=>m.Info.Id);
             foreach (var package in Samples.Values) package.Info.Example=true;
+            using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("USMProject.GameplayPreviews.txt"))
+            using (var reader=new StreamReader(stream))
+                while (!reader.EndOfStream) gameplayPreviews.Add(reader.ReadLine());
             Reload();
         }
         internal ProcessStartInfo PlayCommand()
@@ -110,6 +114,7 @@ namespace UsmModTool
                     Safe.Relative(name); Safe.Direct(path);
                     m.Raw=Safe.Read(Path.Combine(path,"mod.json"));
                     m=Mod.Parse(m.Raw); m.PathName=path;
+                    if (gameplayPreviews.Contains(m.Id)) continue;
                     m.Enabled=requested.Contains(m.Id); m.Worn=worn.Contains(m.Id);
                     count+=m.Changes.Count;
                     Json.Check(count<=4096,L.T("The library is full (512 mods or 4096 changes)."));
@@ -158,6 +163,7 @@ namespace UsmModTool
         {
             package.Ready();
             var m=package.Info;
+            Json.Check(!gameplayPreviews.Contains(m.Id),L.T("This gameplay example is reserved for development."));
             Json.Check(!Library.All.Any(x=>x.Id==m.Id),L.F("The ID “{0}” is already installed.", m.Id));
             Json.Check(Library.All.Count<512 && Library.All.Sum(x=>x.Changes.Count)+m.Changes.Count<=4096,L.T("The library is full (512 mods or 4096 changes)."));
             // A removed mod can still be marked active in an old profile.
@@ -182,7 +188,12 @@ namespace UsmModTool
             foreach(var path in Directory.EnumerateDirectories(Retired).OrderByDescending(p=>p,StringComparer.Ordinal))
             {
                 string name=Path.GetFileName(path);
-                try {name=Mod.Parse(Safe.Read(Path.Combine(path,"mod.json"))).Title;}
+                try
+                {
+                    var mod=Mod.Parse(Safe.Read(Path.Combine(path,"mod.json")));
+                    if (gameplayPreviews.Contains(mod.Id)) continue;
+                    name=mod.Title;
+                }
                 catch(Exception e) when(e is IOException || e is InvalidDataException || e is UnauthorizedAccessException) {}
                 found.Add((path,name));
             }
@@ -213,6 +224,7 @@ namespace UsmModTool
             Safe.Direct(path);
             var data=Package.Folder(path);
             var m=data.Info;
+            Json.Check(!gameplayPreviews.Contains(m.Id),L.T("This gameplay example is reserved for development."));
             Json.Check(!Library.All.Any(x=>x.Id==m.Id),L.F("The ID “{0}” is already installed.", m.Id));
             Json.Check(Library.All.Count<512 && Library.All.Sum(x=>x.Changes.Count)+m.Changes.Count<=4096,L.T("The library is full (512 mods or 4096 changes)."));
             if (Json.List(state,"enabled",512).Contains(m.Id)) Store();

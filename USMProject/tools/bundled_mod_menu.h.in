@@ -1,7 +1,9 @@
 #pragma once
 #include <string_view>
+#include <vector>
 
 namespace openusm::mods::bundled {
+inline const std::vector<std::string_view> preview_ids{"@USM_GAMEPLAY_PREVIEWS@"};
 inline constexpr std::string_view id = "example_mod_menu";
 inline constexpr std::string_view manifest = R"usmjson(@USM_BUNDLED_MOD_MANIFEST@)usmjson";
 inline constexpr std::string_view menu = R"usmjson(@USM_BUNDLED_MOD_MENU@)usmjson";

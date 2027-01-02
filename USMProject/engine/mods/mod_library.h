@@ -44,7 +44,8 @@ std::size_t file_limit(const std::string& kind);
 std::filesystem::path checked_file(const std::filesystem::path& dir, const std::string& name, std::size_t limit);
 std::string read_data(const std::filesystem::path& dir, const std::string& name, std::size_t limit);
 Library discover(const std::filesystem::path& root, const std::string& edition,
-                 const State& state = {}, bool disabled = false, const Known& known = {});
+                 const State& state = {}, bool disabled = false, const Known& known = {},
+                 const std::vector<std::string_view>& excluded = {});
 State load_state(const std::filesystem::path& storage);
 void save_state(const std::filesystem::path& storage, const State& state, bool hidden);
 bool previous_crash(const std::filesystem::path& storage);

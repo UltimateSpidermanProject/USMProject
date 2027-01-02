@@ -39,8 +39,10 @@ if(!(Test-Path -LiteralPath $Compiler -PathType Leaf)){throw "The compiler was n
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root="$repo\USMProject\mods_examples"
+$previewFile=Join-Path $root 'gameplay_previews.txt'
+$previewIds=[IO.File]::ReadAllLines($previewFile)
 $examples=Get-ChildItem -LiteralPath $root -Directory | Where-Object {
-    $_.Name -notlike '_*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'mod.json') -PathType Leaf)
+    $_.Name -notin $previewIds -and $_.Name -notlike '_*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'mod.json') -PathType Leaf)
 } | Sort-Object Name
 if(!($examples)){throw "There are no examples in $root"}
 $zipfile=Join-Path $env:TMP ("examples-"+[guid]::NewGuid().ToString("N")+'.zip')
@@ -63,7 +65,7 @@ try {
 } finally { $zip.Dispose() }
 $exe=Join-Path $output 'USMProjectMods.exe'
 $icon=if($env:OPENUSM_GAME_ICON){(Get-Item -LiteralPath $env:OPENUSM_GAME_ICON).FullName}else{"$src\icon.ico"}
-$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$icon","/win32manifest:$src\app.manifest","/resource:$zipfile,USMProject.Examples.zip")
+$options=@('/noconfig','/nostdlib+','/nologo','/langversion:latest','/unsafe+','/platform:x64','/target:winexe','/warnaserror+','/optimize+','/utf8output','/codepage:65001','/deterministic+','/debug-',"/out:$exe","/win32icon:$icon","/win32manifest:$src\app.manifest","/resource:$zipfile,USMProject.Examples.zip","/resource:$previewFile,USMProject.GameplayPreviews.txt")
 foreach($assembly in 'mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions','System.Web','System.Xml','System.Data','System.IO.Compression','System.IO.Compression.FileSystem','System.Numerics'){
     $file=Join-Path $References "$assembly.dll"
     if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing: $file"}

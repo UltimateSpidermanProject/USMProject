@@ -29,7 +29,7 @@ thread_local std::shared_ptr<const Bundle> gallery_view;
 constexpr std::size_t capacity=384u*1024*1024;
 #include "mods_glb_runtime.inl" // NATIVE: private GLB images
 
-// Materialize the included example in the same library that the manager uses.
+// Materialize the fixture only in the isolated gameplay SDK probe.
 // Publish the complete directory in one move and leave any local copy intact.
 bool install_bundled_menu(const fs::path& folder) {
     const auto destination=folder/fs::path(bundled::id);
@@ -381,8 +381,13 @@ Runtime::~Runtime() {
         try { mark_running(storage,false,hidden); } catch (...) {}
     }
 }
-void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,bool safe,bool game_session,bool test_bundle) {
+Library Runtime::scan(const State& state,bool recover) const {
+    if (gameplay_probe) return discover(folder,edition,state,recover);
+    return discover(folder,edition,state,recover,{},bundled::preview_ids);
+}
+void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,bool safe,bool test_bundle) {
     hidden=invisible;
+    gameplay_probe=hidden && test_bundle;
     disabled=safe;
     edition=mode;
     wchar_t path[32768]{};
@@ -406,11 +411,11 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
         loaded=false;
         std::fprintf(stderr,"MODS_START %s\n",e.what());
     }
-    draft=discover(folder,edition,state,recover);
+    draft=scan(state,recover);
     bool seeded=false;
     const bool found=std::any_of(draft.entries.begin(),draft.entries.end(),
         [](const Entry& e) { return e.mod.id==bundled::id; });
-    if (game_session && loaded && !recover && (!hidden || test_bundle) && !found) {
+    if (gameplay_probe && loaded && !recover && !found) {
         try {
             seeded=install_bundled_menu(folder);
             if (seeded && std::find(state.order.begin(),state.order.end(),bundled::id)==state.order.end()) {
@@ -420,7 +425,7 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
             }
             // Another game window can finish installing the example first.
             if (seeded || fs::exists(folder/fs::path(bundled::id)))
-                draft=discover(folder,edition,state);
+                draft=scan(state);
         } catch (const std::exception& e) { std::fprintf(stderr,"MODS_START %s\n",e.what()); }
     }
     if (apply(true,false) && seeded) {
@@ -434,7 +439,7 @@ bool Runtime::apply(bool models,bool rescan) {
     try {
         const auto old=snapshot();
         if (rescan) {
-            auto next=discover(folder,edition,draft.state());
+            auto next=scan(draft.state());
             // A partially saved manifest has no valid id. Match the directory
             // too, so an editor's failed save cannot silently unload a skin.
             for (const auto& e : next.entries) if (e.broken() && e.mod.id.empty()) {
@@ -701,7 +706,7 @@ void Runtime::create(const fs::path& test_folder) {
                 <<"\",\n  \"author\": \"Autor\",\n  \"version\": \"1.0\",\n  \"type\": \"texture\",\n"
                 <<"  \"description\": \"Mi primer mod\",\n  \"changes\": []\n}\n";
             f.close();
-            draft=discover(folder,edition,draft.state());
+            draft=scan(draft.state());
             message="Creado "+name;
             return;
         }

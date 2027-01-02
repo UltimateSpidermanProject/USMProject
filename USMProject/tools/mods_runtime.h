@@ -63,6 +63,8 @@ class Runtime {
     pathfs::path storage;
     bool hidden=true, disabled=false, marked=false;
     std::string edition;
+    bool gameplay_probe=false;
+    Library scan(const State& state,bool recover=false) const;
     unsigned long long poll_at=0, changed_at=0;
     std::size_t signature=0;
 public:
@@ -70,7 +72,7 @@ public:
     Library draft;
     std::string message;
     ~Runtime();
-    void start(const pathfs::path& root,const std::string& mode,bool invisible,bool safe,bool game_session=false,bool test_bundle=false);
+    void start(const pathfs::path& root,const std::string& mode,bool invisible,bool safe,bool test_bundle=false);
     bool apply(bool models,bool rescan=true);
     bool changed(unsigned long long now);
     void create(const pathfs::path& test_folder={}); // MODS: optional isolated test library

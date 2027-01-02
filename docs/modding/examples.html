@@ -440,15 +440,15 @@
 </code></pre>
 <p><a href="index.html">USMProject modding guide</a></p>
 </section><p><a href="index.html">Browse assets →</a></p><section id="gameplay"><h2>Gameplay mods</h2>
-<p>These examples work in Original and Remaster. Copy an example folder into the active mods directory, enable it in Mods and apply. The game installs <strong>Mod Menu</strong> automatically.</p>
+<p>These development examples demonstrate the Gameplay SDK in Original and Remaster. Their source is available on GitHub while the public libraries hold back the five packages.</p>
 <ul>
-<li><code>example_mod_menu</code> opens with F7 during play or X from pause. Try character models, player health, invincibility and jump height.</li>
+<li><code>example_mod_menu</code> demonstrates a menu that opens with F7 during play or X from pause. It demonstrates the selection of character and boss appearances and configurable jump height.</li>
 <li><code>example_debug_tools</code> shows live frame timing, location and health. Its actions change player HP, time and weather, and teleport the player to interiors from free roam.</li>
 <li><code>example_training</code> demonstrates a small menu with configurable healing.</li>
 <li><code>example_carnage</code> replaces the Venom slot with a Carnage profile. It sets 200 HP and 24 attack damage, and enables feeding with the hunger drain disabled.</li>
 <li><code>example_wolverine</code> replaces the Spider-Man slot with a Wolverine profile and binds his available attack animations through the SDK.</li>
 </ul>
 <p>Each character also adds two remappable attacks. K or LB uses Carnage’s lash or Wolverine’s advancing slash. L or R3 uses Carnage’s double slash or Wolverine’s berserker slash. Open Controls to find the <strong>[MOD]</strong> entries. Keyboard and gamepad overrides are saved for each mod, character slot and attack ID.</p>
-<p>Enable both character examples and enter free roam. Use <strong>Change Character</strong> in pause to switch between the slots. When a profile supports both charged jump and swing, the ability button charges a jump on the ground and starts a swing on a new press in the air.</p>
-<p>See the <a href="gameplay.html">Gameplay SDK</a> for profile fields, capabilities, animation bindings and menu actions.</p></section>
+<p>In free roam, <strong>Change Character</strong> in pause switches between the player slots assigned by active mods. When a profile supports both charged jump and swing, the ability button charges a jump on the ground and starts a swing on a new press in the air.</p>
+<p>These five gameplay examples are source references. See the <a href="gameplay.html">Gameplay SDK</a> for profile fields, capabilities, animation bindings and menu actions.</p></section>
 </article></main></body></html>
