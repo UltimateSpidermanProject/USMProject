@@ -37,7 +37,7 @@
     void remaster_gallery(RemasterKey, ULONGLONG) {}
     void remaster_loading(RemasterKey, ULONGLONG) {}
     std::optional<HudCanvas> remaster_hud_canvas;
-    HudCanvas& remaster_canvas() { return remaster_hud_canvas.emplace(HudCanvas::width,hud_scale()); }
+    HudCanvas& remaster_canvas(bool = false) { return remaster_hud_canvas.emplace(HudCanvas::width,hud_scale()); }
     RemasterSink* remaster_begin_hud(std::uint64_t) { return nullptr; }
     std::size_t remaster_minimap(std::optional<float>) { return 0; }
     void remaster_present_hud(HudCanvas&, int) {}

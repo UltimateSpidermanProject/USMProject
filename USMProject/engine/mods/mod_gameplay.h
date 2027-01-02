@@ -41,9 +41,9 @@ struct GameplayItem {
     GameplayAction action;
     // Action parameter. Jump height uses a percent or a signed change in percentage points.
     int value = 0;
-    std::optional<GameplayModel> model;
+    std::optional<GameplayModel> model{};
     bool native_moves = true;
-    std::string destination;
+    std::string destination{};
 };
 
 struct GameplayMenu {

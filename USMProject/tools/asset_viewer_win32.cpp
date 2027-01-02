@@ -49536,7 +49536,9 @@ struct App {
                         const auto& panel = active_boss_gauge();
                         const std::string_view expected = phase ? "hg_boss_electro_nosuit" : "hg_boss_electro_suit";
                         if (panel.art_id != expected) fail("V08 displayed the other phase's boss panel");
+#if OPENUSM_REMASTER
                         if (ui_new(Part::Boss) && !remaster_portrait(panel,true)) fail("V08 boss portrait missing");
+#endif
                         if (!capture.empty()) watch_shot(capture,phase ? "electro-powered" : "electro-suited");
                         std::printf("ELECTRO_HUD_TEST icon=%d art=%s\n",icon,panel.art_id.c_str());
                         electro_gauges[phase] = true;

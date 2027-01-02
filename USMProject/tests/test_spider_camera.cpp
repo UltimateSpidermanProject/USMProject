@@ -235,14 +235,14 @@ OPENUSM_TEST(Camera, script_follow_uses_the_mount_sphere_then_releases_it) {
     mount.visual_radius = 5.584614f;  // CH_VWR_RHINO, nglMesh+0x30
     mount.visual_center[2] = 0.4964f;
     for (int hz : {30, 60, 120}) {
-        for (int i = 0; i < hz*2; ++i) camera.advance(mount,1.0f/hz);
+        for (int i = 0; i < hz*2; ++i) camera.advance(mount,1.0f/static_cast<float>(hz));
         CHECK_TRUE(near_to(camera.target().radius,2.5f));
         CHECK_TRUE(near_to(camera.target().visual_center[1],3.75f));
         CHECK_TRUE(near_to(camera.target().visual_center[2],0.4964f));
         CHECK_TRUE(near_to(camera.target().min_look,4.8375f));
         CHECK_TRUE(near_to(camera.target().max_look,8.0f));
         CHECK_TRUE(distance(camera.view().eye,camera.target().position) > 4.5f);
-        for (int i = 0; i < hz*2; ++i) camera.advance(hero,1.0f/hz);
+        for (int i = 0; i < hz*2; ++i) camera.advance(hero,1.0f/static_cast<float>(hz));
         CHECK_TRUE(near_to(camera.target().radius,0.75f));
         CHECK_TRUE(near_to(camera.target().max_look,4.4775f));
     }
