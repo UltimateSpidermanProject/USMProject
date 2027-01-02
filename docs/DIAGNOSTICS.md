@@ -15,6 +15,18 @@ A smaller window or a lower desktop resolution can require a final resize even i
 In Remaster, `internal` on the `Remaster` line shows the size of the 3D scene before smart scaling.
 Choose **Smart scaling → Off** to keep the scene at the selected resolution. Auto can reduce it under GPU load.
 
+## HD building facades
+
+**Graphics → HD building facades** applies the next time the city is loaded. It starts enabled in Remaster and disabled in Original. Each edition remembers its own setting.
+
+The city loader doubles the resolution of eligible opaque wall textures from the installed PC packs and stores the results locally. Glass, animated surfaces, characters and shared textures keep their usual paths. Texture mods have priority. The cache fits about 256 MiB and regenerates missing entries as districts load. The session log prints `FACADE_HD` counts for generated and reused textures per district. This option increases texture size independently of the display resolution.
+
+## Remaster cinematic cache
+
+The first playback uses the installed DAT while the Remaster prepares a local MP4 in the background. Finished copies are kept in the active profile's `cache/movies-4k-v1` folder. They preserve the source aspect ratio within 3840 × 2160. The audio and subtitle timeline come from the game. The cache keeps up to about 2 GiB across movies and prefers preserving recently played entries.
+
+In the session log, `MOVIE_CACHE generated` confirms a completed copy and `MOVIE_CACHE hit` confirms reuse. The hit shows the stored dimensions and the frame dimensions sent to the GPU. Vulkan applies the cinema filter to both the direct DAT and cached playback. A changed DAT gets a fresh copy. If the cache is missing, damaged or unavailable, the player can read the original DAT directly. In-engine cinematics keep the live camera, animation and effects and use the selected Remaster rendering resolution and scale.
+
 ## Choose a GPU
 
 Open **Diagnostics → GPU on next launch**. The launcher asks the game for the GPU models Vulkan detects on this computer. Select a model, close the game if it's running and start either edition. **Last GPU** shows which card rendered the last session. That card can differ from the one driving your laptop screen.

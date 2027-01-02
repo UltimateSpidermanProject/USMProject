@@ -355,6 +355,31 @@ OPENUSM_TEST(MissionWorld, hit_points_never_pass_their_maximum) {
     CHECK_FALSE(world.take_hero_health_type().has_value());
 }
 
+OPENUSM_TEST(MissionWorld, boss_health_panel_follows_the_script) {
+    MissionWorld world;
+    std::vector<std::uint32_t> out(1);
+    const auto suited = world.create_entity({}, "electro_suit", "ELECTRO_SUIT");
+    const auto powered = world.create_entity({}, "electro_nosuit", "ELECTRO_UNSUITED");
+    const auto show = [&](float icon, EntityHandle boss) {
+        world.library_call({}, call(0, "turn_on_boss_health(num,entity)", {bits(icon), boss}), out);
+    };
+    CHECK_EQ(world.boss_health_icon(), -1);
+    show(10, suited);
+    CHECK_EQ(world.boss_health_entity(), suited);
+    CHECK_EQ(world.boss_health_icon(), 10);
+    show(9, powered);
+    world.destroy_entity({}, suited);
+    CHECK_EQ(world.boss_health_entity(), powered);
+    CHECK_EQ(world.boss_health_icon(), 9);
+    world.library_call({}, call(0, "turn_off_boss_health()", {}), out);
+    CHECK_EQ(world.boss_health_entity(), EntityHandle{0});
+    CHECK_EQ(world.boss_health_icon(), -1);
+    show(9, powered);
+    world.destroy_entity({}, powered);
+    CHECK_EQ(world.boss_health_entity(), EntityHandle{0});
+    CHECK_EQ(world.boss_health_icon(), -1);
+}
+
 // turn_on_third_party_health 0x680090: S11 shows Sable's bar, V08 Spider-Man's.
 OPENUSM_TEST(MissionWorld, third_party_health_bar) {
     MissionWorld world;

@@ -43,7 +43,6 @@ class DirectInputPads {
         std::uint32_t id = 4;
         bool seen = false, xinput = false, has_pov = false;
         std::unique_ptr<IDirectInputDevice8W,Release> handle;
-        History history{};
         DirectSample sample{};
         std::array<Range,6> ranges{};
 
@@ -100,7 +99,6 @@ class DirectInputPads {
             if (!read(state)) {
                 // Input can be lost on Alt+Tab. Never spin on a controller
                 // that is unplugged or owned by another foreground window.
-                history = {};
                 if (FAILED(handle->Acquire()) || !read(state)) return false;
             }
             const std::array<LONG,6> values{state.lX,state.lY,state.lZ,state.lRx,state.lRy,state.lRz};
@@ -119,6 +117,7 @@ class DirectInputPads {
     HWND window_ = nullptr;
     DirectInputDiscovery discovery_;
     bool open_failed_ = false;
+    std::uint32_t next_id_ = 4;
 
     void found(const DIDEVICEINSTANCEW& info) {
         for (auto& device : devices_) {
@@ -132,13 +131,10 @@ class DirectInputPads {
             open_failed_ = true;
             return;
         }
-        // Reserve 0..3 for XInput. Reuse holes only after removal.
-        for (const auto& existing : devices_) {
-            if (device.id < existing.id) break;
-            ++device.id;
-        }
+        // An unplugged device's last button state never belongs to its replacement.
+        device.id = next_id_++;
         device.seen = true;
-        devices_.insert(devices_.begin() + static_cast<std::ptrdiff_t>(device.id-4),std::move(device));
+        devices_.push_back(std::move(device));
     }
     static BOOL CALLBACK enumerate(const DIDEVICEINSTANCEW* info, void* context) {
         try { static_cast<DirectInputPads*>(context)->found(*info); }
@@ -163,33 +159,38 @@ class DirectInputPads {
         return !open_failed_;
     }
 public:
+    struct Reading {
+        std::uint32_t id;
+        bool xinput;
+        State state;
+    };
+
     void rescan() { discovery_.changed(GetTickCount64()); }
     void reset() {
         discovery_.reset_focus();
-        for (auto& device : devices_) {
-            device.history = {};
-            device.handle->Unacquire();
-        }
+        for (auto& device : devices_) device.handle->Unacquire();
     }
-    void poll(HWND window, ULONGLONG now, bool have_xinput, Selection& selector) {
+    void poll(HWND window, ULONGLONG now, bool have_xinput, std::vector<Reading>& readings) {
         if (window != window_) {
             devices_.clear();
             window_ = window;
             discovery_ = {};
         }
+        readings.clear();
         if (!window_) return;
         if (discovery_.take(now) && !scan()) discovery_.failed(now);
         for (auto it = devices_.begin(); it != devices_.end();) {
             auto& device = *it;
             if (have_xinput && device.xinput) {
-                device.history = {};
-            } else if (!device.update()) {
+                ++it;
+                continue;
+            }
+            if (!device.update()) {
                 it = devices_.erase(it);
                 discovery_.failed(now);
                 continue;
-            } else {
-                selector.offer(device.id,device.history,map_direct(device.sample));
             }
+            readings.push_back({device.id,device.xinput,map_direct(device.sample)});
             ++it;
         }
     }

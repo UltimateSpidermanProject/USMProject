@@ -95,6 +95,7 @@ endif()
 add_library(USMProject_core STATIC
   engine/mods/mod_manifest.cpp # MODS: format
   engine/mods/mod_library.cpp # MODS: order and settings
+  engine/mods/mod_gameplay.cpp
   engine/mods/mod_conflicts.cpp # MODS: priority
   engine/mods/mod_model.cpp # MODS: GLB
   engine/core/log.cpp
@@ -554,6 +555,12 @@ if(OPENUSM_BUILD_TOOLS)
   # Diagnostic Windows D3D9 viewer: explicit pack/row/mesh inputs only.
   # No D3DX, no retail process, no material/skeleton policy.
   if(WIN32)
+    set(bundled_mod "${CMAKE_CURRENT_SOURCE_DIR}/mods_examples/example_mod_menu")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${bundled_mod}/mod.json" "${bundled_mod}/menu.json")
+    file(READ "${bundled_mod}/mod.json" USM_BUNDLED_MOD_MANIFEST)
+    file(READ "${bundled_mod}/menu.json" USM_BUNDLED_MOD_MENU)
+    configure_file(tools/bundled_mod_menu.h.in "${CMAKE_CURRENT_BINARY_DIR}/bundled_mod_menu.h" @ONLY)
     add_executable(asset_viewer_win32 WIN32 tools/asset_viewer_win32.cpp tools/game_audio_win32.cpp tools/player_music.cpp
                    tools/mods_runtime.cpp tools/collector_session.cpp tools/collector_video.cpp # MODS: in-memory resources and collector extras
                    tools/ui_language.cpp tools/controller_win32.cpp)
@@ -564,6 +571,7 @@ if(OPENUSM_BUILD_TOOLS)
     if(OPENUSM_REMASTER)
       target_sources(asset_viewer_win32 PRIVATE tools/remaster_ui_win32.cpp)
     endif()
+    target_include_directories(asset_viewer_win32 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_definitions(asset_viewer_win32 PRIVATE USMPROJECT_VERSION="${PROJECT_VERSION}" OPENUSM_REMASTER=$<BOOL:${OPENUSM_REMASTER}>)
     target_link_libraries(asset_viewer_win32 PRIVATE USMProject_core d3d9 comdlg32 comctl32 gdi32 gdiplus winmm xinput9_1_0 dinput8 dxguid windowscodecs ole32 uuid mfuuid)
     target_compile_options(asset_viewer_win32 PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${OPENUSM_WARNINGS}>")

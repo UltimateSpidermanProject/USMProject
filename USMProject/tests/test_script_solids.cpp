@@ -26,6 +26,24 @@ std::size_t faces_at(const CollisionSurface& surface, float x, float z) {
 }
 }  // namespace
 
+OPENUSM_TEST(ScriptSolids, stationary_rescue_television_uses_its_small_collider) {
+    MissionWorld world;
+    const auto tv = world.create_entity({}, "cutscenes\\shared\\entities\\tvbox", std::nullopt);
+    auto& entity = *world.entity(tv);
+    entity.position = {10, 0, 20};
+    auto small = *wall();
+    small.nodes.front().radius = 0.4f;
+    CHECK_TRUE(ScriptSolids::stands(entity, small));
+    const auto enabled = script_string_hash("ENABLED");
+    const auto suspended = script_string_hash("SUSPENDED");
+    entity.ifc[enabled] = 1;
+    CHECK_FALSE(ScriptSolids::stands(entity, small));
+    entity.ifc[suspended] = 1;
+    CHECK_TRUE(ScriptSolids::stands(entity, small));
+    entity.solid = false;
+    CHECK_FALSE(ScriptSolids::stands(entity, small));
+}
+
 OPENUSM_TEST(ScriptSolids, a_wall_of_a_script_stands_where_its_entity_does) {
     MissionWorld world;
     const auto handle = world.create_entity({}, "effects\\entities\\fx_bbarrier_30", std::string("barrier"));

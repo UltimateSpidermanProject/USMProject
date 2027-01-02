@@ -1,0 +1,53 @@
+{
+  "api": 1,
+  "title": {
+    "en": "Mod Menu",
+    "es": "Menú de mods"
+  },
+  "items": [
+    {
+      "label": {
+        "en": "Characters and bosses",
+        "es": "Personajes y jefes"
+      },
+      "action": "browse_characters"
+    },
+    {
+      "label": {
+        "en": "Debug overlay",
+        "es": "Panel de depuración"
+      },
+      "action": "toggle_debug"
+    },
+    {
+      "label": {
+        "en": "Reset toggles",
+        "es": "Restablecer interruptores"
+      },
+      "action": "reset_tools"
+    },
+    {
+      "label": {
+        "en": "Increase jump height (+25%)",
+        "es": "Subir altura de salto (+25%)"
+      },
+      "action": "adjust_jump_height",
+      "value": 25
+    },
+    {
+      "label": {
+        "en": "Decrease jump height (-25%)",
+        "es": "Bajar altura de salto (-25%)"
+      },
+      "action": "adjust_jump_height",
+      "value": -25
+    },
+    {
+      "label": {
+        "en": "Restore profile jump height",
+        "es": "Restaurar altura de salto"
+      },
+      "action": "set_jump_height"
+    }
+  ]
+}

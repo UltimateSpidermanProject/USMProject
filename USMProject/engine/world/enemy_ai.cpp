@@ -1981,13 +1981,12 @@ std::optional<int> EnemyBrain::graph_frame(const BrainInput& in, BossSenses& sen
         }
         if (const auto leap = venom_.s01_check(senses)) return leap;
         if (venom_.attack_time > 0.0f || std::abs(in.target[1] - in.position[1]) > 3.0f) return std::nullopt;
-        const auto pick = combat::choose_chain(p.chains, p.table, choice(in), rand);  // 0x471700
-        if (!pick) return std::nullopt;
-        const auto& chain = p.chains[*pick];
+        auto candidates = choice(in);
         const Vec3 ahead{in.target[0] + in.target_velocity[0] * venom_.prediction, in.target[1] + in.target_velocity[1] * venom_.prediction,
                          in.target[2] + in.target_velocity[2] * venom_.prediction};
-        const float d = dist(in.position, ahead);  // +0x48
-        if (d < chain.min_attack_distance || d > chain.max_attack_distance) return std::nullopt;
+        candidates.predicted_distance = dist(in.position, ahead);  // +0x48
+        const auto pick = combat::choose_chain(p.chains, p.table, candidates, rand);
+        if (!pick) return std::nullopt;
         combat_.chain = *pick;
         return code::kSuccess;
     }

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "example_wolverine",
+  "name": "Wolverine Player",
+  "version": "1.0.0",
+  "author": "USMProject",
+  "type": "gameplay",
+  "description": {
+    "en": "Play as Wolverine in the Spider-Man slot.",
+    "es": "Jugá como Wolverine en el lugar de Spider-Man."
+  },
+  "tags": [
+    "gameplay",
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "changes": [
+    {
+      "kind": "gameplay",
+      "target": "wolverine",
+      "file": "player.json"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ namespace UsmModTool
                 return row;
             }
         }
-        internal static readonly string[] Kinds = { "texture", "ui", "model", "font", "text", "music", "sound", "pack" };
+        internal static readonly string[] Kinds = { "texture", "ui", "model", "font", "text", "music", "sound", "pack", "gameplay" };
         public string Id = "", Name = "", Author = "";
         /// <summary>What kind of mod an empty template declares.</summary>
         public string Type = "texture";
@@ -58,7 +58,8 @@ namespace UsmModTool
             item.Target = target ?? Guess(item);
             Items.Add(item); return item;
         }
-        internal static string Guess(Item i) => i.Kind == "font" ? "remaster" : i.Kind == "music" ? "FE_MUSIC_MAINMENU" : Path.GetFileNameWithoutExtension(i.Source);
+        internal static string Guess(Item i) => i.Kind == "font" ? "remaster" : i.Kind == "music" ? "FE_MUSIC_MAINMENU" :
+            i.Kind == "gameplay" ? "menu" : Path.GetFileNameWithoutExtension(i.Source);
 
         /// <summary>What is wrong with a file, or null.</summary>
         internal string Problem(Item item)

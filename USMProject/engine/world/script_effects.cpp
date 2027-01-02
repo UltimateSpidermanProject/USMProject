@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/retail_string_hash.h"
+#include "world/comic_page.h"
 
 namespace openusm::world {
 
@@ -27,18 +28,20 @@ void ParticleEntities::step(const MissionWorld& world, float seconds, const Find
             const auto name = effect_name(entity.type_name);
             if (name.empty()) continue;
             known = entities_.emplace(handle, Entity{}).first;
-            known->second.shown = entity.shown + 1;  // starts below
         }
         auto& mine = known->second;
-        const bool over = entity.visible && (!mine.visible || mine.shown != entity.shown);
+        const bool restarted = mine.shown != entity.shown;
+        const bool pulse = !entity.visible && restarted;
+        const bool over = pulse || (entity.visible && (!mine.visible || restarted));
         mine.visible = entity.visible;
         mine.shown = entity.shown;
-        if (!entity.visible) {
+        if (!entity.visible && !pulse) {
             mine.playing.clear();
             continue;
         }
         const aeps::Vec3 at{entity.position.x, entity.position.y, entity.position.z};
         if (over) {
+            mine.rolled = 0;
             mine.playing.clear();
             if (const auto* effects = find(effect_name(entity.type_name)))
                 for (const auto effect : *effects)
@@ -54,7 +57,7 @@ void ParticleEntities::step(const MissionWorld& world, float seconds, const Find
         const float x = flat > 1e-4f ? f.x / flat : 0.0f, z = flat > 1e-4f ? f.z / flat : 1.0f;
         // A newly visible effect began this frame. A slow frame can span
         // its entire emission window before it has ever been drawn.
-        const float elapsed = over ? std::min(seconds, 1.0f / 60.0f) : seconds;
+        const float elapsed = pulse ? 1.0f / 60.0f : over ? std::min(seconds, 1.0f / 60.0f) : seconds;
         for (auto& play : mine.playing) {
             // The caller's effect table may have grown since the start.
             if (const auto* system = describe(play.effect)) play.live.system = system;
@@ -72,6 +75,35 @@ void ParticleEntities::step(const MissionWorld& world, float seconds, const Find
                                           [](const Playing& p) { return aeps::finished(p.live); }),
                            mine.playing.end());
     }
+}
+
+bool CameraFlashes::step(const MissionWorld& world) {
+    for (auto it = shown_.begin(); it != shown_.end();)
+        it = world.entity(it->first) ? std::next(it) : shown_.erase(it);
+    bool flash = false;
+    for (const auto& [handle, entity] : world.entities()) {
+        const std::string_view type = entity.type_name;
+        const auto separator = type.find_last_of("\\/");
+        const auto name = separator == std::string_view::npos ? type : type.substr(separator+1);
+        if (name.size() != 12 || retail_hash(name) != retail_hash("fx_cam_flash")) continue;
+        auto& before = shown_[handle];
+        flash |= entity.visible || entity.shown > before;
+        before = entity.shown;
+    }
+    return flash;
+}
+
+std::uint8_t effect_cast_list(const MissionWorld& world, const WorldEntity& effect,
+                              const std::vector<std::vector<std::string>>& groups) noexcept {
+    const auto* entity = &effect;
+    // A malformed attachment cycle must never trap the renderer.
+    for (auto count = world.entities().size(); entity && count; --count) {
+        if (entity->kind == WorldEntity::Kind::Hero) return 1;
+        if (entity->name_hash)
+            if (const auto list = comic_page::cast_list(entity->name_hash, false, groups)) return list;
+        entity = entity->parent ? world.entity(entity->parent) : nullptr;
+    }
+    return 0;
 }
 
 Result<std::unique_ptr<EffectScript>> EffectScript::load(const Source& source) {

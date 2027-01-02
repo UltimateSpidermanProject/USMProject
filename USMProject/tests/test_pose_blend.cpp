@@ -66,6 +66,21 @@ OPENUSM_TEST(PoseBlend, a_turning_limb_keeps_its_length) {
     CHECK_TRUE(near(out.normal[0],-std::sqrt(3.0f)/2) && near(out.normal[1],0.5f));
 }
 
+OPENUSM_TEST(PoseBlend, mirror_moves_the_other_arm_without_reflecting_the_mesh) {
+    auto joints = arm();
+    joints[1].name = "BIP01 R HAND";
+    joints.push_back(PcrigJoint{"L_HAND",0,at(-1,0,0),{},at(1,0,0)});
+    const auto rig = make_pose_rig(joints);
+    std::vector<JointPose> pose{{},{ {0,0,0,1}, {2,1,0} },{ {0,0,0,1}, {-1,0,0} }};
+    const auto original = pose;
+    mirror_pose(rig,pose);
+    CHECK_TRUE(near(pose[1].position[0],1) && near(pose[1].position[1],0));
+    CHECK_TRUE(near(pose[2].position[0],-2) && near(pose[2].position[1],1));
+    mirror_pose(rig,pose);
+    for (std::size_t i = 0; i < pose.size(); ++i)
+        for (std::size_t k = 0; k < 3; ++k) CHECK_TRUE(near(pose[i].position[k],original[i].position[k]));
+}
+
 OPENUSM_TEST(PoseBlend, rotations_take_the_short_way) {
     // 0x5FD10E negates the second weight when the quaternions oppose.
     const std::array<float,4> a{0,0,0,1}, b{0,0,-std::sin(0.5f),-std::cos(0.5f)};
@@ -149,6 +164,9 @@ OPENUSM_TEST(PoseBlendCorpus, hero_clips_survive_the_joints) {
         {
             namespace rd = openusm::world::ragdoll;
             const auto bones = rd::map_bones(*joints);
+            CHECK_TRUE(bones[7] >= 0 && bones[14] >= 0);
+            CHECK_EQ(rig.mirrored_joints[static_cast<std::size_t>(bones[14])],static_cast<std::size_t>(bones[7]));
+            CHECK_EQ(rig.mirrored_joints[static_cast<std::size_t>(bones[7])],static_cast<std::size_t>(bones[14]));
             std::array<std::array<int,3>,10> within{};
             int poses = 0;
             float worst_gap = 0, worst_far = 0;

@@ -1,0 +1,31 @@
+{
+  "api": 1,
+  "title": {
+    "en": "Training Menu",
+    "es": "Entrenamiento"
+  },
+  "items": [
+    {
+      "label": {
+        "en": "Add 10 HP",
+        "es": "Sumar 10 de vida"
+      },
+      "action": "add_health",
+      "value": 10
+    },
+    {
+      "label": {
+        "en": "Restore health",
+        "es": "Restaurar toda la vida"
+      },
+      "action": "restore_health"
+    },
+    {
+      "label": {
+        "en": "Invincibility",
+        "es": "Invencibilidad"
+      },
+      "action": "toggle_invincibility"
+    }
+  ]
+}

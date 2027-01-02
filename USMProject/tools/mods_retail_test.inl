@@ -200,7 +200,7 @@
             for (auto& e : mods.draft.entries) if (e.mod.id=="example.interfaz") e.requested=on;
             if (!mods_apply(true)) fail("The interface mod was not applied");
             for (int i=0;i<4;++i) { render({}); Sleep(60); }
-            if (mods_ui_art!=on || (!options.hd_text && !options.hd_ui_art && (hud_scale()>1.4f)!=on))
+            if (mods_ui_art!=on || (!options.hd_text && !options.ui_textures_hd() && (hud_scale()>1.4f)!=on))
                 fail("The interface mod did not set the HUD's size");
             frame(on?"hud-mod":"hud-original");
         };

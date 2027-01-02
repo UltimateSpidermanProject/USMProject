@@ -24,6 +24,20 @@ Review the name, author, suit choice and possible conflicts in **New mod**. Clic
 
 See [Importing TexMod textures](../modtool/README.md#importing-texmod-textures) for detailed steps and limits.
 
+## Share a .usmmod package
+
+Select a mod in the USMProject Mods library and choose **Export .usmmod**. The tool saves a compressed file in its export folder. Attach that file to a Discord message to share it.
+
+To install one, choose **Import a mod** in USMProject Mods or **Import mod** in the game's Mods menu. The game uses the installed Mod Tool to validate and install the package. Imported mods start disabled. Select the new mod and apply it when ready. Mod Tool also accepts existing ZIPs and the TexMod formats listed above.
+
+A native package is a ZIP archive with these files at its root:
+
+- `usm-package.json` with `{"format":"usmproject.mod","version":1}`.
+- The existing `mod.json` and the files it references, including any font atlas sidecars. Relative paths within the mod are preserved.
+- Optional `preview.png` and small README or license files.
+
+The package version is separate from the manifest schema and the mod's own version. Android support is planned around the same package. A different tool may use the same extension, so USMProject verifies the package header on import.
+
 ## A complete example
 
 Save this manifest as `mod.json` and place `road.png` in the same folder.
@@ -75,6 +89,7 @@ A disabled dependency, a dependency cycle or a duplicate ID produces an error. *
 | `text` | One JSON file per language. For example, target `es` and supply an object whose keys are text IDs and whose values are translations. |
 | `pack` | A complete PCPACK applied in memory. Use the pack name as the target. |
 | `music` | A 16-bit PCM WAV. See [Custom music](#custom-music). |
+| `gameplay` | A JSON menu for the [Gameplay SDK](modding/gameplay.html). Omit `pack`. |
 | `sound` | A 16-bit PCM WAV targeted by the requested alias or effect name. See [Sound aliases and direct requests](#sound-aliases-and-direct-requests). |
 
 ## Character costumes
@@ -180,7 +195,7 @@ Run **Mods.cmd** to open the manager and **USMProject.exe** to open the launcher
 
 If you already have a profile or mod library from a previous release, USMProject keeps using its existing folder until you move it. When both folders exist, the new path takes priority. Close the game and manager before moving any files.
 
-The examples are embedded in the manager and available in `USMProject/mods_examples`. Collector's Edition extras work with every example disabled. To try a package, install it from **Examples**, enable it in **Library** and click **Save**. If you install and enable both conflict examples, the later row takes priority. Open **Conflicts** to check the result after reordering them.
+The examples are embedded in the manager and available in `USMProject/mods_examples`. The built-in Mod Menu installs into the active mods folder on first launch. See the [Gameplay SDK](modding/gameplay.html) for its JSON format and actions. Collector's Edition extras work with every example disabled. To try a package, install it from **Examples**, enable it in **Library** and click **Save**. If you install and enable both conflict examples, the later row takes priority. Open **Conflicts** to check the result after reordering them.
 
 ## Sound aliases and direct requests
 

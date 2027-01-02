@@ -78,7 +78,11 @@
         std::set<std::string> poses;  // one live deformation sample per ALS clip
         int hero = 0, rival = 0, cuts = 0, placements = 0, frame = 0, last_node = -1;
         bool finish_shot = false, in_cut = false, pictured = false, dialog = false, metered = false;
+        bool faced = false, timed = false, music_stopped = false;
+        unsigned digits = 0;
         bool cut_pose_changed = false, cut_fire = false;
+        unsigned camera_parents = 0;
+        std::set<std::tuple<int,std::uint32_t,std::uint32_t>> photographed;
         bool hero_animated = false, body_fire = false, dialogue_shot = false;
         std::optional<float> first_height;
         std::size_t body_quads = 0;
@@ -89,12 +93,41 @@
         bool varied = false;
         for (; frame<30000 && open.mission(); ++frame) {
             tick(XINPUT_GAMEPAD{});
+            const auto& race = roam.johnny;
+            faced |= race.faced_route;
+            timed |= race.clock.time() > 0 && race.clock.visible();
+            music_stopped |= race.finished && city_tune != CityTune::Script;
+            if (race.countdown) {
+                const auto bit = 1u << (race.countdown-1);
+                if (!(digits & bit)) shot(label+"-count-"+std::to_string(race.countdown));
+                digits |= bit;
+            }
             if (walk.igc && !in_cut) {
                 ++cuts;
                 pictured = false;
                 std::printf("JOHNNY_CUT frame=%d cut=%d name=%s\n",frame,cuts,walk.igc->name.c_str());
             }
             in_cut = walk.igc != nullptr;
+            if (in_cut && walk.igc->storm_page()) {
+                using Parent = S01CutStream::Camera::Parent;
+                if (walk.igc->camera) {
+                    for (const auto& track : walk.igc->cameras) {
+                        if (track.parent == Parent::Hero) camera_parents |= 1u;
+                        if (track.parent == Parent::Johnny) camera_parents |= 2u;
+                    }
+                }
+                if (check_render && std::getenv("OPENUSM_STORM_SHOTS")) {
+                    const auto& cut = *walk.igc;
+                    const auto sample = static_cast<std::uint32_t>(cut.panel_sample);
+                    for (const auto& panel : cut.panels) {
+                        if (sample < panel.first_frame || sample >= panel.last_frame ||
+                            !photographed.emplace(cuts,panel.name,cut.cameras[panel.camera].name).second) continue;
+                        shot(label+"-angle-"+std::to_string(cuts)+"-"+std::to_string(photographed.size()));
+                        std::printf("JOHNNY_ANGLE cut=%d time=%.3f panel=%08X camera=%08X\n",cuts,
+                                    static_cast<double>(cut.time),panel.name,cut.cameras[panel.camera].name);
+                    }
+                }
+            }
             if (in_cut && cuts == 1 && roam.torch && roam.torch->shown && roam.torch->actor_presented) {
                 const auto& torch = *roam.torch;
                 if (!first_cut_clip) {
@@ -194,7 +227,8 @@
             // into Johnny's duplicate trigger is not a waypoint for Spider-Man.
             hero_won |= a==16 && open.sv("g_spidey_won")==1;
             rival_won |= b==16 && open.sv("g_torch_won")==1;
-            if (idle || hero_won || rival_won || in_cut || !open.mission() || open.pauses_game() ||
+            if (idle || hero_won || rival_won || in_cut || race.countdown ||
+                !open.mission() || open.pauses_game() ||
                 roam.state->hero_frozen || !roam.state->controls_enabled || !meter.on() ||
                 open.sv("g_first_trick_marker")!=0 || frame%12 != 0) continue;  // test only, limit free fall between assists
 
@@ -233,6 +267,8 @@
         const auto errors = open.vm().faults().size();
         std::printf("JOHNNY_CLIP js_flyfd=%d frames=%zu sample=%zu deforms=%d\n",
                     clip_frames!=0,clip_frames,sampled,varied);
+        std::printf("JOHNNY_CAMERA_PARENTS mask=%u\n",camera_parents);
+        if (camera_parents != 3u) fail("Storm dialogue lost a live camera parent");
         std::printf("JOHNNY_CUT_PRESENTATION animated=%d fire=%d hero=%d aura=%d quads=%zu\n",
                     cut_pose_changed,cut_fire,hero_animated,body_fire,body_quads);
         const bool pass = !open.mission() && credit && outcome && flew && !nodes.empty() && visible && varied &&
@@ -244,6 +280,8 @@
                     placements,hero,rival,hero_won,rival_won,cuts,dialog,metered,flew,visible,nodes.size(),
                     static_cast<double>(open.gv(st::kTotal)),static_cast<double>(open.gv(school ? st::kIntro : st::kDone[course])),
                     credit,!open.mission(),errors,open.vm().unbound_natives().size(),pass);
+        std::printf("JOHNNY_HUD_TEST countdown=%u facing=%d timer=%d music_stopped=%d\n",digits,faced,timed,music_stopped);
+        if (!(digits==7 && faced && timed && music_stopped)) fail("Storm race presentation did not complete");
         if (!pass) fail("Storm race did not reach its expected scripted outcome");
         roam.only_event.clear();
     }

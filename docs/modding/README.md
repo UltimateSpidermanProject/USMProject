@@ -24,6 +24,7 @@ Open `docs/modding/index.html` in your extracted copy, or choose **Modding wiki*
 
 | Task | Reference |
 | --- | --- |
+| Add an in-game menu or debug tools | [Gameplay SDK](gameplay.html) |
 | Write `mod.json` | [A complete example](../MODS.md#a-complete-example) · [Resource types](../MODS.md#resource-types) |
 | Replace a suit or change its preview | [Character costumes](../MODS.md#character-costumes) · [Automatic portraits](../MODS.md#automatic-costume-portraits) |
 | Replace a sound or add music | [Sound aliases and direct requests](../MODS.md#sound-aliases-and-direct-requests) · [Custom music](../MODS.md#custom-music) |

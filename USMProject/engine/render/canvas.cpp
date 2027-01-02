@@ -18,7 +18,7 @@ unsigned pixels_for(unsigned layout, float scale) {
 Canvas::Canvas(unsigned canvas_width, float scale)
     : side_margin(static_cast<int>((std::max(canvas_width, kLayoutWidth) - kLayoutWidth) / 2)),
       layout_width_(std::max(canvas_width, kLayoutWidth)),
-      scale_(std::isfinite(scale) ? std::clamp(scale, 1.0f, 4.0f) : 1.0f),
+      scale_(std::isfinite(scale) ? std::clamp(scale, 1.0f, kMaxScale) : 1.0f),
       image_{pixels_for(layout_width_, scale_), pixels_for(kLayoutHeight, scale_), pixels_for(layout_width_, scale_) * 4,
              std::vector<std::uint8_t>(std::size_t{pixels_for(layout_width_, scale_)} *
                                        pixels_for(kLayoutHeight, scale_) * 4)} {}

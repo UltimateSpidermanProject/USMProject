@@ -36,6 +36,7 @@ public:
     using Image = format::DdsImage;
 
     static constexpr unsigned kLayoutWidth = 640, kLayoutHeight = 480;
+    static constexpr float kMaxScale = 4.5f;  // 2160 physical lines
     static constexpr CanvasClip kLayoutBounds{0, 0, kLayoutWidth, kLayoutHeight};
 
     explicit Canvas(unsigned canvas_width = kLayoutWidth, float scale = 1);
@@ -54,12 +55,15 @@ public:
     [[nodiscard]] float scale() const noexcept { return scale_; }
     [[nodiscard]] CanvasClip full_bounds() const noexcept;
 
+    void set_edge_inset(float inset) noexcept { edge_inset_ = inset; }
+    [[nodiscard]] float edge_inset() const noexcept { return edge_inset_; }
+
     // Keep the 640-unit panel and its clips together while drawing at a screen edge.
     enum class Edge { Left, Right };
     class ScopedAnchor {
     public:
         ScopedAnchor(Canvas& canvas, Edge edge, float dx = 0) : canvas_(canvas), saved_(canvas.origin_x_) {
-            canvas_.origin_x_ = dx + (edge == Edge::Left ? 0.0f : static_cast<float>(canvas.layout_width_ - kLayoutWidth));
+            canvas_.origin_x_ = dx + (edge == Edge::Left ? canvas.edge_inset_ : static_cast<float>(canvas.layout_width_ - kLayoutWidth)-canvas.edge_inset_);
         }
         ScopedAnchor(const ScopedAnchor&) = delete;
         ScopedAnchor& operator=(const ScopedAnchor&) = delete;
@@ -122,7 +126,7 @@ private:
     Image image_;
     std::vector<Prepared> pending_;
     unsigned workers_ = 0;
-    float origin_x_ = static_cast<float>(side_margin);
+    float origin_x_ = static_cast<float>(side_margin), edge_inset_ = 0;
     bool layout_stretch_ = false;
     bool detailed_art_sampling_ = false;
 

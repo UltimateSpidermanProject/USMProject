@@ -24,6 +24,10 @@ En Remaster usar `--picture 2 --remaster-ui`. El registro debe incluir los 22 `I
 3. Confirmar que el elemento se entrega al panel correcto y es visible en el cuadro correspondiente. En audio y subtítulos, comprobar la salida y las marcas de tiempo.
 4. Corregir el primer paso que se aparta de los datos del juego y probar el caso en Original y Remaster. Reutilizar el cambio en los casos que compartan la misma causa.
 
+## Comparar dos recorridos
+
+Usar `python scripts/compare_cinematic_logs.py base.log nueva.log` con registros del mismo recorrido. La herramienta empareja cada aparición de la escena y señala pérdidas de cámaras, poses, eventos, paneles o audio, así como nuevos fallos de resolución. Conservá el mismo capítulo, forma de entrada y opciones de captura. La verificación de la composición y la visibilidad sigue requiriendo imágenes del cuadro.
+
 ## Rescates comprobados dentro de su misión
 
 La prueba aislada marcaba seis referencias sin modelo. Al reproducir las escenas desde sus guiones en Original y Remaster, las seis resolvieron su modelo y tuvieron cuadros posados. Las cuatro cinemáticas terminaron de forma natural.
@@ -43,9 +47,37 @@ Para repetir S10, cambiar el capítulo de la prueba de S01 por `s10_spidey_vs_sa
 
 La prueba de la ambulancia guarda una captura por bloque de animación cuando se usa `--capture`. Buscar `IGC_LOAD` con `unresolved=0`, `IGC_POSE` para los actores enlazados por el guion e `IGC_END` con `natural=1`. Las pistas de cierre de personajes secundarios se registran en `IGC_ACTOR_RELEASE`. Queda verificar cómo se aplican al devolver el control. En PN12 la pista del paciente se grabó en el esqueleto compartido masculino. Si el guion pasaba un modelo femenino, el visor intentaba usar la jerarquía de ese esqueleto para mover la malla femenina y solo animaba dos huesos. Ahora se decodifican las pistas con el esqueleto del personaje elegido y se conserva el esqueleto fuente para interpretar sus canales. La paciente se sienta en la silla y acompaña su desplazamiento en Original y Remaster. En Original, las cuatro variantes médicas terminaron con éxito, incluida la variante de dos civiles que enlazó ambos modelos.
 
+## Transformación y combate de Electro (V08)
+
+El guion enciende la barra del jefe con el índice 10 durante la pelea con traje y con el 9 en la fase potenciada. La barra y el retrato de ambas interfaces se seleccionan con el mismo dato del guion.
+
+El recorrido asistido capturó ambos retratos, completó los dos segmentos de la transformación y registró los once eventos de los marcadores de carga y descarga. Peter conservó sus 200 puntos y reprodujo la animación de descarga. En una prueba separada con entradas de mando, Electro potenciado pasó a ataques de ráfaga y derrotó al jugador de prueba.
+
 ## Plano final de Electro (V08)
 
 En los 74 cuadros de V08_ELECTRO_DEATH, todos los vértices del cuerpo de Venom están detrás de la cámara de la escena. El más cercano al plano de cámara queda a 3,87 metros por detrás. La escena muestra a Electro por encuadre. El barrido aislado había registrado que el cuerpo de Venom se omitía en ambos bloques.
+
+## Recuadros de Throw Down, Beetle y Carnage
+
+En Throw Down, el CUT `3949F968` anima al mercenario `SAW3` y al arma `SAW3_GUN`. El modelo del mercenario tiene el cuchillo en la primera pieza. El visor conserva las piezas y los cuadros de material de la variante que el guion eligió para ese actor. La viñeta muestra el cuerpo, el arma y el cuchillo juntos.
+
+Los recuadros `5730629F` y `62892699` usan la posición del vehículo `VAN2` y la del agente `FOOTAGENT1`, respectivamente. El vehículo entra en la capa de reparto nombrada por el CUT. Los recuadros de Beetle y Carnage usan el mismo vínculo para sus cámaras relativas. El panel de curación de Carnage se cierra al terminar la animación o cuando el guion recibe la señal `HEAL_DONE`.
+
+Para repetir las comprobaciones con el mismo método de S01, usar `--campaign-chapters v03_throw_down,v10_beetle_battle,v12_venvscar`. En los registros de Throw Down, buscar `IGC_LIVE_VARIANT` para `0040BBBE` y dos cámaras `IGC_CAMERA_BIND` enlazadas a los dos participantes. En Carnage, probar el final de combate con entradas normales además del recorrido asistido.
+
+### Alas de Beetle
+
+La lista de texturas contiene un cuadro transparente para las alas retraídas y otro para las alas completamente abiertas. Durante el juego se elige el cuadro según el estado de vuelo. En las cinemáticas, la altura de la pose sobre la superficie decide el estado. El margen de apoyo cambia entre los dos estados para evitar que el material oscile junto al borde de una azotea.
+
+Los recorridos de S05 y Beetle Battle verifican el resultado. Con `USMPROJECT_TRACE_COMIC_LIVE`, buscar el cuadro 103 en el vuelo de la introducción de V10 y el cambio al cuadro 0 en el final del tramo de azotea de S05.
+
+## Fondos y efectos de recuadros en Vulkan
+
+Cada recuadro de seguimiento prepara su propia proyección y lista de fondos. Al terminar la pasada del fondo lejano, Vulkan limpia la profundidad dentro del rectángulo del recuadro. La limpieza de stencil para las sombras usa el mismo rectángulo. Las distancias de dibujo y la lista de sombras de edificios tienen en cuenta las cámaras visibles.
+
+Los efectos que miran a cámara se orientan y ordenan con la vista que los dibuja. La simulación de partículas avanza una vez por cuadro. La agrupación de quads consecutivos usa el identificador de cámara junto con el material y la profundidad.
+
+La prueba de dos recuadros distingue sus fondos rojo y verde y comprueba los dos rectángulos de limpieza de profundidad. También se verificó el recuadro de Silver Sable durante V09 junto con el cierre de S01 y los tres planos de Throw Down en Original y Remaster Ultra. En S01 llegaron los 22 eventos de los disparos en ambas ediciones.
 
 ## Casos pendientes de comparación
 

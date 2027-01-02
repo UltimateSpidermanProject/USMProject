@@ -33,12 +33,14 @@ bool ScriptSolids::stands(const WorldEntity& entity, const format::Colmesh& mesh
         return found == entity.ifc.end() ? 0.0f : found->second;
     };
     if (body("ENABLED") == 1 && body("SUSPENDED") == 0) return false;
-    return !mesh.nodes.empty() && mesh.nodes.front().radius > 0.5f;
+    // The TV holding the rescue victim has its own collision mesh, with a 0.4 m radius.
+    return !mesh.nodes.empty() && (mesh.nodes.front().radius > 0.5f || script_prop_name(entity.type_name) == "tvbox");
 }
 
 std::array<float, 16> ScriptSolids::pose_of(const WorldEntity& entity) {
     const V z = unit({entity.facing.x, entity.facing.y, entity.facing.z}, {0, 0, 1});
-    const V over = entity.up ? V{entity.up->x, entity.up->y, entity.up->z} : V{0, 1, 0};
+    const auto& up = entity.map_up ? entity.map_up : entity.up;
+    const V over = up ? V{up->x, up->y, up->z} : V{0, 1, 0};
     const V x = unit(cross(over, z), {1, 0, 0}), y = cross(z, x);
     return {x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0,
             entity.position.x, entity.position.y, entity.position.z, 1};

@@ -77,12 +77,16 @@ Interaction& Interface::create(std::uint32_t name_hash, std::uint32_t mode,
     return interactions.back();
 }
 
+Vec3 PointTrigger::center(const Pose& owner) const noexcept {
+    if (!relative) return offset;
+    Vec3 at{};
+    for (std::size_t k = 0; k < 3; ++k)
+        at[k] = owner.position[k] + offset[0] * owner.right[k] + offset[1] * owner.up[k] + offset[2] * owner.forward[k];
+    return at;
+}
+
 bool PointTrigger::contains(const Pose& owner, const Vec3& point) const noexcept {  // 0x4E0120
-    Vec3 at = offset;
-    if (relative) {  // 0x5BD230. INFERENCE: row-vector transform by the owner's matrix.
-        for (std::size_t k = 0; k < 3; ++k)
-            at[k] = owner.position[k] + offset[0] * owner.right[k] + offset[1] * owner.up[k] + offset[2] * owner.forward[k];
-    }
+    const auto at = center(owner);
     const float dx = at[0] - point[0], dy = at[1] - point[1], dz = at[2] - point[2];
     return dx * dx + dy * dy + dz * dz <= radius_sq;
 }

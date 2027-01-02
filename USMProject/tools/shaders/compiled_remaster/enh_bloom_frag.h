@@ -1,4 +1,4 @@
-// openusm shader d254347eb28db77dbcbc03031a7c4bcb1db2bc57ddc9ef4b140c2070eba89c67
+// openusm shader 1a31c8b6ad2027aa5d8bcf39be83f0a527b5ae14bd541c61712fb9ea2228c8d1
 	// 1011.8.0
 	 #pragma once
 const uint32_t enh_bloom_frag[] = {

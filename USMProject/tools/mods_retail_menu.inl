@@ -320,8 +320,8 @@
 
     // ---- input ----
     struct ModsTool { const char* name; const char* hint; WPARAM key; };
-    static const std::array<ModsTool,8>& mods_tools() {
-        static constexpr std::array<ModsTool,8> list{{
+    static const std::array<ModsTool,9>& mods_tools() {
+        static constexpr std::array<ModsTool,9> list{{
             {"APLICAR Y RECARGAR","APLICA LO QUE CAMBIASTE Y VUELVE A LEER LA CARPETA DE MODS.",'R'},
             {"MOSTRAR","ELIGE QUÉ CLASE DE MODS SE VE EN LA LISTA.",VK_TAB},
             {"SOLO CONFLICTOS","DEJA EN LA LISTA LOS MODS QUE CAMBIAN LO MISMO QUE OTRO.",'C'},
@@ -329,14 +329,16 @@
             {"MODO EDICIÓN","MIENTRAS JUGÁS, CADA ARCHIVO QUE GUARDES SE VUELVE A CARGAR SOLO.",'E'},
             {"CREAR UN MOD NUEVO","PREPARA UNA CARPETA CON SU MOD.JSON PARA QUE EMPIECES EL TUYO.",'N'},
             {"EXPORTAR TEXTURAS","GUARDA EN PNG LAS TEXTURAS DEL PERSONAJE, PARA EDITARLAS.",'X'},
-            {"ABRIR LA CARPETA","MUESTRA EN WINDOWS LA CARPETA DONDE VAN LOS MODS.",'O'}}};
+            {"ABRIR LA CARPETA","MUESTRA EN WINDOWS LA CARPETA DONDE VAN LOS MODS.",'O'},
+            {"IMPORTAR MOD","ELIGE UN ARCHIVO .USMMOD.",'I'}}};
         return list;
     }
-    static const std::array<ModsTool,3>& mods_first_steps() {
-        static constexpr std::array<ModsTool,3> list{{
+    static const std::array<ModsTool,4>& mods_first_steps() {
+        static constexpr std::array<ModsTool,4> list{{
             {"ABRIR LA CARPETA","MUESTRA EN WINDOWS LA CARPETA DONDE VAN LOS MODS.",'O'},
             {"VOLVER A BUSCAR","LEE OTRA VEZ LA CARPETA DE MODS.",'R'},
-            {"CREAR UN MOD NUEVO","PREPARA UNA CARPETA CON SU MOD.JSON PARA QUE EMPIECES EL TUYO.",'N'}}};
+            {"CREAR UN MOD NUEVO","PREPARA UNA CARPETA CON SU MOD.JSON PARA QUE EMPIECES EL TUYO.",'N'},
+            {"IMPORTAR MOD","ELIGE UN ARCHIVO .USMMOD.",'I'}}};
         return list;
     }
     enum class ModsAct { Switch, Wear, Up, Down, Apply };
@@ -970,7 +972,7 @@
         if (ui.page==ModsView::Card && !mods_chosen()) ui.page=ModsView::List;
         auto canvas=sliding && !front.in_game?front_canvas():HudCanvas(front_canvas_width(),hud_scale());
         canvas.set_ui_art(ui_art);
-        canvas.set_detailed_art_sampling(options.hd_ui_art || mods_ui_art);
+        canvas.set_detailed_art_sampling(options.ui_textures_hd() || mods_ui_art);
         canvas.set_layout_stretch(true);  // like every page of the pause menu
         if (sliding && ui.over_root) draw_pause_root(canvas,front,ui.slide,context);
         const bool visible=ui.slide.pages().page!=pause_ui::Menu::None;

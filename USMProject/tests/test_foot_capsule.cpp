@@ -6,6 +6,7 @@
 
 #include "test_harness.h"
 #include "world/foot_capsule.h"
+#include "world/jump_types.h"
 #include "world/walk_controller.h"
 
 using namespace openusm::world;
@@ -331,6 +332,45 @@ OPENUSM_TEST(FootCapsule, a_rise_under_an_overhang_stops) {
         }
         CHECK(body.position[0] < -1);
     }
+}
+
+OPENUSM_TEST(FootCapsule, player_jump_height_scales_the_apex) {
+    const auto floor = floor_with(0);
+    JumpProfile profile{};
+    profile.run_height = 3;
+    const auto peak = [&](const JumpProfile* active_profile, float scale, bool charged = false) {
+        WalkController body;
+        body.position = {0,0,0};
+        body.grounded = true;
+        TraversalInput input;
+        input.jump_profile = active_profile;
+        input.jump_height_scale = scale;
+        input.floor_offset = kOffset;
+        input.jump = input.jump_held = !charged;
+        input.venom = input.ability = charged;
+        if (charged) input.action_done = false;
+        float top = body.position[1];
+        for (int i = 0; i < 240; ++i) {
+            body.step_traversal(CollisionSurface(floor),input,kStep);
+            input.jump = false;
+            if (charged && i == 1) input.action_done = true;
+            top = std::max(top,body.position[1]);
+        }
+        return top;
+    };
+    const JumpProfile* authored = &profile;
+    for (const auto* active_profile : {authored,static_cast<const JumpProfile*>(nullptr)}) {
+        const float normal = peak(active_profile,1.0f);
+        CHECK(normal > 0.5f);
+        CHECK(peak(active_profile,2.0f) > 1.7f*normal);
+        CHECK(peak(active_profile,0.5f) < 0.7f*normal);
+    }
+    profile.allow_super_jump = true;
+    profile.type_height[static_cast<std::size_t>(jump::JumpType::SuperJumpRun)] = 8;
+    const float charged = peak(&profile,1.0f,true);
+    CHECK(charged > 2.0f);
+    CHECK(peak(&profile,2.0f,true) > 1.7f*charged);
+    CHECK(peak(&profile,0.5f,true) < 0.7f*charged);
 }
 
 // The corner of a roof with parapets of 1 m: their top beside him is no ceiling.

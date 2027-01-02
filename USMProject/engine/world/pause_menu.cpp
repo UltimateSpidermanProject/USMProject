@@ -394,7 +394,6 @@ void PauseMenu::root_cross(const Context& context) {
             switch (dialog_slot_) {
             case 7: commands_.push_back(Command::ExitMission); break;
             case 8: commands_.push_back(Command::ToggleHero); break;
-            case 5: commands_.push_back(Command::Unlockables); break;
             default: break;
             }
         }
@@ -415,12 +414,8 @@ void PauseMenu::root_cross(const Context& context) {
         break;
     case 4: enter(7); break;
     case 5:
-        if (context.save_blocked) break;
-        if (context.in_mission) open_dialog(kBodyUnlockables, false);
-        else {
-            commands_.push_back(Command::Unlockables);
-            active_ = Menu::Unlockables;
-        }
+        commands_.push_back(Command::Unlockables);
+        active_ = Menu::Unlockables;
         break;
     case 6: enter(8); break;
     case 7:
@@ -511,12 +506,13 @@ void PauseMenu::input(Button button, const Context& context) {
         // OnUp 0x61BD00 / OnDown 0x61BE10: wrap 0..9, skip 8 when 0x5BAF50.
         const int step = button == Button::Up ? -1 : 1;
         const int slots = context.photo_available ? kRootSlots+1 : kRootSlots;
-        // Insert Photo Mode ahead of the optional recovery/blank slot.
+        // Insert Photo Mode immediately after Unlockables.
         const auto slot_at = [&](int index) {
-            if (!context.photo_available || index < kRootSlots-1) return index;
-            return index == kRootSlots-1 ? kPhotoSlot : kRootSlots-1;
+            if (!context.photo_available || index < kPhotoPosition) return index;
+            return index == kPhotoPosition ? kPhotoSlot : index-1;
         };
-        int next = slot_at(selected_);
+        int next = selected_ == kPhotoSlot ? kPhotoPosition :
+            selected_ + (context.photo_available && selected_ >= kPhotoPosition ? 1 : 0);
         do {
             next = (next+step+slots)%slots;
         } while (slot_at(next) == 8 && context.hero_switch_blocked);

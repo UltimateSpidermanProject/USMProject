@@ -3,6 +3,7 @@
 #endif
 #define NOMINMAX
 #define VK_USE_PLATFORM_WIN32_KHR
+#include <tuple>
 #include <chrono>
 #include <volk.h>
 
@@ -155,7 +156,7 @@ static_assert(sizeof(Material) == 128);
 
 // Flags only this file sets: the shadow map pass and the fogged world.
 constexpr std::uint32_t kShadowCaster = 8192u, kFogged = 16384u,
-    kWipe = Flat | Grade;  // no draw has both
+    kWipe = Flat | Grade, kMovieFilter = Flat | OpaqueAlpha;
 // 0x592F80 / 0x593060: each projected shadow is drawn at 256 x 256 and
 // filtered once to 128 x 128, with an empty border of one texel.
 constexpr std::uint32_t kShadowTarget = 256, kShadowMap = 128;
@@ -216,7 +217,7 @@ struct VulkanViewport::State {
     VkPipeline lined_actor{}, lined_actor_blend{}, actor_line{};
     bool has_stencil = false;
     bool depth_clamp = false;  // the shadow volumes past a lens's far plane still count
-    Buffer vertices, indices, readback;
+    Buffer vertices, indices, readback, preview_readback;
     std::size_t resident_vertex_count = 0;
     struct SceneUpload {
         std::size_t slot;
@@ -371,19 +372,19 @@ struct VulkanViewport::State {
         bool pending = false, uploaded = false;
         VulkanViewport::CardPose pose{};
     };
-    std::array<Card,VulkanViewport::kCards> cards;
+    std::array<Card,VulkanViewport::kCards+1> cards;
     std::array<Card,VulkanViewport::kStamps> stamps;
     std::vector<VulkanViewport::Stamp> stamp_places;
     float fade = 0;
     void set_card(Card& card, const format::DdsImage& image);
     void upload_card(Card& card);
-    bool render(const Frame& frame, Capture* capture);
+    bool render(const Frame& frame, Capture* capture, Capture* world_preview);
 };
 
 // The rows of two textures differ far more often than their long pack paths.
 struct RowFirst {
     bool operator()(const VulkanViewport::TextureKey& a, const VulkanViewport::TextureKey& b) const {
-        return a.second != b.second ? a.second < b.second : a.first < b.first;
+        return std::tie(a.row,a.hd,a.height,a.cinematic,a.base_drop,a.pack) < std::tie(b.row,b.hd,b.height,b.cinematic,b.base_drop,b.pack);
     }
 };
 
@@ -963,6 +964,7 @@ VulkanViewport::State::~State() {
         destroy(vertices);
         destroy(indices);
         destroy(readback);
+        destroy(preview_readback);
         destroy(scene_staging);
         for (auto& texture : textures) destroy(texture);
         for (const auto& page : texture_pages) vkFreeMemory(device,page.memory,nullptr);
@@ -1602,6 +1604,21 @@ void VulkanViewport::State::release_frozen_world() {
     page_copy = {};
 }
 
+static VkExtent2D scene_texture_extent(const VulkanViewport::SceneImage& image) {
+    return {std::max(1u,image.pixels->width >> image.base_drop),std::max(1u,image.pixels->height >> image.base_drop)};
+}
+
+static std::size_t scene_texture_bytes(const VulkanViewport::SceneImage& image) {
+    const auto extent=scene_texture_extent(image);
+    return static_cast<std::size_t>(extent.width)*extent.height*4;
+}
+
+static format::DdsImage reduce_scene_texture(const VulkanViewport::SceneImage& image) {
+    auto pixels=halved(*image.pixels);
+    if (image.base_drop>1) pixels=halved(pixels);
+    return pixels;
+}
+
 bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::SceneImage>& images, std::size_t budget, std::size_t max_images) {
     if (textures.empty() || !scene_uploads.empty()) return false;  // the last scene is still going up
     std::set<VulkanViewport::TextureKey,RowFirst> resident;
@@ -1612,7 +1629,7 @@ bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::Scene
     bool complete = true;
     for (const auto& image : images) {
         if (!image.key || !image.pixels || image.pixels->rgba.empty() || !resident.insert(*image.key).second) continue;
-        const auto size = image.pixels->rgba.size();
+        const auto size = scene_texture_bytes(image);
         // Many tiny textures can be more expensive to create than one
         // large upload. Bound both costs, but always admit the first image.
         if (batch.size() >= max_images || (!batch.empty() && bytes+size > budget)) {
@@ -1633,7 +1650,8 @@ bool VulkanViewport::State::upload_ahead(const std::vector<VulkanViewport::Scene
     // The new images wait behind the current scene's slots, where no draw
     // reaches them; set_scene moves them by key and describes them.
     for (const auto* image : batch) {
-        const auto& pixels = *image->pixels;
+        const auto reduced=image->base_drop ? std::optional{reduce_scene_texture(*image)} : std::nullopt;
+        const auto& pixels = reduced ? *reduced : *image->pixels;
         std::memcpy(destination+static_cast<std::size_t>(offset),pixels.rgba.data(),pixels.rgba.size());
         const auto slot = textures.size();
         const VkExtent2D image_extent{pixels.width,pixels.height};
@@ -1666,7 +1684,7 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     release_frozen_world();
     scene_uploads.clear();
     std::vector<Image> next(images.size()+1);
-    const auto minimum_descriptors = static_cast<std::uint32_t>(next.size()+3+held.size()+VulkanViewport::kCards+VulkanViewport::kStamps);
+    const auto minimum_descriptors = static_cast<std::uint32_t>(next.size()+3+held.size()+cards.size()+stamps.size());
     std::size_t reused = 0, sent = 0;
     std::map<VulkanViewport::TextureKey,std::size_t,RowFirst> active;
     for (std::size_t i = 1; i < textures.size(); ++i)
@@ -1702,7 +1720,7 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
         if (!image.key || !image.pixels || image.pixels->rgba.empty()) continue;
         const auto found = active.find(*image.key);
         const auto mip_levels=image.mipmapped
-            ? scene_mip_levels(filtered_mipmaps,{image.pixels->width,image.pixels->height}) : 1u;
+            ? scene_mip_levels(filtered_mipmaps,scene_texture_extent(image)) : 1u;
         if (found != active.end() && textures[found->second].handle &&
             textures[found->second].mods_levels==mip_levels) {
             next[i+1] = std::exchange(textures[found->second],{});
@@ -1723,7 +1741,7 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     texture_sizes.assign(textures.size(),VkExtent2D{});
     texture_sizes[0] = {1,1};
     for (std::size_t i = 0; i < images.size(); ++i)
-        if (images[i].pixels) texture_sizes[i+1] = {images[i].pixels->width,images[i].pixels->height};
+        if (images[i].pixels) texture_sizes[i+1] = scene_texture_extent(images[i]);
     scene_index_bytes = geometry.size()*sizeof(std::uint32_t);
     if (enhanced) enhanced->scene_changed = enhanced->textures_changed = true;
     const auto retired = Clock::now();
@@ -1746,7 +1764,7 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     const format::DdsImage white{1,1,4,{255,255,255,255}};
     VkDeviceSize size = textures.front().handle ? 0 : white.rgba.size();
     for (std::size_t i = 0; i < images.size(); ++i)
-        if (images[i].pixels && !textures[i+1].handle) size += images[i].pixels->rgba.size();
+        if (images[i].pixels && !textures[i+1].handle) size += scene_texture_bytes(images[i]);
     if (size) make_buffer(scene_staging,size,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     auto* destination = static_cast<std::uint8_t*>(scene_staging.mapped);
     VkDeviceSize offset = 0;
@@ -1760,7 +1778,8 @@ void VulkanViewport::State::set_scene(const std::vector<std::uint32_t>& geometry
     if (!textures.front().handle) prepare(0,white);
     for (std::size_t i = 0; i < images.size(); ++i)
         if (!textures[i+1].handle && images[i].pixels && !images[i].pixels->rgba.empty()) {
-            prepare(i+1,*images[i].pixels);
+            if (images[i].base_drop) prepare(i+1,reduce_scene_texture(images[i]));
+            else prepare(i+1,*images[i].pixels);
             if (images[i].mipmapped) textures[i+1].mods_levels=scene_mip_levels(filtered_mipmaps,texture_sizes[i+1]);
             ++sent;
         }
@@ -1859,7 +1878,11 @@ void VulkanViewport::State::upload_card(Card& card) {
     card.uploaded = true;
 }
 
-bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
+bool VulkanViewport::State::render(const Frame& frame, Capture* capture, Capture* world_preview) {
+    // Keep preview readback independent of the regular screenshot path.
+    if (!can_capture) world_preview = nullptr;
+    const auto preview_size = world_preview && world_preview->whole_view ? extent :
+        VkExtent2D{std::min(752u,extent.width),std::min(312u,extent.height)};
     if (capture && !can_capture) throw std::runtime_error("Vulkan surface format does not support capture");
     using clock = std::chrono::steady_clock;
     const auto ms = [](clock::time_point a, clock::time_point b) {
@@ -1976,6 +1999,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     update_frame_data(frame);
     const auto image_bytes = static_cast<VkDeviceSize>(extent.width)*extent.height*4;
     if (capture) make_buffer(readback,image_bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    if (world_preview) make_buffer(preview_readback,4ull*preview_size.width*preview_size.height,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     const auto uploaded = clock::now();
     frame_timing_probe.mark(frame_timing_probe.sample.upload);
     begin_commands();
@@ -2011,6 +2035,10 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     }
     const bool remastered = enhanced && frame.enhanced.level && (!use_frozen || refresh_frozen) &&
                             enhanced->draw(frame,copy_all_vertices);
+    if (std::getenv("USMPROJECT_TEST_CINEMA") && (frame.movie_filter || !frame.camera_regions.empty()))
+        std::printf("CINEMA_FRAME movie=%d cached=%d source=%ux%u render=%ux%u output=%ux%u panels=%zu enhanced=%d level=%u\n",
+                    frame.movie_filter,frame.movie_prepared,overlay_extent.width,overlay_extent.height,extent.width,extent.height,
+                    surface_extent.width,surface_extent.height,frame.camera_regions.size(),remastered,frame.enhanced.level);
     frame_timing_probe.other("finish_enhanced");
     if (const auto* probe=std::getenv("USMPROJECT_RENDER_TEST"); probe && *probe) {
         const auto mipmaps=std::count_if(textures.begin(),textures.end(),[](const auto& texture) {
@@ -2153,13 +2181,13 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     bool marked_stencil = false;  // by the actors with a second outline
     // Building shadows (0x53D5E0): count the volumes in the stencil, then lay
     // one black quad over every pixel left inside one.
-    const auto draw_building_shadows = [&](const Matrix& camera) {
+    const auto draw_building_shadows = [&](const Matrix& camera, const VkRect2D& clip) {
         if (!draw_volumes) return;
         if (std::exchange(marked_stencil,false) ||
             std::any_of(frame.draws.begin(),frame.draws.end(),[](const auto& item) { return item.pass == Pass::DecalMark; })) {
             VkClearAttachment stencil_clear{};
             stencil_clear.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-            const VkClearRect area{scissor,0,1};
+            const VkClearRect area{clip,0,1};
             vkCmdClearAttachments(command,1,&stencil_clear,1,&area);
         }
         // What is clamped lies a hair before the sky (depth 0), so the sky stays clear.
@@ -2221,7 +2249,8 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
         marked_stencil = marked_stencil || !actor_lines.empty();
         actor_lines.clear();
     };
-    const auto draw_world = [&](const Matrix& camera, const Matrix& sky, std::size_t region, std::uint32_t shows = 0x7f,
+    const auto draw_world = [&](const Matrix& camera, const Matrix& sky, const VkRect2D& clip,
+                                std::size_t region, std::uint32_t shows = 0x7f,
                                 const std::array<CastLook,5>* looks = nullptr, const Matrix* far_camera = nullptr) {
         bool background_done = false;
         const auto& far_view = far_camera ? *far_camera : frame.background_camera;
@@ -2231,7 +2260,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             const bool sky_pass = item.pass == Pass::Sky || item.pass == Pass::SkyOverlay;
             if (!(shows & (sky_pass ? 0x40u : item.cast_list ? 1u << (item.cast_list-1u) : 0x20u))) continue;
             if (!background_done && !sky_pass) {
-                draw_background(scissor,region,far_view);
+                draw_background(clip,region,far_view);
                 background_done = true;
             }
             if (!actor_lines.empty() && (item.pass == Pass::Translucent || item.pass == Pass::Additive ||
@@ -2244,8 +2273,8 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             draw(item,sky_pass ? sky : camera);
         }
         draw_actor_lines(camera);
-        if (!background_done) draw_background(scissor,region,far_view);
-        if ((shows & 0xa0u) == 0x20u) draw_building_shadows(camera);
+        if (!background_done) draw_background(clip,region,far_view);
+        if ((shows & 0xa0u) == 0x20u) draw_building_shadows(camera,clip);
     };
     // The comic panels over the play (Sable's in V09), in either picture.
     const auto draw_insets = [&] {
@@ -2254,7 +2283,8 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             return VkClearRect{{{static_cast<std::int32_t>(x),static_cast<std::int32_t>(y)},
                                 {std::min(box[2],extent.width-x),std::min(box[3],extent.height-y)}},0,1};
         };
-        for (const auto& inset : frame.insets) {
+        for (std::size_t i = 0; i < frame.insets.size(); ++i) {
+            const auto& inset = frame.insets[i];
             const auto fill = [&](const VkClearRect& area, std::uint32_t colour) {
                 if (!area.rect.extent.width || !area.rect.extent.height) return;
                 VkClearAttachment attachments[2]{};
@@ -2269,7 +2299,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             fill(area_of(inset.border),inset.border_colour);
             fill(inner,frame.world_background);
             vkCmdSetScissor(command,0,1,&inner.rect);
-            draw_world(inset.view.camera,inset.view.sky,1,inset.view.shows,nullptr,&inset.view.background);
+            draw_world(inset.view.camera,inset.view.sky,inner.rect,i+1,inset.view.shows,nullptr,&inset.view.background);
             vkCmdSetScissor(command,0,1,&scissor);
             for (const auto& line : inset.lines) draw(line,{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1});
         }
@@ -2286,7 +2316,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
         bound_scenery = 0;
         if (frame.camera_regions.empty() && frame.page.empty()) draw_insets();
     } else if ((!use_frozen || refresh_frozen) && frame.camera_regions.empty() && frame.page.empty()) {
-        draw_world(frame.camera,frame.sky,0);
+        draw_world(frame.camera,frame.sky,scissor,0);
         draw_insets();
     } else if (!use_frozen || refresh_frozen) {
         VkClearAttachment attachments[2]{};
@@ -2343,7 +2373,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             if (!draw_comic_panel(i)) {
                 vkCmdSetScissor(command,0,1,&whole);
                 ink = region.ink;
-                draw_world(region.camera,region.sky,i+1,region.shows,&region.looks,&region.background);
+                draw_world(region.camera,region.sky,whole,i+1,region.shows,&region.looks,&region.background);
                 ink = frame.ink;
                 if (panel_needs_coverage(region.shows)) draw_comic_panel(i,true);
             }
@@ -2383,7 +2413,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
             vkCmdClearAttachments(command,whole ? 2 : 1,attachments+(whole ? 0 : 1),1,&area);
             vkCmdSetScissor(command,0,1,&clip);
             ink = region.ink;
-            draw_world(region.camera,region.sky,i+1,region.shows,&region.looks,&region.background);
+            draw_world(region.camera,region.sky,clip,i+1,region.shows,&region.looks,&region.background);
             ink = frame.ink;
             // Preserve the authored borders, holes and translucency.
             if (panel_needs_coverage(region.shows)) draw_comic_panel(i,true);
@@ -2399,9 +2429,24 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
         marker.indexed = false;
         draw(marker,frame.camera);
     }
-    if (refresh_frozen) {
+    if (refresh_frozen || world_preview) {
         vkCmdEndRenderPass(command);
-        copy_window(frozen_world.handle,frozen_uploaded);
+        if (world_preview) {
+            // Sample the exact frame before the pause overlay, dimming or cards.
+            image_barrier(image,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT);
+            VkBufferImageCopy copy{};
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+            copy.imageOffset = {static_cast<std::int32_t>((extent.width-preview_size.width)/2),
+                                static_cast<std::int32_t>((extent.height-preview_size.height)/2),0};
+            copy.imageExtent = {preview_size.width,preview_size.height,1};
+            vkCmdCopyImageToBuffer(command,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,preview_readback.handle,1,&copy);
+            image_barrier(image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        }
+        if (refresh_frozen) copy_window(frozen_world.handle,frozen_uploaded);
         begin_pass();
     }
     const Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -2415,7 +2460,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     if (frame.has_overlay && overlay.descriptor) {
         Draw hud{static_cast<std::uint32_t>(frame.vertex_count+frame.effects.size()),6};
         hud.pass = Pass::Overlay;
-        hud.flags = Textured;
+        hud.flags = Textured | (frame.movie_filter ? kMovieFilter : 0u);
         hud.indexed = false;
         draw(hud,identity,overlay.descriptor);
     }
@@ -2453,6 +2498,7 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
         }
         for (std::size_t i = 0; i < cards.size(); ++i) {
             if (i == VulkanViewport::kUnderFade) shade(fade);
+            if (i == VulkanViewport::kMovieCaption && !frame.movie_filter) continue;
             const auto& card = cards[i];
             const auto& p = card.pose;
             if (p.alpha <= 0 || !card.uploaded || !card.image.descriptor) continue;
@@ -2581,17 +2627,19 @@ bool VulkanViewport::State::render(const Frame& frame, Capture* capture) {
     frame_timing_probe.end(frame.draws.size());
     timing.draws = frame.draws.size();
     timing.vertex_bytes = copied_vertices*sizeof(Vertex);
-    if (capture) {
-        {
-            const CostSpan waiting("gpu_wait");
-            check(vkWaitForFences(device,1,&frame_fence,VK_TRUE,UINT64_MAX),"Read Vulkan frame");
-        }
-        capture->width = extent.width;
-        capture->height = extent.height;
-        const auto* first = static_cast<const std::uint8_t*>(readback.mapped);
-        capture->bgra.assign(first,first+static_cast<std::size_t>(image_bytes));
-        if (color_format == VK_FORMAT_R8G8B8A8_UNORM || color_format == VK_FORMAT_R8G8B8A8_SRGB)
-            for (std::size_t i = 0; i < capture->bgra.size(); i += 4) std::swap(capture->bgra[i],capture->bgra[i+2]);
+    if (capture || world_preview) {
+        const CostSpan waiting("gpu_wait");
+        check(vkWaitForFences(device,1,&frame_fence,VK_TRUE,UINT64_MAX),"Read Vulkan frame");
+        const auto read = [&](Capture& out, const Buffer& buffer,VkExtent2D size) {
+            out.width = size.width;
+            out.height = size.height;
+            const auto* first = static_cast<const std::uint8_t*>(buffer.mapped);
+            out.bgra.assign(first,first+4ull*size.width*size.height);
+            if (color_format == VK_FORMAT_R8G8B8A8_UNORM || color_format == VK_FORMAT_R8G8B8A8_SRGB)
+                for (std::size_t i = 0; i < out.bgra.size(); i += 4) std::swap(out.bgra[i],out.bgra[i+2]);
+        };
+        if (capture) read(*capture,readback,extent);
+        if (world_preview) read(*world_preview,preview_readback,preview_size);
     }
     return true;
 }
@@ -2697,8 +2745,14 @@ bool VulkanViewport::has_frozen_world(std::uint32_t width, std::uint32_t height)
 }
 VulkanViewport::Timing VulkanViewport::last_timing() const { return state_->timing; }
 
-bool VulkanViewport::render(std::uint32_t width, std::uint32_t height, const Frame& frame, Capture* capture) {
-    return state_->resize(width,height) && state_->render(frame,capture);
+std::array<std::uint32_t,2> VulkanViewport::prepare_frame_extent(std::uint32_t width, std::uint32_t height) {
+    if (!state_->resize(width,height)) return {};
+    return {state_->extent.width,state_->extent.height};
+}
+
+bool VulkanViewport::render(std::uint32_t width, std::uint32_t height, const Frame& frame, Capture* capture,
+                            Capture* world_preview) {
+    return state_->resize(width,height) && state_->render(frame,capture,world_preview);
 }
 
 }  // namespace openusm::render

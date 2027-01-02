@@ -54,8 +54,8 @@ function(usm_movie_sdk)
   configure_file(third_party/ffmpeg/COPYING.GPLv3 "${CMAKE_CURRENT_BINARY_DIR}/licenses/FFmpeg-GPL.txt" COPYONLY)
 endfunction()
 
-add_library(usm_movie STATIC tools/movie_win32.cpp)
-target_link_libraries(usm_movie PUBLIC USMProject_core PRIVATE winmm)
+add_library(usm_movie STATIC tools/movie_win32.cpp tools/movie_cache_win32.cpp)
+target_link_libraries(usm_movie PUBLIC USMProject_core PRIVATE winmm ole32 mfuuid)
 target_compile_options(usm_movie PRIVATE ${OPENUSM_WARNINGS})
 usm_movie_sdk()
 

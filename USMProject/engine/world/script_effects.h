@@ -51,6 +51,18 @@ private:
     std::uint32_t seed_ = 1;
 };
 
+// Camera pulses can start and end between two rendered frames.
+class CameraFlashes {
+public:
+    bool step(const MissionWorld& world);
+private:
+    std::map<EntityHandle, unsigned> shown_;
+};
+
+// Use an explicitly authored cast list, or the list of the effect's parent.
+[[nodiscard]] std::uint8_t effect_cast_list(const MissionWorld& world, const WorldEntity& effect,
+    const std::vector<std::vector<std::string>>& groups) noexcept;
+
 // A script executable that runs the functions the host asks for. The thread of
 // its own constructor (the mission) is dropped before it runs.
 class EffectScript {

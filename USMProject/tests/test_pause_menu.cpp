@@ -63,7 +63,7 @@ OPENUSM_TEST(PauseMenu, the_running_mission_decides_exit_save_and_goals) {
     CHECK_TRUE(of("lm_storm_races", 1).in_mission && of("trick_race", 3).in_mission);
     CHECK_TRUE(of("midtown_combat_tour", 4).goals_blocked && !of("trick_race", 3).goals_blocked);
 
-    // S01: slots 1 and 5 do nothing, slot 7 leaves the game without asking.
+    // S01 blocks saving and keeps the gallery available.
     const auto ctx = of("s01_fathers_pride", 0);
     auto menu = opened(ctx);
     CHECK_EQ(menu.root_texts(ctx)[7].label, 266u);
@@ -75,16 +75,17 @@ OPENUSM_TEST(PauseMenu, the_running_mission_decides_exit_save_and_goals) {
     cross_at(1);
     CHECK_TRUE(menu.active() == Menu::Root);
     cross_at(5);
-    CHECK_TRUE(menu.active() == Menu::Root && !menu.dialog() && menu.take_commands().empty());
+    CHECK_TRUE(menu.active() == Menu::Unlockables && !menu.dialog() && has(menu.take_commands(), Command::Unlockables));
+    menu = opened(ctx);
     cross_at(7);
     CHECK_TRUE(!menu.dialog() && has(menu.take_commands(), Command::ExitGame));
 
-    // In a race UNLOCKABLES asks first; in a city event it does not.
+    // An active race can browse the gallery as well.
     const auto race = of("trick_race", 3);
     auto asked = opened(race);
     for (int i = 0; i < 5; ++i) asked.input(Button::Down, race);
     asked.input(Button::Cross, race);
-    CHECK_EQ(asked.dialog_body(), 270u);
+    CHECK_TRUE(asked.active() == Menu::Unlockables && !asked.dialog() && has(asked.take_commands(),Command::Unlockables));
     const auto event = of("sh01_gang_war", 1);
     auto direct = opened(event);
     for (int i = 0; i < 5; ++i) direct.input(Button::Down, event);
@@ -163,6 +164,24 @@ OPENUSM_TEST(PauseMenu, up_down_wrap_ten_slots_and_skip_the_hero_switch) {
     CHECK_EQ(menu.selected(), 9);
     const auto texts = menu.root_texts(blocked);
     CHECK_TRUE(!texts[8].visible);
+}
+
+OPENUSM_TEST(PauseMenu, photo_mode_is_between_unlockables_and_credits) {
+    Context ctx;
+    ctx.photo_available = true;
+    auto menu = opened(ctx);
+    for (int i = 0; i < 5; ++i) menu.input(Button::Down,ctx);
+    CHECK_EQ(menu.selected(), 5);
+    menu.input(Button::Down,ctx);
+    CHECK_EQ(menu.selected(), kPhotoSlot);
+    menu.input(Button::Cross,ctx);
+    CHECK_TRUE(has(menu.take_commands(),Command::PhotoMode));
+    menu.input(Button::Down,ctx);
+    CHECK_EQ(menu.selected(), 6);
+    menu.input(Button::Up,ctx);
+    CHECK_EQ(menu.selected(), kPhotoSlot);
+    menu.input(Button::Up,ctx);
+    CHECK_EQ(menu.selected(), 5);
 }
 
 OPENUSM_TEST(PauseMenu, recovery_only_uses_the_blank_slot_in_opted_in_free_roam) {

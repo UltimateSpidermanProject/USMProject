@@ -86,6 +86,12 @@ OPENUSM_TEST(EnemyCombat, chain_weight_filters_distance_range_and_links) {
     CHECK_TRUE(near(chain_weight(c, t, in), 0.0f));
     in.current_category = retail_hash("Combat_Idle");
     CHECK_TRUE(near(chain_weight(c, t, in), 0.5f));
+    c.min_attack_distance = 0.5f;
+    c.max_attack_distance = 3.0f;
+    in.predicted_distance = 3.5f;
+    CHECK_TRUE(near(chain_weight(c, t, in), 0.0f));
+    in.predicted_distance = 3.0f;
+    CHECK_TRUE(near(chain_weight(c, t, in), 0.5f));
     RetailRand rand;
     in.has_als = false;
     CHECK_FALSE(choose_chain({c}, t, in, rand).has_value());

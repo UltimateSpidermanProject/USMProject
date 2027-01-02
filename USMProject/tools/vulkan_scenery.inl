@@ -223,17 +223,18 @@ format::DdsImage halved(const format::DdsImage& from) {
     out.height = std::max(1u,from.height/2);
     out.row_stride = std::size_t{out.width}*4;
     out.rgba.resize(out.row_stride*out.height);
-    for (std::uint32_t y = 0; y < out.height; ++y)
-        for (std::uint32_t x = 0; x < out.width; ++x) {
-            const std::uint32_t x0 = std::min(x*2,from.width-1), x1 = std::min(x*2+1,from.width-1);
-            const std::uint32_t y0 = std::min(y*2,from.height-1), y1 = std::min(y*2+1,from.height-1);
-            for (std::size_t c = 0; c < 4; ++c) {
-                const auto at = [&](std::uint32_t px, std::uint32_t py) {
-                    return static_cast<unsigned>(from.rgba[(std::size_t{py}*from.width+px)*4+c]); };
-                out.rgba[(std::size_t{y}*out.width+x)*4+c] =
-                    static_cast<std::uint8_t>((at(x0,y0)+at(x1,y0)+at(x0,y1)+at(x1,y1)+2)/4);
-            }
+    const std::size_t right = from.width > 1 ? 4 : 0;
+    const std::size_t below = from.height > 1 ? from.row_stride : 0;
+    for (std::uint32_t y = 0; y < out.height; ++y) {
+        const auto* top = from.rgba.data()+std::size_t{y}*2*from.row_stride;
+        const auto* bottom = top+below;
+        auto* target = out.rgba.data()+std::size_t{y}*out.row_stride;
+        for (std::uint32_t x = 0; x < out.width; ++x, target += 4) {
+            const auto pixel = std::size_t{x}*8;
+            for (std::size_t c = 0; c < 4; ++c)
+                target[c] = static_cast<std::uint8_t>((top[pixel+c]+top[pixel+right+c]+bottom[pixel+c]+bottom[pixel+right+c]+2)/4);
         }
+    }
     return out;
 }
 std::uint64_t picture_key(const format::DdsImage& image) {

@@ -85,7 +85,32 @@ float wipe_shadow(vec2 at, float amount, float mode, float aspect) {
     return max(1.0 - smoothstep(radius - soft, radius + soft, gap), near * near * near * 0.35);
 }
 
+// Catmull-Rom reconstruction from the local decoded video. Combine the
+// two positive inner lobes in each axis using the GPU's linear sampler.
+vec4 cinema_weights(float t) {
+    float t2 = t * t, t3 = t2 * t;
+    return vec4(-0.5*t+t2-0.5*t3, 1.0-2.5*t2+1.5*t3, 0.5*t+2.0*t2-1.5*t3, -0.5*t2+0.5*t3);
+}
+vec3 cinema_picture(vec2 uv) {
+    vec2 size = vec2(textureSize(diffuse,0));
+    vec2 at = uv*size-0.5, b = floor(at), f = at-b;
+    vec4 wx = cinema_weights(f.x), wy = cinema_weights(f.y);
+    vec3 xs = vec3(b.x-1.0,b.x+wx.z/(wx.y+wx.z),b.x+2.0);
+    vec3 ys = vec3(b.y-1.0,b.y+wy.z/(wy.y+wy.z),b.y+2.0);
+    vec3 sx = vec3(wx.x,wx.y+wx.z,wx.w), sy = vec3(wy.x,wy.y+wy.z,wy.w);
+    vec3 rgb = vec3(0.0);
+    for (int y=0; y<3; ++y) for (int x=0; x<3; ++x) {
+        vec2 tap = clamp(vec2(xs[x],ys[y]),vec2(0.0),size-1.0);
+        rgb += textureLod(diffuse,(tap+0.5)/size,0.0).rgb*sx[x]*sy[y];
+    }
+    return clamp(rgb,0.0,1.0);
+}
+
 void main() {
+    if ((material.flags & 2098176u) == 2098176u) {  // kMovieFilter
+        pixel = vec4(cinema_picture(texcoord),1.0);
+        return;
+    }
     if ((material.flags & 10485760u) == 10485760u) {  // kWipe
         pixel = vec4(0.0, 0.0, 0.0, wipe_shadow(texcoord, material.tint.x, material.tint.y, material.tint.w));
         return;

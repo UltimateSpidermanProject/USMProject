@@ -1,0 +1,85 @@
+{
+  "api": 1,
+  "title": {
+    "en": "Debug Tools",
+    "es": "Depuración"
+  },
+  "items": [
+    {
+      "label": {
+        "en": "Debug overlay",
+        "es": "Panel de depuración"
+      },
+      "action": "toggle_debug"
+    },
+    {
+      "label": {
+        "en": "Interior teleport",
+        "es": "Traslado a interiores"
+      },
+      "action": "browse_interiors"
+    },
+    {
+      "label": {
+        "en": "Add 25 HP",
+        "es": "Sumar 25 de vida"
+      },
+      "action": "adjust_health",
+      "value": 25
+    },
+    {
+      "label": {
+        "en": "Remove 25 HP",
+        "es": "Quitar 25 de vida"
+      },
+      "action": "adjust_health",
+      "value": -25
+    },
+    {
+      "label": {
+        "en": "Restore health",
+        "es": "Restaurar vida"
+      },
+      "action": "restore_health"
+    },
+    {
+      "label": {
+        "en": "Set rain",
+        "es": "Elegir lluvia"
+      },
+      "action": "set_time",
+      "value": "rain"
+    },
+    {
+      "label": {
+        "en": "Set day",
+        "es": "Elegir día"
+      },
+      "action": "set_time",
+      "value": "day"
+    },
+    {
+      "label": {
+        "en": "Set sunset",
+        "es": "Elegir atardecer"
+      },
+      "action": "set_time",
+      "value": "sunset"
+    },
+    {
+      "label": {
+        "en": "Set night",
+        "es": "Elegir noche"
+      },
+      "action": "set_time",
+      "value": "night"
+    },
+    {
+      "label": {
+        "en": "Reset toggles",
+        "es": "Restablecer interruptores"
+      },
+      "action": "reset_tools"
+    }
+  ]
+}

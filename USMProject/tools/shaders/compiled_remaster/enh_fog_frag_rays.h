@@ -1,4 +1,4 @@
-// openusm shader 1ae8f8952e2f8f8b1bdb01d9f7992d38c1a4b00761884063cdc0cbf61fb5bcee
+// openusm shader 27561059eb9a08ea95080c2fda28c5b1949476868fde2f983193c49fd43544b9
 	// 1011.8.0
 	 #pragma once
 const uint32_t enh_fog_frag_rays[] = {

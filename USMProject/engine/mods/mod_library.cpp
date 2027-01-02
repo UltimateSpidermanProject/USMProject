@@ -1,6 +1,7 @@
 // NATIVE: mod directories contain data only.
 #include "mod_library.h"
 #include "mod_conflicts.h"
+#include "mod_gameplay.h"
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -37,6 +38,7 @@ void store(const fs::path& dest, const std::string& data) {
 }
 } // namespace
 std::size_t file_limit(const std::string& kind) {
+    if (kind=="gameplay") return kGameplayFileLimit;
     return 1024u*1024u*(kind=="pack" ? 256u : kind=="model" ? 64u :
         kind=="text" ? 2u : kind=="font" ? 16u : 64u);
 }

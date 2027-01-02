@@ -72,6 +72,61 @@ void check_intro(openusm::BinkMovie& movie, const fs::path& install, const wchar
     check(!movie.is_open(), "Movie remained open after release");
 }
 
+void test_cache(const fs::path& install) {
+    const BrokenInstall scratch;
+    const auto cache=scratch.root/L"cache";
+    openusm::BinkMovie movie;
+    movie.set_audio_output(false);
+    const bool boxed=std::getenv("USMPROJECT_TEST_CINEMA_BOX")!=nullptr;
+    const auto* name=boxed ? L"mlogonosound.dat" : L"beenox_short.dat";
+    const auto frames=boxed ? 390u : 145u;
+    const auto width=boxed ? 2880u : 3086u;
+    const auto samples=boxed ? 12u*22050u : 4u*44100u;
+    check(movie.open(install,name,cache) && !movie.using_cached_picture() && movie.frame.width==640,
+          "A cold cache blocked original playback");
+    check(movie.advance(false), "Could not start original playback while the cache was building");
+    const auto sample_frame=frames/2;
+    while (movie.decoded<sample_frame) check(movie.advance(false), "Could not read original comparison frame");
+    const auto source=movie.frame;
+    movie.release();
+    openusm::BinkMovie::wait_for_movie_cache();
+    check(movie.open(install,name,cache) && movie.using_cached_picture(), "Could not reopen the cached movie");
+    check(movie.frame.width==width && movie.frame.height==2160 && movie.remaining==frames, "Wrong cached aspect or length");
+    while (movie.remaining) {
+        check(movie.advance(false), "Cached video stopped before the original audio");
+        check(movie.using_cached_picture(), "Original frames were decoded after opening the cache");
+        if (movie.decoded!=sample_frame) continue;
+        unsigned difference=0, count=0;
+        for (unsigned y=5;y<source.height;y+=11) for (unsigned x=4;x<source.width;x+=13) {
+            const auto target_y=y*movie.frame.height/source.height;
+            const auto target_x=x*movie.frame.width/source.width;
+            const auto from=source.rgba.data()+y*source.row_stride+x*4;
+            const auto to=movie.frame.rgba.data()+target_y*movie.frame.row_stride+target_x*4;
+            for (unsigned channel=0;channel<3;++channel) difference+=std::abs(int(from[channel])-int(to[channel]));
+            count+=3;
+        }
+        check(difference<count*15, "Cached comparison frame has shifted scanlines or colors");
+    }
+    check(movie.decoded==frames && movie.audio_samples()>=samples && movie.caption_seconds()>4.7,
+          "Cached video changed the movie audio or caption clock");
+    movie.release();
+    const auto cached=fs::directory_iterator(cache)->path();
+    const auto saved_size=fs::file_size(cached);
+    check(movie.open(install,name,cache,1280,720) && movie.using_cached_picture(),
+          "A 720p view did not use the cached movie");
+    check(movie.advance(false) && movie.frame.height==720 && movie.frame.width<=1280 &&
+          movie.frame.rgba.size()==movie.frame.row_stride*720 && fs::file_size(cached)==saved_size,
+          "Movie playback did not reduce the transfer while preserving the full cache");
+    movie.release();
+    { std::ofstream damaged(cached,std::ios::binary|std::ios::trunc); damaged << "bad"; }
+    check(movie.open(install,name,cache) && !movie.using_cached_picture() && movie.advance(false),
+          "A damaged cache prevented original playback");
+    movie.release();
+    openusm::BinkMovie::wait_for_movie_cache();
+    check(movie.open(install,name,cache) && movie.using_cached_picture(), "Could not rebuild a damaged cache");
+    std::puts("MOVIE_CACHE_TEST cold=1 hit=1 audio=1 damaged=1");
+}
+
 void test_movies(const fs::path& install) {
     openusm::BinkMovie movie;
     movie.set_audio_output(false);
@@ -126,7 +181,8 @@ int wmain(int argc, wchar_t** argv) {
             std::fputs("Usage: test_movie_win32 [game-folder]\n", stderr);
             return 2;
         }
-        test_movies(install);
+        if (std::getenv("USMPROJECT_TEST_CINEMA_CACHE")) test_cache(install);
+        else test_movies(install);
         std::puts("MOVIE_TEST passed");
         return 0;
     } catch (const std::exception& e) {

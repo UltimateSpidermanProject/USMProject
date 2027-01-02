@@ -244,12 +244,12 @@ bool RhinoInode::tick(const BossSenses& in) noexcept {
     bool changed = false;
     if (window_delay > 0.0f) {
         window_delay -= in.dt;
-        if (window_delay < 0.0f) window = changed = true;  // RHINO_WINDOW_OPEN 0x72DC0B
+        if (window_delay <= 0.0f) window = changed = true;  // RHINO_WINDOW_OPEN 0x72DC0B
     }
     if (window_left > 0.0f && !in.target_climbing) {
         opening = 10.0f;  // 0x938294
         window_left -= in.dt;
-        if (window_left < 0.0f) {  // RHINO_WINDOW_CLOSE 0x72DC8F
+        if (window_left <= 0.0f) {  // RHINO_WINDOW_CLOSE 0x72DC8F
             window = false;
             changed = true;
         }
@@ -265,13 +265,16 @@ BossOrder RhinoInode::idle_order(const BossSenses& in) noexcept {
         out.stop = true;
         return out;
     }
-    if (flat_distance(in.self, in.target) > 3.0f) {
+    if (!window && flat_distance(in.self, in.target) > 3.0f) {
         out.go = in.target;
         out.speed = 2.7f;
     } else {
         out.stop = true;
     }
-    out.face_target = true;  // 0x7036ED turns him over 0.2 s
+    // While the sparks expose his back, don't mirror Spider-Man's
+    // sidestep with the general idle turn. The window's own attack rows
+    // still let Rhino defend himself and turn when they fire.
+    out.face_target = !window;  // 0x7036ED turns him over 0.2 s
     return out;
 }
 
@@ -495,7 +498,9 @@ BossOrder RhinoInode::punch_order(const BossSenses& in) noexcept {
     const float t = std::clamp(((in.target[0] - a[0]) * ab[0] + (in.target[2] - a[2]) * ab[2]) / (ab[0] * ab[0] + ab[2] * ab[2]),
                                0.0f, 1.0f);
     const BossSenses::Vec3 near{a[0] + ab[0] * t, 0.0f, a[2] + ab[2] * t};
-    if (distance(in.target, near) < 10.0f) {
+    // Cement and the lure zone are both in the street plane. Map elevation
+    // and Spider-Man's jump must not shift the zone away from its trigger.
+    if (flat_distance(in.target, near) < 10.0f) {
         out.go = in.target;
         out.speed = out.arrival = 3.0f;
     }

@@ -91,8 +91,11 @@ vec3 body_tint(DrawInfo d, vec3 level) {
 // What the edge of a body takes from the place and from the lamps around it.
 vec3 body_rim(vec3 paint, vec3 n, vec3 view, vec3 lamps) {
     vec3 own = to_gamma(paint);
-    return comic_rim(n, view) * (to_linear(comic_rim_color(own, S.rim.rgb, S.rim.w)) +
-                                 to_linear(comic_rim_color(own, to_gamma(min(lamps, vec3(1.0))), 0.5)) * 0.35);
+    // A matte dark texel takes some coloured light without turning into
+    // a silver highlight. Keep a small edge light on black linework.
+    float response = mix(0.18, 0.65, smoothstep(0.02, 0.25, luma(paint)));
+    return response * comic_rim(n, view) * (to_linear(comic_rim_color(own, S.rim.rgb, S.rim.w)) +
+                                          to_linear(comic_rim_color(own, to_gamma(min(lamps, vec3(1.0))), 0.5)) * 0.35);
 }
 float fbm(vec2 p) { return value_noise(p) * 0.55 + value_noise(p * 2.13 + 7.1) * 0.29 + value_noise(p * 4.41 + 3.7) * 0.16; }
 // Interleaved gradient noise, moved every frame: even under temporal averaging.

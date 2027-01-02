@@ -103,6 +103,7 @@ struct Draw {
     Surface surface = Surface::Plain;
     // Not 0: `first` counts in Frame::scenery[scenery-1], not in the scene.
     std::uint32_t scenery = 0;
+    std::uint32_t bump = 0; // Remaster-only height texture for opaque masonry.
 };
 
 // NATIVE, the same bits for anything but a Character: the share of its pixels
@@ -195,8 +196,8 @@ struct PointLight {
 struct Enhanced {
     unsigned level = 0;    // 0 original, 1 high, 2 ultra, 3 ray tracing
     float scale = 1;       // of the window, before the temporal upscaler
-    bool automatic_scale = false;
-    bool volumetric_fog = true, shadow_blur = true, full_bloom = true;
+    bool automatic_scale = false, hold_scale = false;
+    bool volumetric_fog = true, shadows = true, shadow_blur = true, full_bloom = true;
     std::array<float,3> eye{}, sun{0,1,0};  // sun: towards the light
     std::array<float,3> sun_color{}, sky_color{}, ground_color{}, haze{};
     float haze_density = 0, exposure = 1, wetness = 0, night = 0, seconds = 0, sun_radius = 0.006f;
@@ -243,6 +244,8 @@ struct Frame {
     }
     std::uint32_t world_background = 0xff9db9d5u;
     bool freeze_world = false;
+    bool movie_filter = false;
+    bool movie_prepared = false;
     Matrix background_camera{};
     // Ranges that may change between frames of the same composed scene.
     // If disabled the renderer copies the entire vertex array.

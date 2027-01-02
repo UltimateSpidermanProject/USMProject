@@ -75,10 +75,12 @@
     std::optional<HudCanvas> remaster_hud_canvas, remaster_map_canvas, remaster_mark_canvas;
     bool remaster_canvas_used = false;
     // The HUD canvas is kept between frames: it is almost always empty.
-    HudCanvas& remaster_canvas() {
+    HudCanvas& remaster_canvas(bool world_markers = false) {
         const float scale = remaster_hud_scale();
-        // A classic map or objective keeps its screen-edge inset even in a mixed HUD.
-        const unsigned columns = ui_new(Part::Minimap) && ui_new(Part::Messages) ? HudCanvas::width : gameplay_hud_width();
+        // World markers share the viewport. A classic map or objective also
+        // needs the side columns so it can keep its screen-edge inset.
+        const bool wide = world_markers || !ui_new(Part::Minimap) || !ui_new(Part::Messages);
+        const unsigned columns = wide ? gameplay_hud_width() : HudCanvas::width;
         if (!remaster_hud_canvas || remaster_hud_canvas->scale() != scale || remaster_hud_canvas->layout_width() != columns) {
             remaster_hud_canvas.reset();
             remaster_hud_canvas.emplace(columns,scale);
@@ -105,7 +107,9 @@
                   pixels.rgba.begin()+static_cast<std::ptrdiff_t>(row(bottom)*pixels.row_stride),std::uint8_t{0});
         return *canvas;
     }
-    float remaster_hud_scale() const { return std::clamp(static_cast<float>(height)/HudCanvas::height,1.0f,2.0f); }
+    float remaster_hud_scale() const {
+        return options.ui_textures_hd() ? native_hud_scale() : std::min(native_hud_scale(),2.0f);
+    }
     // The overlay's share of the window for the menus.
     std::array<float,2> front_display_size() const {
         if (remaster()) return {static_cast<float>(width),static_cast<float>(height)};
@@ -328,6 +332,7 @@
         }
         auto key = std::string(boss ? "boss/" : "hero/")+(file ? std::string(file) : gauge.art_id);
         if (wearer) key += "/" + std::to_string(wearer->model.mesh_hash);
+        key += options.ui_textures_hd() ? "/hd" : "/standard";
         auto found = remaster_pictures.find(key);
         if (found == remaster_pictures.end()) {
             const auto started = GetTickCount64();
@@ -338,7 +343,7 @@
                 std::printf("REMASTER_PORTRAIT %s unavailable: %s\n",file,error.what());
             }
             if (image.rgba.empty()) {
-                HudCanvas canvas(HudCanvas::width,3.0f);
+                HudCanvas canvas(HudCanvas::width,options.ui_textures_hd() ? HudCanvas::kMaxScale : 3.0f);
                 canvas.set_ui_art(ui_art);
                 for (const auto& item : gauge.quads)
                     if (item.name.size() >= 5 && item.name.compare(item.name.size()-5,5,"_icon") == 0) canvas.draw(gauge,item.name);
@@ -347,6 +352,18 @@
             std::printf("REMASTER_PORTRAIT %s gauge=%s %ux%u ms=%llu\n",key.c_str(),gauge.art_id.c_str(),image.width,image.height,
                         static_cast<unsigned long long>(GetTickCount64()-started));
             found = remaster_pictures.emplace(key,std::move(image)).first;
+        }
+        return found->second.rgba.empty() ? nullptr : &found->second;
+    }
+
+    const RmImage* remaster_race_portrait(const HudPanel& art,std::string_view icon) {
+        const auto key = "race/"+std::string(icon)+(options.ui_textures_hd() ? "/hd" : "/standard");
+        auto found = remaster_pictures.find(key);
+        if (found == remaster_pictures.end()) {
+            HudCanvas canvas(HudCanvas::width,2.0f);
+            canvas.set_ui_art(ui_art);
+            canvas.draw(art,icon);
+            found = remaster_pictures.emplace(key,remaster_trim(canvas.finish())).first;
         }
         return found->second.rgba.empty() ? nullptr : &found->second;
     }
@@ -381,6 +398,9 @@
         sink.start(now);
         sink.map_left = minimap_left();
         sink.view.map_left = sink.map_left;
+        const float w = static_cast<float>(std::max(1u,width));
+        const float h = static_cast<float>(std::max(1u,height));
+        sink.view.edge_inset = w*hud_margin_share()/std::min(w/1920,h/1080);
         sink.venom = walk.venom;
         const bool pad = remaster_controller();
         sink.buttons.clear();
@@ -399,7 +419,8 @@
         sink.accept = pad ? L"A" : L"Enter";
         const bool bar = ui_new(Part::Hero);
         sink.hero_portrait = bar ? remaster_portrait(walk.hero_gauge,false) : nullptr;
-        sink.boss_portrait = walk.boss_gauge.quads.empty() || !ui_new(Part::Boss) ? nullptr : remaster_portrait(walk.boss_gauge,true);
+        const auto& boss_gauge = active_boss_gauge();
+        sink.boss_portrait = boss_gauge.quads.empty() || !ui_new(Part::Boss) ? nullptr : remaster_portrait(boss_gauge,true);
         sink.third_portrait = nullptr;
         if (const auto ally = third_party_bar(); ally && bar) sink.third_portrait = remaster_portrait(walk.campaign->third_gauges[ally->first],false);
         sink.boss_theme = openusm::remaster::Theme::Venom;
@@ -417,7 +438,8 @@
         const auto& walk = *city;
         const auto* hole = walk.minimap_frame.find("map_frame_map_placeholder");
         if (!hole || hole->sections.empty()) return 0;
-        const float scale = std::clamp(static_cast<float>(height)/HudCanvas::height*1.1f,1.0f,3.0f);
+        const float scale = options.ui_textures_hd() ? native_hud_scale()
+            : std::clamp(static_cast<float>(height)/HudCanvas::height*1.1f,1.0f,3.0f);
         const auto& v = hole->sections.front().vertices;
         // Both private canvases are read only inside this padded aperture.
         constexpr float past = 9;
@@ -458,7 +480,7 @@
         remaster_map_shown = !remaster_map.rgba.empty();
         if (remaster_map_shown) {
             using P = openusm::remaster::Painter;
-            remaster_beside_map(960-P::kMapX-P::kMapWidth);
+            remaster_beside_map(960-P::kMapX-P::kMapWidth-remaster_sink.view.edge_inset);
         }
         return tiles;
     }
@@ -474,7 +496,9 @@
         if (!hole || hole->sections.empty()) return;
         const float inset = HudCanvas::width-hole->sections.front().vertices[0].x+14;
         const auto w = static_cast<float>(std::max(1u,width)), h = static_cast<float>(std::max(1u,height));
-        const float from = 0.5f-inset/static_cast<float>(gameplay_hud_width());
+        const float columns = static_cast<float>(gameplay_hud_width());
+        const float inset_extra = std::min(std::floor((columns-HudCanvas::width)*0.5f),columns*hud_margin_share());
+        const float from = 0.5f-(inset+inset_extra)/columns;
         remaster_beside_map(from*gameplay_hud_size()[0]/std::min(w/1920,h/1080));
     }
     struct RemasterKey {
@@ -506,11 +530,13 @@
         // The words over the game: repainted only when one of them changes.
         RemasterKey key;
         page_view.room_for_boss |= page_view.boss.has_value();
-        key.add(static_cast<int>(page_view.room_for_boss)).add(page_view.retail_above).add(page_view.map_space).add(page_view.map_left);
+        key.add(static_cast<int>(page_view.room_for_boss)).add(page_view.retail_above).add(page_view.map_space).add(page_view.map_left).add(page_view.edge_inset);
         if (page_view.objective) key.add(page_view.objective->title).add(page_view.objective->body).add(page_view.objective->extra);
         key.add(L"|");
         if (page_view.chase) key.add(L"chase");
-        else if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival);
+        else if (page_view.track) key.add(page_view.track->hero).add(page_view.track->rival)
+            .add(std::to_wstring(reinterpret_cast<std::uintptr_t>(page_view.track->hero_portrait)))
+            .add(std::to_wstring(reinterpret_cast<std::uintptr_t>(page_view.track->rival_portrait)));
         key.add(page_view.subtitle).add(page_view.timer).add(page_view.score).add(page_view.alert).add(width).add(height);
         key.add(static_cast<int>(prompt_layout));
         if (key.s != remaster_hud_key || !remaster_hud_up) {
@@ -708,20 +734,27 @@
         {L"Interfaces",openusm::remaster::Sign::Interface,FrontPage::Interfaces,FrontAction::Interfaces},
         {L"Juego",openusm::remaster::Sign::Goal,FrontPage::Game,FrontAction::Game}}};
     static constexpr std::size_t kInterfacesGroup = 5;
-    static std::size_t remaster_group_of(FrontAction action) {
-        switch (action) {
+    static std::size_t remaster_group_of(const FrontRow& row) {
+        switch (row.action) {
         case FrontAction::Sound: case FrontAction::Music: return 0;
         case FrontAction::Vibration: case FrontAction::InvertX: case FrontAction::InvertY: return 1;
         case FrontAction::Binding: case FrontAction::ControlsDefault: case FrontAction::ControlsUSMProject:
         case FrontAction::MouseSensitivity: return 2;
         case FrontAction::Msaa: case FrontAction::Vsync: case FrontAction::FpsLimit: case FrontAction::ShowFps:
-        case FrontAction::Resolution: case FrontAction::WindowMode: case FrontAction::ResourceDisplay: return 4;
+        case FrontAction::Resolution: case FrontAction::WindowMode: case FrontAction::ResourceDisplay:
+        case FrontAction::PictureHdr: case FrontAction::Edition: return 4;
+        case FrontAction::ResourceImage:
+            return row.value == resource_settings::SceneryMb || row.value == resource_settings::UploadMb ? 4 : 3;
         case FrontAction::RemasterUi: case FrontAction::InterfacePart: case FrontAction::InterfacesDefault:
-        case FrontAction::MinimapSide: case FrontAction::Subtitles: case FrontAction::EnemyMarks: return kInterfacesGroup;
+        case FrontAction::ShowGameplayHud: case FrontAction::MinimapSide:
+        case FrontAction::Subtitles: case FrontAction::EnemyMarks: return kInterfacesGroup;
         case FrontAction::Language: case FrontAction::UnlockAll: case FrontAction::SwingLimit: return 6;
         default: return 3;
         }
     }
+    #include "remaster_settings.inl"
+    #include "remaster_settings_capture.inl"
+
     std::vector<FrontRow> front_rows() const {
         auto rows = retail_front_rows();
         if (!remaster()) return rows;
@@ -731,8 +764,7 @@
             for (std::size_t i = 0; i < kRemasterGroups.size(); ++i) rows.push_back({"",kRemasterGroups[i].open,i});
         } else if (page == FrontPage::Audio || page == FrontPage::Controls || page == FrontPage::Graphics || page == FrontPage::Game ||
                    page == FrontPage::Interfaces) {
-            rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const FrontRow& row) {
-                return row.action == FrontAction::Back || remaster_group_of(row.action) != remaster_group; }),rows.end());
+            rows = remaster_group_rows(remaster_group,std::move(rows));
         } else if (page == FrontPage::NewProfile || page == FrontPage::Load || page == FrontPage::Missions || page == FrontPage::FreeRoam ||
                    page == FrontPage::Language || page == FrontPage::Resolution) {
             rows.erase(std::remove_if(rows.begin(),rows.end(),[](const FrontRow& row) { return row.action == FrontAction::Back; }),rows.end());
@@ -775,9 +807,10 @@
             break;
         case FrontAction::Binding:
             out.kind = Kind::Keys;
-            out.label = remaster_action_name(row.value,city && city->venom && !remaster_world);
+            out.label = row.value < openusm::world::input::kActionCount ?
+                remaster_action_name(row.value,city && city->venom && !remaster_world) : wide(row.label);
             for (std::size_t c = 0; c < 3; ++c)
-                out.keys[c] = remaster_key_label(binding_label(bindings.slot(static_cast<openusm::world::input::Action>(row.value),c)));
+                out.keys[c] = remaster_key_label(binding_label(gameplay_control_slot(row.value,c)));
             break;
         case FrontAction::ControlsDefault: out.label = L"Valores por defecto"; break;
         case FrontAction::ControlsUSMProject: out.label = L"Teclas de USMProject"; break;
@@ -814,6 +847,7 @@
             return openusm::remaster::sentence(openusm::remaster::latin(
                 openusm::ui::tr_menu(resource_settings::controls[row.value].help)));
         case FrontAction::Picture: return L"Luz, sombras, reflejos y materiales *nuevos*. *Original*: la imagen del juego de 2005.";
+        case FrontAction::RenderStageOption: return L"Ajuste avanzado de imagen para esta sesi\u00f3n.";
         case FrontAction::PictureHdr: return L"Brillos m\u00e1s intensos en monitores *HDR*. Primero activa HDR en *Windows*.";
         case FrontAction::PictureTime: return L"Solo cambia la *imagen* del modo libre. Las misiones conservan *su hora*.";
         case FrontAction::PictureScale: return L"Dibuja menos puntos y *reconstruye* la imagen: *m\u00e1s FPS* con casi la misma nitidez.";
@@ -822,6 +856,9 @@
         case FrontAction::Outlines: return L"El *trazo de c\u00f3mic* de los personajes y a qu\u00e9 distancia se dibuja.";
         case FrontAction::Reach: return L"Hasta d\u00f3nde se ven edificios, calles y objetos *con todo su detalle*. M\u00e1s lejos exige m\u00e1s a la tarjeta gr\u00e1fica.";
         case FrontAction::DrawDistance: return L"La *niebla* del original, que tapa lo lejano: cuanto m\u00e1s alto, *m\u00e1s lejos*. De f\u00e1brica: *No*.";
+        case FrontAction::TrafficDensity: case FrontAction::PedestrianDensity:
+        case FrontAction::HudMargin: case FrontAction::ShowGameplayHud:
+            return openusm::remaster::latin(openusm::ui::tr_menu(graphics_hint(row)));
         case FrontAction::Effects: return L"Cu\u00e1nta *lluvia* y cu\u00e1ntas salpicaduras se ven.";
         case FrontAction::Shaders: return L"Materiales, ventanas y *color seg\u00fan la hora* del d\u00eda.";
         case FrontAction::Lighting: return L"Las *luces del nivel* sobre los personajes.";
@@ -836,6 +873,9 @@
         case FrontAction::RemasterUi: return L"*Todas* las pantallas de una vez. Abajo puedes elegirlas *una por una*, y mezclarlas.";
         case FrontAction::InterfacesDefault: return L"Vuelve a poner *todas las interfaces nuevas*, con los subt\u00edtulos y los indicadores de enemigos.";
         case FrontAction::EnemyMarks: return L"La vida y el aviso de telara\u00f1a *sobre cada enemigo*, con los dibujos del juego.";
+        case FrontAction::FacadeHd: return L"Mejora las texturas de fachadas al volver a cargar la partida.";
+        case FrontAction::TextureQuality: return L"Ajusta la resolución de las texturas del mundo.";
+        case FrontAction::UiArtHd: return L"Mejora los iconos e im\u00e1genes de la interfaz.";
         case FrontAction::HdText: return L"Solo para la interfaz original: texto a la *resoluci\u00f3n de tu pantalla*.";
         case FrontAction::Language: return L"El idioma de los men\u00fas, los avisos y los subt\u00edtulos. En una partida ya abierta, los textos de la ciudad cambian *al volver a entrar*.";
         case FrontAction::UnlockAll: return L"Abre *personajes, trajes, portadas, lugares, ilustraciones y misiones*. No toca tu partida: con *No* vuelve a verse tu avance.";
@@ -859,31 +899,48 @@
         // While a category is only highlighted, its rows show as a preview.
         std::vector<FrontRow> rows;
         if (page_view.choosing_category) {
-            for (auto& row : retail_front_rows(group.page))
-                if (row.action != FrontAction::Back && remaster_group_of(row.action) == page_view.category) rows.push_back(std::move(row));
+            rows = remaster_group_rows(page_view.category,retail_front_rows(group.page));
         } else {
             rows = front_rows();
-            page_view.selected = front.selected;
-            page_view.first = front.first;
+            if (!rows.empty()) page_view.selected = std::min(front.selected,rows.size()-1);
+        }
+        page_view.sections = remaster_sections(page_view.category,rows);
+        if (!page_view.sections.empty()) {
+            page_view.section = remaster_section_at(page_view.sections,page_view.selected);
+            const auto& section = page_view.sections[page_view.section];
+            page_view.first = section.first;
+            page_view.visible = section.count;
         }
         for (std::size_t i = 0; i < rows.size(); ++i) page_view.rows.push_back(remaster_row(rows[i],static_cast<int>(i)));
-        page_view.visible = kRemasterRows;
         page_view.column_titles = {L"Tecla 1",L"Tecla 2",L"Tecla 3"};
         const bool pad = remaster_controller();
-        if (!page_view.choosing_category && front.selected < rows.size()) {
-            const auto& row = page_view.rows[front.selected];
+        if (!rows.empty()) {
+            const auto& row = page_view.rows[page_view.selected];
             page_view.help_title = row.label;
-            const auto& chosen = rows[front.selected];
+            const auto& chosen = rows[page_view.selected];
+            if (settings_preview_supported(chosen)) {
+                auto comparison = remaster_comparison(chosen,row);
+                comparison.keep_edges = settings_preview_hud(chosen.action);
+                if (settings_capture.matches(chosen,comparison)) {
+                    for (std::size_t i = 0; i < comparison.captures.size(); ++i)
+                        if (!settings_capture.images[i].rgba.empty()) comparison.captures[i] = &settings_capture.images[i];
+                }
+                page_view.comparison = std::move(comparison);
+            }
             page_view.help = chosen.action == FrontAction::InterfacePart ? openusm::remaster::kParts[chosen.value].help : remaster_help(chosen);
             const std::wstring accept = pad ? L"A" : L"Enter";
             page_view.action = row.kind == rm::Row::Kind::Command || row.kind == rm::Row::Kind::Keys ?
                 (row.kind == rm::Row::Kind::Keys ? L"Presiona ["+accept+L"] para cambiar" : L"Presiona ["+accept+L"] para seguir") :
                 std::wstring(L"Usa [\u2190] [\u2192] para cambiar");
-            if (row.kind == rm::Row::Kind::Keys) page_view.column = static_cast<int>(front.binding_column);
-            page_view.hints = remaster_hints({{L"A",L"Aceptar"},{L"B",L"Volver"}});
+            if (page_view.choosing_category) page_view.action.clear();
+            if (!chosen.enabled) page_view.action = L"No disponible con la configuraci\u00f3n actual";
+            if (row.kind == rm::Row::Kind::Keys && !page_view.choosing_category) page_view.column = static_cast<int>(front.binding_column);
+        }
+        page_view.hints = remaster_hints({{L"A",L"Aceptar"},{L"B",L"Volver"}});
+        if (!page_view.choosing_category) {
             page_view.hints.insert(page_view.hints.begin(),{pad ? L"LB" : L"Q",{}});
             page_view.hints.insert(page_view.hints.begin()+1,{pad ? L"RB" : L"E",L"Secci\u00f3n"});
-        } else page_view.hints = remaster_hints({{L"A",L"Aceptar"},{L"B",L"Volver"}});
+        }
         const auto& notice = !front.binding_notice.empty() ? front.binding_notice : front.notice;
         page_view.notice = rm::sentence(rm::latin(openusm::ui::tr_menu(notice)));
         if (front.binding_notice == controls_label("HARDCODED")) page_view.notice = L"Esa tecla est\u00e1 reservada. Elige otra.";
@@ -986,6 +1043,12 @@
             const auto page_view = remaster_options_view();
             key.add(page_view.heading).add(page_view.category).add(static_cast<int>(page_view.choosing_category)).add(page_view.rows).add(page_view.selected)
                .add(page_view.first).add(page_view.column).add(page_view.help).add(page_view.notice).add(page_view.hints).add(static_cast<int>(front.binding_capture));
+            if (page_view.comparison) {
+                key.add(static_cast<int>(page_view.comparison->changed)).add(static_cast<int>(page_view.comparison->example))
+                   .add(settings_capture.revision);
+                for (const auto* side : {&page_view.comparison->before,&page_view.comparison->after})
+                    key.add(side->value).add(side->amount).add(side->mode).add(side->keys[0]).add(side->keys[1]).add(side->keys[2]);
+            }
             if (front.binding_capture) {
                 const auto& row = page_view.rows[front.selected];
                 const auto& old = row.keys[front.binding_column];
@@ -1218,6 +1281,14 @@
             const auto texts = menu.root_texts(context);
             page_view.selected = texts.size();
             for (std::size_t i = 0; i < texts.size(); ++i) {
+                if (i == pause_ui::kPhotoPosition && context.photo_available) {
+                    rm::Row row;
+                    row.label = openusm::ui::tr(L"Modo foto");
+                    row.enabled = true;
+                    row.id = pause_ui::kPhotoSlot;
+                    if (menu.selected() == row.id) page_view.selected = page_view.rows.size();
+                    page_view.rows.push_back(std::move(row));
+                }
                 if (!texts[i].visible) continue;
                 rm::Row row;
                 row.label = i==8 && (context.story_ready || context.story_distance_remaining)
@@ -1226,14 +1297,6 @@
                 row.enabled = texts[i].color != pause_ui::kDisabled;
                 row.id = static_cast<int>(i);
                 if (static_cast<int>(i) == menu.selected()) page_view.selected = page_view.rows.size();
-                page_view.rows.push_back(std::move(row));
-            }
-            if (context.photo_available) {
-                rm::Row row;
-                row.label = openusm::ui::tr(L"MODO FOTO");
-                row.enabled = true;
-                row.id = pause_ui::kPhotoSlot;
-                if (menu.selected() == row.id) page_view.selected = page_view.rows.size();
                 page_view.rows.push_back(std::move(row));
             }
             if (context.can_recover()) {
@@ -1250,6 +1313,9 @@
                 page_view.card = rm::Note{name.empty() ? std::wstring(L"Objetivo") : name,remaster_sink.last_objective,{},rm::Sign::Goal};
             }
             page_view.hints = remaster_hints({{L"A",L"Aceptar"},{L"B",L"Seguir jugando"}});
+            if (gameplay_pause_entry())
+                page_view.hints.push_back({remaster_controller() ? L"X" : L"F7",
+                    options.language==openusm::world::GameLanguage::Spanish ? L"Menú de mods" : L"Mod Menu"});
             remaster_key_of(key,page_view);
             std::optional<rm::Dialog> ask;
             if (menu.dialog_visible()) {
@@ -1366,8 +1432,9 @@
         RmImage base;
 
         std::optional<UnlockablesUi::SuitView> suit;
+        const ULONGLONG model_opened;
         GalleryStage(std::shared_ptr<const UnlockModel> selected, RmImage page, ModsRows& rows, const UnlockablesUi& ui)
-            : model(std::move(selected)), base(std::move(page)) {
+            : model(std::move(selected)), base(std::move(page)), model_opened(ui.model_opened) {
             if (ui.screen == unlock_ui::UnlockScreen::Costumes) suit = ui.suit_view;
             if (!model->materials) {
                 materials = openusm::mods::snapshot();
@@ -1381,7 +1448,7 @@
             const int x = static_cast<int>((static_cast<float>(base.width)-1920*k)/2+(suit ? -60*k : 0));
             const int y = static_cast<int>((static_cast<float>(base.height)-1080*k)/2+100*k);
             const auto w = static_cast<unsigned>((suit ? 880 : 1286)*k), h = static_cast<unsigned>(904*k);
-            const float seconds = tick > model->opened ? static_cast<float>(tick-model->opened)*0.001f : 0.0f;
+            const float seconds = tick > model_opened ? static_cast<float>(tick-model_opened)*0.001f : 0.0f;
             std::optional<float> yaw;
             if (suit == UnlockablesUi::SuitView::Back) yaw = 3.14159265f;
             if (suit == UnlockablesUi::SuitView::Front) yaw = 0.0f;
@@ -1712,8 +1779,7 @@
         if (!front.binding_capture && (previous || next) &&
             (front.page == FrontPage::Audio || front.page == FrontPage::Controls || front.page == FrontPage::Graphics || front.page == FrontPage::Game ||
              front.page == FrontPage::Interfaces)) {
-            const auto n = kRemasterGroups.size();
-            remaster_open_group((remaster_group+(next ? 1 : n-1))%n);
+            remaster_step_section(next);
             return true;
         }
         if (front.in_game && front.page == FrontPage::Pause && (previous || next) &&
@@ -1874,6 +1940,14 @@
             }
             return true;
         }
+        if (id >= openusm::remaster::kOptionSectionZone) {
+            if (click && remaster_is_settings(front.page)) {
+                if (front.page == FrontPage::Options)
+                    remaster_open_group(std::min(front.selected,kRemasterGroups.size()-1));
+                remaster_focus_section(static_cast<std::size_t>(id-openusm::remaster::kOptionSectionZone));
+            }
+            return true;
+        }
         if (id >= openusm::remaster::kSliderZone) {
             id -= openusm::remaster::kSliderZone;
             if (click && front.page != FrontPage::Options) {
@@ -1898,8 +1972,12 @@
         }
         // A row of the highlighted category: into it, on that row.
         if (front.page == FrontPage::Options) {
-            if (!click) return true;
-            remaster_open_group(std::min(front.selected,kRemasterGroups.size()-1));
+            if (click) {
+                remaster_open_group(std::min(front.selected,kRemasterGroups.size()-1));
+                const auto rows = front_rows();
+                if (static_cast<std::size_t>(id) < rows.size()) front.selected = static_cast<std::size_t>(id);
+            }
+            return true;
         }
         if (!click && static_cast<std::size_t>(id) == front.selected) return true;
         const auto rows = front_rows();
@@ -1962,7 +2040,9 @@
         if (!frontend) return;
         auto& front = *frontend;
         if (front.in_game) return;
-        if (!menu_city_enabled()) {
+        const bool wants_preview = !menu_city_enabled() && remaster_is_settings(front.page) &&
+            remaster_options_view().comparison.has_value();
+        if (!menu_city_enabled() && !wants_preview) {
             if ((remaster_world || remaster_world_loading) && remaster_release_world()) {
                 remaster_front_key.clear();
                 front.dirty = true;
@@ -2095,7 +2175,7 @@
         const Vec out{std::sin(angle),0,std::cos(angle)};
         Vec target = hero.body.position;
         target[1] += 0.78f+0.05f*std::sin(t*6.2831853f/27);
-        eye = {target[0]+out[0]*reach,target[1]-0.30f,target[2]+out[2]*reach};
+        eye = city_camera_position(target,{target[0]+out[0]*reach,target[1]-0.30f,target[2]+out[2]*reach});
         // Aim beside him: the camera's right is (-out.z, 0, out.x) seen from the eye.
         constexpr float side = 0.95f;
         direction = {target[0]+out[2]*side-eye[0],target[1]+0.12f-eye[1],target[2]-out[0]*side-eye[2]};
@@ -2106,7 +2186,7 @@
         const auto shown = interfaces();
         const auto yes = [&](bool on) { return frontend->text(on ? 238 : 239); };
         std::vector<FrontRow> rows{{std::string("TODAS LAS INTERFACES   ")+(shown.all() ? "NUEVAS" : shown.any() ? "PERSONALIZADO" : "ORIGINALES"),
-                                    FrontAction::RemasterUi}};
+                                    FrontAction::RemasterUi},gameplay_hud_row()};
         for (std::size_t i = 0; i < openusm::remaster::kParts.size(); ++i) {
             rows.push_back({std::string(openusm::remaster::kParts[i].name)+"   "+(shown.on(static_cast<Part>(i)) ? "NUEVA" : "ORIGINAL"),
                             FrontAction::InterfacePart,i});
@@ -2124,7 +2204,7 @@
         auto next = interfaces();
         if (row.action == FrontAction::InterfacesDefault) {
             next = {};
-            options.subtitles = options.enemy_marks = true;
+            options.subtitles = options.enemy_marks = options.show_gameplay_hud = true;
             set_minimap_left(true);
         } else if (row.action == FrontAction::InterfacePart) {
             const auto part = static_cast<Part>(row.value);
@@ -2278,15 +2358,130 @@
             const auto sound = frontend->sound;
             front_key(VK_LEFT);
             expect(frontend->sound+1 == sound,"the volume did not move");
+            expect(!remaster_options_view().comparison,"sound has a visual comparison");
+            frame(prefix+L"options-audio");
             front_key(VK_RIGHT);
+            if (std::getenv("USMPROJECT_TEST_STRUCTURE")) {
+                const auto previous = options.texture_quality;
+                remaster_open_group(3);
+                const auto rows = front_rows();
+                const auto it = std::find_if(rows.begin(),rows.end(),[](const FrontRow& row) {
+                    return row.action == FrontAction::TextureQuality;
+                });
+                expect(it != rows.end(),"texture quality is missing in Remaster");
+                frontend->selected = static_cast<std::size_t>(it-rows.begin());
+                const auto viewport_before = settings_capture.revision;
+                const auto until = GetTickCount64()+30000;
+                while (GetTickCount64() < until && (settings_capture.revision <= viewport_before ||
+                       settings_capture.images[0].rgba.empty() || settings_capture.images[1].rgba.empty())) {
+                    render({});
+                    Sleep(1);
+                }
+                const auto comparison = remaster_options_view().comparison;
+                expect(comparison && comparison->captures[0] && comparison->captures[1],
+                       "the settings did not capture both world frames");
+                expect(options.texture_quality == previous,"a preview changed the saved option");
+                std::size_t different = 0;
+                const auto& before = *comparison->captures[0];
+                const auto& after = *comparison->captures[1];
+                if (before.rgba.size() == after.rgba.size())
+                    for (std::size_t i = 0; i < before.rgba.size(); i += 4)
+                        different += i + 2 < before.rgba.size() &&
+                            (before.rgba[i] != after.rgba[i] || before.rgba[i+1] != after.rgba[i+1] || before.rgba[i+2] != after.rgba[i+2]);
+                expect(different != 0,"texture quality did not change the world render");
+                frame(prefix+L"options-texture-quality");
+                front_key(VK_RIGHT);
+                expect(options.texture_quality != previous,"texture quality did not change");
+                front_key(VK_LEFT);
+                expect(options.texture_quality == previous,"texture quality did not return to its previous level");
+                std::printf("STRUCTURE_SETTINGS_TEST screenshots=2 audio=0 toggled=1 changed_pixels=%zu\n",different);
+                const auto scale = std::find_if(rows.begin(),rows.end(),[](const FrontRow& row) {
+                    return row.action == FrontAction::PictureScale;
+                });
+                expect(scale != rows.end() && options.picture_scale == 100,"Intelligent scaling did not default to native");
+                frontend->selected = static_cast<std::size_t>(scale-rows.begin());
+                front_key(VK_RIGHT);
+                expect(options.picture_scale == 0,"Could not select intelligent scaling from native");
+                front_key(VK_LEFT);
+                expect(options.picture_scale == 100,"Switching off intelligent scaling did not restore native");
+                front_key(VK_LEFT);
+                expect(options.picture_scale == 77,"Could not select a fixed internal scale");
+                front_key(VK_RIGHT);
+                expect(options.picture_scale == 100,"The fixed scale did not cycle back to native");
+                std::puts("SCALE_SETTINGS_TEST native=100 auto=0 fixed=77 restored=100");
+                for (const auto action : {FrontAction::Shadows,FrontAction::ResourceImage}) {
+                    const auto selected=std::find_if(rows.begin(),rows.end(),[&](const FrontRow& row) {
+                        return row.action==action && (action!=FrontAction::ResourceImage || row.value==resource_settings::VolumetricFog);
+                    });
+                    expect(selected!=rows.end(),"A graphics comparison row is missing");
+                    frontend->selected=static_cast<std::size_t>(selected-rows.begin());
+                    const auto deadline=GetTickCount64()+30000;
+                    do {
+                        render({});
+                        if (settings_capture.action==action && !settings_capture.images[0].rgba.empty() &&
+                            !settings_capture.images[1].rgba.empty()) break;
+                        Sleep(1);
+                    } while (GetTickCount64()<deadline);
+                    const auto comparison=remaster_options_view().comparison;
+                    expect(comparison && comparison->captures[0] && comparison->captures[1] &&
+                           comparison->captures[0]->rgba!=comparison->captures[1]->rgba,
+                           "A comparison did not show different live game frames");
+                    const auto label=action==FrontAction::Shadows ? L"shadows" : L"fog";
+                    frame(prefix+L"options-"+label);
+                    std::printf("SETTINGS_SCENE_TEST scene=%s\n",action==FrontAction::Shadows ? "shadows" : "fog");
+                }
+                remaster_open_group(kInterfacesGroup);
+                const auto hud_rows = front_rows();
+                const auto hud = std::find_if(hud_rows.begin(),hud_rows.end(),[](const FrontRow& row) {
+                    return row.action == FrontAction::ShowGameplayHud;
+                });
+                expect(hud != hud_rows.end(),"the interface page has no HUD toggle");
+                frontend->selected = static_cast<std::size_t>(hud-hud_rows.begin());
+                for (int i = 0; i < 6; ++i) render({});
+                const auto hud_comparison = remaster_options_view().comparison;
+                expect(hud_comparison && hud_comparison->captures[0] && hud_comparison->captures[1] &&
+                       hud_comparison->captures[0]->rgba != hud_comparison->captures[1]->rgba,
+                       "the real HUD preview was not drawn");
+                frame(prefix+L"options-gameplay-hud");
+                remaster_open_group(0);
+            }
             std::size_t rows = 0;
             for (std::size_t i = 0; i < kRemasterGroups.size(); ++i) {
                 expect(remaster_group == i && frontend->page == kRemasterGroups[i].page && !front_rows().empty(),"a category is wrong or empty");
-                rows += front_rows().size();
+                const auto all = front_rows();
+                rows += all.size();
+                const auto sections = remaster_sections(i,all);
+                for (std::size_t j = 0; j < sections.size(); ++j) {
+                    expect(sections[j].count <= 8,"a settings subsection requires scrolling");
+                    remaster_focus_section(j);
+                    const auto view = remaster_options_view();
+                    expect(view.section == j,"a subsection did not receive focus");
+                    for (std::size_t n = 0; n < sections[j].count; ++n) {
+                        frontend->selected = sections[j].first+n;
+                        expect(remaster_options_view().comparison.has_value() == settings_preview_supported(all[frontend->selected]),
+                               "a setting has the wrong preview type");
+                    }
+                }
+                remaster_focus_section(0);
+                if (sections.size() > 1) {
+                    front_gamepad(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+                    expect(remaster_group == i && remaster_options_view().section == 1,"RB did not advance the subsection");
+                    front_gamepad(XINPUT_GAMEPAD_LEFT_SHOULDER);
+                    expect(remaster_group == i && remaster_options_view().section == 0,"LB did not return to the subsection");
+                    render({});
+                    const auto tab = std::find_if(remaster_zones.begin(),remaster_zones.end(),[](const auto& zone) {
+                        return zone.id == openusm::remaster::kOptionSectionZone+1;
+                    });
+                    expect(tab != remaster_zones.end(),"a subsection has no mouse target");
+                    remaster_mouse(static_cast<int>((tab->left+tab->right)/2),static_cast<int>((tab->top+tab->bottom)/2),true);
+                    expect(remaster_group == i && remaster_options_view().section == 1,"mouse could not open the subsection");
+                    remaster_focus_section(0);
+                }
                 if (i == 1) verify_camera_inversion();
                 if (i == 2) verify_mouse_slider(prefix,frame);
                 if (frontend->page == FrontPage::Interfaces) verify_minimap_side(prefix,frame);
                 if (frontend->page == FrontPage::Game) verify_swing_limit(prefix,frame);
+                if (i == 3) verify_ambient_settings();
                 if (i == 3) { front_key(VK_DOWN); front_key(VK_DOWN); }
                 frame(prefix+L"options-"+std::to_wstring(i));
                 if (i == 0 || i == 3) {
@@ -2339,7 +2534,7 @@
                     }
                 }
                 if (i == 2) {
-                    for (int k = 0; k < 6; ++k) front_key(VK_DOWN);
+                    front_select([](const FrontRow& row) { return row.action == FrontAction::Binding; });
                     front_key(VK_RETURN);
                     expect(frontend->binding_capture,"the key change did not wait for a key");
                     frame(prefix+L"options-key");
@@ -2348,7 +2543,10 @@
                     for (int k = 0; k < 9; ++k) front_key(VK_DOWN);
                     frame(prefix+L"options-keys-end");
                 }
-                if (i+1 < kRemasterGroups.size()) front_key('E');
+                if (i+1 < kRemasterGroups.size()) {
+                    remaster_focus_section(sections.size()-1);
+                    front_key('E');
+                }
             }
             // Every retail row is reachable from some category.
             std::size_t retail = 0;
@@ -2583,6 +2781,7 @@
         settle_pause();
         expect(pause_context().can_recover(),"no recovery in free roam");
         verify_photo_mode(capture_file);
+        verify_gameplay_hud(capture_file);
         front_key(VK_UP);
         expect(frontend->pause_menu.selected() == pause_ui::kRootSlots-1,"Daily Bugle row skipped");
         frame(L"recovery-spider");

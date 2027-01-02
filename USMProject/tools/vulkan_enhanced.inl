@@ -66,7 +66,7 @@ struct VulkanViewport::State::Enhanced {
     std::array<VkPipeline,3> solid{};
     std::array<VkPipeline,4> film{};       // blended, additive, character blend, subtractive
     std::array<VkPipeline,2> flat{}, sky{}, cube_sky{};  // decals: opaque both-sided, front; sky: solid, blended
-    VkPipeline stain{};                    // translucent decal over the paint
+    VkPipeline stain{}, far_blend{};       // translucent geometry over the paint
     VkPipeline sun_pipe{}, detail_pipe{};
     std::array<VkPipeline,2> ray_pipe{}, light_pipe{}, fog_pipe{};  // plain, traced
     VkPipeline blur_pipe{}, add_pipe{}, temporal_pipe{}, bloom_pipe{}, bloom_add_pipe{}, final_pipe{}, hdr_pipe{};
@@ -448,6 +448,10 @@ struct VulkanViewport::State::Enhanced {
             face.blend = i;
             cube_sky[static_cast<std::size_t>(i)] = build(face);
         }
+        Recipe distant{ENH(world_vert),ENH(world_frag),gbuffer};
+        distant.mesh=distant.depth_target=distant.depth_test=distant.first_only=true;
+        distant.blend=1;
+        far_blend=build(distant);
         Recipe mark{ENH(world_vert),ENH(stain_frag),gbuffer};
         mark.mesh = mark.depth_test = mark.depth_target = mark.bias = mark.first_only = true;
         mark.blend = 1;
@@ -570,7 +574,7 @@ struct VulkanViewport::State::Enhanced {
         for (auto pipe : film) vkDestroyPipeline(s.device,pipe,nullptr);
         for (auto* pipes : {&flat,&sky,&cube_sky,&ray_pipe,&light_pipe,&fog_pipe})
             for (auto pipe : *pipes) vkDestroyPipeline(s.device,pipe,nullptr);
-        for (auto pipe : {stain,sun_pipe,detail_pipe,blur_pipe,add_pipe,temporal_pipe,bloom_pipe,bloom_add_pipe})
+        for (auto pipe : {stain,far_blend,sun_pipe,detail_pipe,blur_pipe,add_pipe,temporal_pipe,bloom_pipe,bloom_add_pipe})
             vkDestroyPipeline(s.device,pipe,nullptr);
         release_frame_targets();
         s.destroy(sun_maps.image);

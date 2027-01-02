@@ -121,7 +121,13 @@ namespace UsmModTool
     {
         public readonly Dictionary<string,byte[]> Files = new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
         public Mod Info;
+        internal const string Extension = ".usmmod";
+        const string PackageHeader = "usm-package.json";
+        const string PackageFormat = "usmproject.mod";
+        const int PackageVersion = 1;
         long total;
+        internal static bool IsPackage(string path) => path.EndsWith(Extension,StringComparison.OrdinalIgnoreCase);
+        internal static bool IsArchive(string path) => IsPackage(path) || path.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);
         internal void Add(string name, byte[] data)
         {
             name = Safe.Relative(name);
@@ -183,12 +189,12 @@ namespace UsmModTool
             return package.Ready();
         }
         // One package per external archive. The embedded archive has one root per example.
-        internal static Dictionary<string,Package> Archive(Stream stream,bool examples=false)
+        internal static Dictionary<string,Package> Archive(Stream stream,bool examples=false,bool requireHeader=false)
         {
             var mods = new Dictionary<string,Package>(StringComparer.OrdinalIgnoreCase);
             using (var zip=new ZipArchive(stream,ZipArchiveMode.Read,true))
             {
-                Json.Check(zip.Entries.Count > 0 && zip.Entries.Count <= 1024,L.T("The ZIP is empty or has too many files."));
+                Json.Check(zip.Entries.Count > 0 && zip.Entries.Count <= 1025,L.T("The ZIP is empty or has too many files."));
                 var entries = new Dictionary<string,ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
                 long total=0;
                 foreach (var entry in zip.Entries)
@@ -199,9 +205,25 @@ namespace UsmModTool
                     int kind=(entry.ExternalAttributes>>16)&0xf000;
                     Json.Check((entry.ExternalAttributes & (int)FileAttributes.ReparsePoint)==0 && (kind==0 || kind==(dir?0x4000:0x8000)), L.T("The ZIP has links or invalid entries."));
                     if (dir) { Json.Check(entry.Length==0,L.T("The ZIP has links or invalid entries.")); continue; }
-                    Json.Check(entry.Length>0 && entry.Length<=256L*Safe.MiB && (total+=entry.Length)<=Safe.Budget,L.T("The ZIP is too big or has empty files."));
+                    if (!n.Equals(PackageHeader,StringComparison.OrdinalIgnoreCase)) total+=entry.Length;
+                    Json.Check(entry.Length>0 && entry.Length<=256L*Safe.MiB && total<=Safe.Budget,L.T("The ZIP is too big or has empty files."));
                     Json.Check(!entries.ContainsKey(n),L.F("Repeated file “{0}”.", n));
                     entries.Add(n,entry);
+                }
+                bool native=entries.TryGetValue(PackageHeader,out var header);
+                Json.Check(!requireHeader || native,L.T("This .usmmod is missing its USMProject package header."));
+                Json.Check(zip.Entries.Count<=1024+(native?1:0),L.T("The ZIP is empty or has too many files."));
+                if (native)
+                {
+                    Json.Check(!examples && header.Length<=4096 && entries.ContainsKey("mod.json"),L.T("Invalid USMProject package header."));
+                    using (var src=header.Open())
+                    {
+                        var metadata=Json.Parse(Json.Utf8.GetString(Safe.Bytes(src,header.Length)));
+                        Json.Check(metadata.Count==2 && metadata.TryGetValue("format",out var format) && Equals(format,PackageFormat) &&
+                                   metadata.TryGetValue("version",out var version) && Equals(version,PackageVersion),
+                                   L.T("Unknown USMProject package format or version."));
+                    }
+                    entries.Remove(PackageHeader);
                 }
                 string[] manifests=entries.Keys.Where(p=>Path.GetFileName(p).Equals("mod.json",StringComparison.OrdinalIgnoreCase)).ToArray();
                 Json.Check(examples ? manifests.Length>0 : manifests.Length==1, L.T("The ZIP has to have exactly one mod.json."));
@@ -226,17 +248,31 @@ namespace UsmModTool
         }
         internal static Package Import(string path)
         {
-            if (!File.Exists(path) || !path.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)) return Folder(path);
-            using (var f=Safe.Open(path,Safe.Budget)) return Archive(f).Values.Single();
+            if (!IsArchive(path)) return Folder(path);
+            using (var f=Safe.Open(path,Safe.Budget)) return Archive(f,requireHeader:IsPackage(path)).Values.Single();
         }
         internal void WriteZip(string file)
         {
             Ready();
-            using (var f=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            using (var zip=new ZipArchive(f,ZipArchiveMode.Create))
-                foreach (var item in Files)
-                    using (var dst=zip.CreateEntry(item.Key,CompressionLevel.Optimal).Open())
-                        dst.Write(item.Value,0,item.Value.Length);
+            Json.Check(!IsPackage(file) || !Files.ContainsKey(PackageHeader),L.T("Invalid USMProject package header."));
+            string pending=file+"."+Guid.NewGuid().ToString("N")+".part";
+            try
+            {
+                using (var f=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using (var zip=new ZipArchive(f,ZipArchiveMode.Create))
+                {
+                    void Write(string name,byte[] data)
+                    {
+                        using (var dst=zip.CreateEntry(name,CompressionLevel.Optimal).Open())
+                            dst.Write(data,0,data.Length);
+                    }
+                    if (IsPackage(file))
+                        Write(PackageHeader,Json.Utf8.GetBytes("{\"format\":\""+PackageFormat+"\",\"version\":"+PackageVersion+"}"));
+                    foreach (var item in Files) Write(item.Key,item.Value);
+                }
+                File.Move(pending,file);
+            }
+            finally { if (File.Exists(pending)) File.Delete(pending); }
         }
     }
 }

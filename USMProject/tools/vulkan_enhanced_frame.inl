@@ -205,6 +205,7 @@
         out.extrusion = d.extrusion;
         out.spares[0] = d.scroll[0];
         out.spares[1] = d.scroll[1];
+        out.spares[2] = static_cast<float>(slot(d.bump));
         out.spare = d.indexed ? 0u : d.surface == Surface::Metal ? 2u : 1u;  // sprites; webs
         return out;
     }
@@ -587,7 +588,7 @@
             sun_revision = e.revision;
             sun_seen = e.sun;
         }
-        sun_wait = rays && e.level > 1 ? 0 : (sun_far_due ? 3 : sun_wait-1);
+        sun_wait = !e.shadows || (rays && e.level > 1) ? 0 : (sun_far_due ? 3 : sun_wait-1);
         for (std::size_t i = 0; i < views.size(); ++i) {
             auto data = std::make_unique<SceneData>();
             auto& d = *data;
@@ -823,7 +824,9 @@
         const auto& far_camera = view.region ? f.camera_regions[view.region-1].background : f.background_camera;
         for (std::size_t i = 0; i < f.draws.size(); ++i) {
             if (!f.draws[i].background || f.draws[i].camera_region != view.region) continue;
-            one(i,far_camera,solid[0],false);
+            const auto& item=f.draws[i];
+            const auto pipe=item.pass==Pass::Translucent ? far_blend : item.pass==Pass::OpaqueFront ? solid[1] : solid[0];
+            one(i,far_camera,pipe,false);
             far_city = true;
         }
         if (far_city) {
@@ -1007,7 +1010,7 @@
         vkCmdPushDescriptorSetKHR(s.command,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,1,static_cast<std::uint32_t>(inputs.size()),writes.data());
     }
     void screen(Target& out, VkPipeline pipe, const std::vector<Target*>& inputs, VkRect2D area, std::size_t index,
-                std::array<float,4> value = {}) {
+                std::array<float,4> value = {}, std::array<float,4> bounds = {}) {
         for (auto* input : inputs) turn(*input,Use::Sample);
         turn(out,Use::Color);
         begin({{out.image.view,false}},VK_NULL_HANDLE,false,false,area);
@@ -1017,7 +1020,7 @@
         std::vector<std::pair<VkImageView,bool>> list;
         for (const auto* input : inputs) list.emplace_back(input->image.view,input->is_depth);
         pictures(list);
-        const Screen data{value,{},{},{}};
+        const Screen data{value,bounds,{},{}};
         vkCmdPushConstants(s.command,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(data),&data);
         vkCmdDraw(s.command,3,1,0,0);
         vkCmdEndRenderingKHR(s.command);
@@ -1127,7 +1130,7 @@
         stamp("structures");
         s.frame_timing_probe.world("stamp_structures");
         draw_cube(f);
-        if (!traced) {
+        if (!traced && e.shadows) {
             draw_sun_maps(f);
             s.frame_timing_probe.maps("sun_maps");
         }
@@ -1138,18 +1141,28 @@
         const auto light_kind = static_cast<std::size_t>(traced);
         auto& result = history[1-newest];
         auto& past = history[newest];
+        if (!e.shadows) {
+            // The visibility texture still drives lighting and reflections.
+            // White supplies full visibility without the shadow passes.
+            turn(seen,Use::Color);
+            begin({{seen.image.view,true,{1,1,1,1}}},{},false,false,whole(seen));
+            vkCmdEndRenderingKHR(s.command);
+        }
         for (std::size_t i = 0; i < views.size(); ++i) {
             const auto& view = views[i];
             s.frame_timing_probe.other("view_setup");
             draw_materials(f,view,i);
             s.frame_timing_probe.mark(s.frame_timing_probe.sample.materials);
             stamp("materials");
-            screen(seen,ray_pipe[light_kind],{&normal,&depth,&sun_maps},view.area,i);
+            if (e.shadows) screen(seen,ray_pipe[light_kind],{&normal,&depth,&sun_maps},view.area,i);
             stamp("rays");
             s.frame_timing_probe.other("rays");
             if (e.shadow_blur) {
-                screen(seen_blur,blur_pipe,{&seen,&normal,&depth},view.area,i,{1,0,0,0});
-                screen(seen,blur_pipe,{&seen_blur,&normal,&depth},view.area,i,{0,1,0,0});
+                const float x = static_cast<float>(view.area.offset.x), y = static_cast<float>(view.area.offset.y);
+                const float right = x + static_cast<float>(view.area.extent.width);
+                const float bottom = y + static_cast<float>(view.area.extent.height);
+                screen(seen_blur,blur_pipe,{&seen,&normal,&depth},view.area,i,{1,0,0,0},{x,y,right,bottom});
+                screen(seen,blur_pipe,{&seen_blur,&normal,&depth},view.area,i,{0,1,0,0},{x,y,right,bottom});
             }
             stamp("blur");
             s.frame_timing_probe.other("blur");

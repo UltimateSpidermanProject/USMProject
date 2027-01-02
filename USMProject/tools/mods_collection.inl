@@ -43,6 +43,7 @@
         ui.state.platinum.fill(1.0f);
         ui.root_wheel.at.count=unlock_ui::root_entry_count(true);
         ui.model.reset();
+        ui.previews.clear();
     }
     openusm::collector::Session collector;
     void mods_stop_bonus(UnlockablesUi& ui) {
@@ -94,7 +95,6 @@
         ModsRows rows;
         model->materials=mod::snapshot();
         for (const auto& tx:model->pose().textures) model->costume_pixels.push_back(rows.pixels(tx));
-        model->opened=GetTickCount64();
         return model;
     }
     void mods_make_thumbnail(UnlockablesUi& ui,ModsOutfit& info,const UnlockModel* shown=nullptr) {
@@ -110,13 +110,13 @@
     void mods_preview(UnlockablesUi& ui) {
         auto& info=ui.outfits.at(ui.costume_wheel.at.selected-unlock_ui::kCostumeCount);
         if (ui.model && ui.model->file==info.preview_key()) return;
-        ui.model.reset();
         // Keep the author's artwork on the tile. CostumeScope previews the
         // actual selection without switching the player's active mod.
         try {
-            ui.model=mods_costume_model(ui,info);
+            ui.open_model(info.preview_key(),[&] { return mods_costume_model(ui,info); });
             mods_make_thumbnail(ui,info,ui.model.get());
         } catch (const std::exception& ex) {
+            ui.model.reset();
             std::printf("MODS_PREVIEW id=%s error=%s\n",info.id.c_str(),ex.what());
         }
     }

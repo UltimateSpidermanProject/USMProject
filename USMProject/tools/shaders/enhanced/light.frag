@@ -32,7 +32,9 @@ void main() {
     float facing = dot(n, S.sun.xyz);
     // Two tones with an inked edge on people, three on the city.
     float lambert = 0.45 * max(facing, 0.0) + 0.55 * (0.55 * ink_step(0.05, facing, 0.05) + 0.45 * ink_step(0.55, facing, 0.08));
-    float shade = ink_step(0.5, seen.x, 0.42);
+    // Preserve filtered penumbrae on people instead of thresholding
+    // their self-shadow samples into a speckled second ink pass.
+    float shade = body ? seen.x : ink_step(0.5, seen.x, 0.42);
     vec3 sun = S.sun_color.rgb * lambert * shade;
     float open = mix(seen.y, 1.0, 0.12);
     if (body) open = mix(open, 1.0, 0.35);

@@ -446,3 +446,86 @@ OPENUSM_TEST(ModsMusic, bounds_before_allocation) {
     CHECK(music_rejected(duplicate));
 }
 } // namespace
+
+#include "mods/mod_gameplay.h"
+
+namespace {
+OPENUSM_TEST(ModsGameplay, validates_actions_values_and_labels) {
+    using A=GameplayAction;
+    const auto menu=parse_gameplay_menu(R"({
+        "api":1,"title":{"en":"Tools","es":"Utilidades"},
+        "items":[
+            {"action":"add_health","label":"Add HP","value":25},
+            {"action":"switch_character","label":"Venom","value":"venom"},
+            {"action":"set_time","label":"Rain","value":"rain"},
+            {"action":"toggle_debug","label":"Debug"}
+        ]
+    })","menu.json");
+    CHECK_EQ(menu.title.get("es"),"Utilidades");
+    CHECK_EQ(menu.title.get("fr"),"Tools");
+    CHECK_EQ(menu.items.size(),4u);
+    CHECK(menu.items.at(0).action==A::AddHealth);
+    CHECK_EQ(menu.items.at(0).value,25u);
+    CHECK_EQ(menu.items.at(1).value,1u);
+    CHECK_EQ(menu.items.at(2).value,2u);
+    CHECK(menu.items.at(3).action==A::ToggleDebug);
+}
+OPENUSM_TEST(ModsGameplay, rejects_invalid_schema_without_affecting_other_mods) {
+    const auto rejects=[](const std::string& row, const std::string& version="1") {
+        try { parse_gameplay_menu(R"({"api":)"+version+R"(,"title":"Tools","items":[)"+row+"]}","menu.json"); }
+        catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    CHECK(rejects(R"({"action":"toggle_debug","label":"Debug"})","2"));
+    CHECK(rejects(R"({"action":"add_health","label":"HP","value":1.5})"));
+    CHECK(rejects(R"({"action":"add_health","label":"HP","value":1001})"));
+    CHECK(rejects(R"({"action":"toggle_debug","label":"Debug","value":1})"));
+    CHECK(rejects(R"({"action":"switch_character","label":"Debug","value":"npc"})"));
+    CHECK(rejects(R"({"action":"set_jump_height","label":"Jump","value":401})"));
+    CHECK(rejects(R"({"action":"adjust_jump_height","label":"Jump","value":0})"));
+    CHECK(rejects(R"({"action":"set_health","label":"HP","value":0})"));
+    CHECK(rejects(R"({"action":"teleport_interior","label":"Teleport","value":"../room"})"));
+    CHECK(rejects(R"({"action":"unknown","label":"Debug"})"));
+    CHECK(rejects(R"({"action":"toggle_debug","label":{"es":"Depurar"}})"));
+    CHECK(rejects(R"({"action":"toggle_debug","label":"Line\u000aBreak"})"));
+}
+} // namespace
+
+OPENUSM_TEST(ModsGameplay, player_rules_do_not_require_a_menu) {
+    const auto config=parse_gameplay_config(R"({"api":1,"players":{
+        "spiderman":{"max_health":200,"damage":0,"invincible":false,"jump_height":150},
+        "venom":{"model":"PK_V12_VENVSCAR:carnage","moveset":"native","damage":24,"move_speed":120,
+                "can_swing":false,"can_super_jump":true,"can_wall_crawl":true,"can_feed":true,"hunger":false,
+                "attacks":{"punch":"cng_doubleslash1","swing":"cng_tentacleblast"},
+                "attack_binds":[{"id":"lash","label":{"en":"Lash","es":"Latigazo"},"clip":"cng_tentwhiprt",
+                                 "key":"K","pad":"LB","damage":30,"reach":8}]}
+    }})","player.json");
+    CHECK_FALSE(config.menu.has_value());
+    CHECK_EQ(*config.players[0].max_health,200u);
+    CHECK_EQ(*config.players[0].damage,0u);
+    CHECK_FALSE(*config.players[0].invincible);
+    CHECK_EQ(*config.players[0].jump_height,150);
+    CHECK_FALSE(config.players[1].jump_height.has_value());
+    CHECK_EQ(config.players[1].model->actor,"carnage");
+    CHECK_TRUE(config.players[1].native_moves);
+    CHECK_EQ(*config.players[1].move_speed,120);
+    CHECK_FALSE(*config.players[1].can_swing);
+    CHECK_TRUE(*config.players[1].can_super_jump);
+    CHECK_TRUE(*config.players[1].can_wall_crawl);
+    CHECK_TRUE(*config.players[1].can_feed);
+    CHECK_FALSE(*config.players[1].hunger);
+    CHECK_EQ(*config.players[1].attacks[static_cast<std::size_t>(GameplayInput::Swing)],"cng_tentacleblast");
+    const auto& bind=config.players[1].attack_binds.at(0);
+    CHECK_EQ(bind.id,"lash");
+    CHECK_EQ(bind.label.get("es"),"Latigazo");
+    CHECK_EQ(*bind.damage,30u);
+    CHECK_EQ(*bind.reach,8u);
+    CHECK_EQ(bind.defaults[0].code,*openusm::world::input::vk_to_dik('K'));
+    CHECK_EQ(std::string(openusm::world::input::pad_label(bind.defaults[2].code)),"LB");
+    auto ven=config.players[1];
+    ven.overlay(config.players[0]);
+    CHECK_EQ(ven.model->actor,"carnage");
+    CHECK_EQ(*ven.damage,0u);
+    CHECK_EQ(*ven.jump_height,150);
+    CHECK_FALSE(gameplay_model("../CARNAGE:carnage").has_value());
+}

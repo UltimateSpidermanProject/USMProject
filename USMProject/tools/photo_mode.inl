@@ -136,9 +136,12 @@
         const auto& hero = city->hero;
         Vec target = hero.body.position;
         target[1] += hero.venom ? 1.35f : 1.03f;
-        const Vec right{-std::cos(photo.yaw),0,std::sin(photo.yaw)};
-        for (std::size_t i = 0; i < 3; ++i) target[i] += right[i]*photo.offset[0];
-        target[1] += photo.offset[1];
+        if (photo.offset[0] != 0 || photo.offset[1] != 0) {
+            const Vec right{-std::cos(photo.yaw),0,std::sin(photo.yaw)};
+            const Vec panned{target[0]+right[0]*photo.offset[0],target[1]+photo.offset[1],
+                             target[2]+right[2]*photo.offset[0]};
+            target = city_camera_position(target,panned);
+        }
         const float horizontal = photo.distance*std::cos(photo.pitch);
         const Vec desired{target[0]+horizontal*std::sin(photo.yaw),target[1]+photo.distance*std::sin(photo.pitch),
                           target[2]+horizontal*std::cos(photo.yaw)};
@@ -156,16 +159,19 @@
         Scene& scene;
         std::size_t first = 0;
         std::vector<Vertex> original;
+        CityFighter* symbiote = nullptr;
+        openusm::format::PcanimTentacleFrame original_tentacles{};
         explicit PhotoMesh(Scene& source) : scene(source) {}
         PhotoMesh(const PhotoMesh&) = delete;
         ~PhotoMesh() {
             if (!original.empty()) std::copy(original.begin(),original.end(),scene.vertices.data()+first);
+            if (symbiote) symbiote->tentacles = original_tentacles;
         }
     };
 
     void photo_pose_mesh(PhotoMesh& undo) {
         if (!photo_active() || (!photo.pose && photo.angle == 0)) return;
-        const auto& hero = city->hero;
+        auto& hero = city->hero;
         if (hero.part >= scene.parts.size()) return;
         const auto& part = scene.parts[hero.part];
         if (!part.visible || part.first_vertex+part.vertex_count > scene.vertices.size()) return;
@@ -188,6 +194,25 @@
         const float cursor = clip ? photo.frame*static_cast<float>(clip->frames-1) : 0.0f;
         const auto a = static_cast<std::size_t>(cursor);
         const auto b = clip ? std::min(a+1,clip->frames-1) : 0;
+        if (tube_kind(hero) == TubeKind::Venom) {
+            undo.symbiote = &hero;
+            undo.original_tentacles = hero.tentacles;
+            const auto world_point = [&](const Vec& local) {
+                auto point = world_vector(local);
+                for (std::size_t axis = 0; axis < point.size(); ++axis) point[axis] += origin[axis];
+                return point;
+            };
+            if (clip) {
+                // Venom's tongue is the last tube of the current animation.
+                pose_actor_tubes(hero,clip,cursor,1.0f,world_point);
+            } else {
+                for (auto& tube : hero.tentacles)
+                    for (auto& point : tube.points) {
+                        const Vec from_origin{point[0]-origin[0],point[1]-origin[1],point[2]-origin[2]};
+                        point = world_point(local_vector(from_origin));
+                    }
+            }
+        }
         for (std::size_t i = 0; i < part.vertex_count; ++i) {
             auto& v = scene.vertices[part.first_vertex+i];
             Vec position{v.x-origin[0],v.y-origin[1],v.z-origin[2]};
@@ -291,6 +316,7 @@
         const auto hero_time = city->hero.time;
         const auto first = scene.parts[city->hero.part].first_vertex;
         const auto before = scene.vertices[first];
+        const auto tongue_before = city->hero.tentacles.back();
         front_gamepad(XINPUT_GAMEPAD_RIGHT_SHOULDER);
         front_gamepad(XINPUT_GAMEPAD_DPAD_RIGHT);
         if (photo.pose != 1 || photo.frame <= 0.5f) fail("Photo pose or frame control did not work");
@@ -301,8 +327,45 @@
                 [](const Vertex& a, const Vertex& b) { return a.x == b.x && a.y == b.y && a.z == b.z; });
             if (!moved)
                 fail("Photo preset did not move the hero mesh");
+            if (city->venom) {
+                if (!restore.symbiote) fail("Photo preset did not sample the symbiote tubes");
+                const auto& preset = city->hero.clips[static_cast<std::size_t>(photo.poses[photo.pose-1].motion)];
+                const auto& tongue = city->hero.tentacles.back();
+                if (preset.tentacles.empty() && tongue.diameter > 0) fail("Photo pose kept a detached tongue");
+                if (tongue.diameter > 0 && tongue.points == tongue_before.points)
+                    fail("Photo preset left the tongue in the gameplay pose");
+            }
         }
+        const auto& tongue_after = city->hero.tentacles.back();
+        if (tongue_after.points != tongue_before.points || tongue_after.diameter != tongue_before.diameter)
+            fail("Photo pose leaked into the gameplay tubes");
         if (scene.vertices[first].x != before.x) fail("Photo preset leaked into gameplay geometry");
+        {
+            // A lateral pan must stop at the wall even when the orbit ray is parallel to it.
+            auto saved_surface = std::move(city->surface);
+            const float wall_x = body_position[0]+1;
+            const Vec a{wall_x,body_position[1]-3,body_position[2]-10};
+            const Vec b{wall_x,body_position[1]+6,body_position[2]-10};
+            const Vec c{wall_x,body_position[1]-3,body_position[2]+10};
+            const Vec d{wall_x,body_position[1]+6,body_position[2]+10};
+            city->surface = {{a,b,c},{c,b,d}};
+            city->collision_grid.invalidate();
+            const auto original_photo_yaw = std::exchange(photo.yaw,0.0f);
+            photo.offset[0] = -4;
+            Vec eye{}, forward{}, up{};
+            float fov = 0.0f;
+            photo_camera(eye,forward,up,fov);
+            city->surface.clear();
+            Vec open_eye{};
+            photo_camera(open_eye,forward,up,fov);
+            city->surface = std::move(saved_surface);
+            city->collision_grid.rebuild(city->surface);
+            photo.offset[0] = 0;
+            photo.yaw = original_photo_yaw;
+            if (eye[0] >= wall_x || open_eye[0] <= wall_x)
+                fail("Photo camera did not constrain a lateral pan at the wall");
+            std::puts("PHOTO_CAMERA_TEST lateral_pan_blocked=1 open_pan=1");
+        }
         photo.yaw += 0.45f;
         photo_zoom(-0.2f);
         const auto dotted = capture_file.rfind(L'.');

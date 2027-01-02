@@ -27,6 +27,7 @@ struct JointPose {
 struct PoseRig {
     std::vector<int> parents;
     std::vector<std::size_t> order;  // parents before children
+    std::vector<std::size_t> mirrored_joints;
     std::vector<std::array<float, 16>> bind, inverse_bind;
     [[nodiscard]] bool valid() const noexcept { return !order.empty(); }
 };
@@ -42,6 +43,10 @@ struct PoseRig {
 // last frame it goes back to the first, as a loop's cursor does. Empty when
 // the preview keeps no skin for this rig.
 [[nodiscard]] std::vector<JointPose> sample_pose(const PoseRig& rig, const PcanimPreview& clip, float cursor);
+
+// Reflect animation across the mesh's sagittal plane and exchange paired
+// joints. Skinning still uses the original mesh, weights and bind pose.
+void mirror_pose(const PoseRig& rig, std::vector<JointPose>& pose);
 
 // `weight` of `to` over `from`, joint by joint.
 void blend_pose(std::vector<JointPose>& from, const std::vector<JointPose>& to, float weight) noexcept;

@@ -1,0 +1,48 @@
+{
+  "api": 1,
+  "players": {
+    "venom": {
+      "model": "PK_V12_VENVSCAR:carnage",
+      "moveset": "native",
+      "max_health": 200,
+      "damage": 24,
+      "can_swing": false,
+      "can_super_jump": true,
+      "can_wall_crawl": true,
+      "can_feed": true,
+      "hunger": false,
+      "attacks": {
+        "punch": "cng_doubleslash1",
+        "kick": "cng_jmpkickhit",
+        "special": "cng_tentacleblast",
+        "feed": "cng_feedloopven"
+      },
+      "attack_binds": [
+        {
+          "id": "lash",
+          "label": {
+            "en": "Carnage lash",
+            "es": "Latigazo de Carnage"
+          },
+          "clip": "cng_tentwhiprt",
+          "key": "K",
+          "pad": "LB",
+          "damage": 30,
+          "reach": 8
+        },
+        {
+          "id": "double_slash",
+          "label": {
+            "en": "Carnage double slash",
+            "es": "Corte doble de Carnage"
+          },
+          "clip": "cng_doubleslash2",
+          "key": "L",
+          "pad": "R3",
+          "damage": 36,
+          "reach": 3
+        }
+      ]
+    }
+  }
+}

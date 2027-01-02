@@ -48,7 +48,7 @@ float drawn_step(float edge, float value, float width) { return smoothstep(edge 
 // The rim: a hard band where the body turns away, fuller from above.
 float comic_rim(vec3 n, vec3 view) {
     float turned = 1.0 - max(dot(n, view), 0.0);
-    return (0.30 * drawn_step(0.52, turned, 0.05) + 0.70 * drawn_step(0.72, turned, 0.05)) * (0.70 + 0.30 * n.y);
+    return smoothstep(0.62, 0.98, turned) * (0.70 + 0.30 * n.y);
 }
 // The light of the place on this paint (both as painted, not linear): `keep` is
 // how much of the character's own hue stays in it. A strong dye keeps all of it:
@@ -64,7 +64,10 @@ vec3 comic_rim_color(vec3 paint, vec3 place, float keep) {
 // light around, which keeps little of its own colour so the suit keeps its own.
 vec3 comic_body_light(vec3 n, vec3 to_sun, vec3 sun, vec3 sky, vec3 ground, float night, float shade, float open) {
     float facing = dot(n, to_sun);
-    vec3 direct = sun * (0.62 * drawn_step(0.10, facing, 0.035) + 0.38 * drawn_step(0.62, facing, 0.05)) * shade;
+    // Keep the cel-shaded terminator without creating a second hard edge
+    // across the eyes, hair and folds in close shots.
+    float tone = mix(max(facing, 0.0), drawn_step(0.20, facing, 0.19), 0.32);
+    vec3 direct = sun * tone * shade;
     vec3 around = mix(ground, sky, n.y * 0.5 + 0.5) * open * 1.15;
     // Night leaves deep blacks on people: a hard edge between the lit and the dark side.
     around *= mix(1.0, mix(0.50, 0.95, drawn_step(0.18, facing * 0.65 + n.y * 0.35, 0.05)), night);

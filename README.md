@@ -25,7 +25,7 @@
 - **Free roam and missions.** Swing through New York as Spider-Man, play as Venom and take on story missions.
 - **Two editions, one save.** Choose Original or Remaster in the launcher. Remaster adds longer draw distances, reflections and a redesigned HUD.
 - **Native mod support.** Toggle suits, sounds and texture packs in the game. Use the desktop mod manager to [import TexMod packages](modtool/README.md#importing-texmod-textures), change load order and check conflicts.
-- **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of twelve examples](USMProject/mods_examples/README.md).
+- **Modding tools.** Look up assets and sound aliases in the [wiki](docs/modding/README.md) or start with [one of the example mods](USMProject/mods_examples/README.md).
 
 ## Original vs. Remaster
 
@@ -64,7 +64,7 @@ The portable launcher checks for stable releases and downloads updates in the ba
 
 ## [Modding wiki](docs/modding/README.md)
 
-Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. The [twelve examples](USMProject/mods_examples/README.md) stay separate from your active library.
+Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. Try the [example packs](USMProject/mods_examples/README.md) or press F7 in game to open the included [Mod Menu](docs/modding/gameplay.html).
 
 [![USMProject Mods showing the installed mod library, conflicts and a texture preview](docs/media/mod-manager.png)](docs/modding/README.md)
 

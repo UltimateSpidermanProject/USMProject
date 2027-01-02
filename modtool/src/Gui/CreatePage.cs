@@ -26,7 +26,7 @@ namespace UsmModTool.Gui
         Note Tagged(string text, Control parent) => Put(new Note(text, Small, Soft), parent);
         /// <summary>The kind of a change in one word.</summary>
         internal static string Short(string k) => KindName(k).Split('(')[0].Trim();
-        static string KindName(string k) => L.T(k switch { "texture" => "Texture (PNG, DDS)", "ui" => "Interface (PNG)", "model" => "Model (GLB)", "font" => "Font (TTF, OTF, PNG)", "text" => "Texts (JSON)", "music" => "Music (WAV)", "sound" => "Sound (WAV)", _ => "Whole pack (PCPACK)" });
+        static string KindName(string k) => L.T(k switch { "texture" => "Texture (PNG, DDS)", "ui" => "Interface (PNG)", "model" => "Model (GLB)", "font" => "Font (TTF, OTF, PNG)", "text" => "Texts (JSON)", "music" => "Music (WAV)", "sound" => "Sound (WAV)", "gameplay" => "Gameplay rules or menu (JSON)", _ => "Whole pack (PCPACK)" });
         public CreatePage(Shell shell) : base(shell)
         {
             who = Card(); what = Card();
@@ -50,7 +50,7 @@ namespace UsmModTool.Gui
             foot = Put(new Note("", Small, Soft)); make = Button(Look.Primary, Ic.Check, L.T("Create mod"), () => { Shell.Create(Draft.Build()); }); clear = Button(Look.Ghost, null, L.T("Start over"), ClearDraft);
             name.Edited += () => Set(() => Draft.Name = name.Text); author.Edited += () => Set(() => Draft.Author = author.Text); id.Edited += () => Set(() => Draft.Id = id.Text);
             edition.Changed += () => Set(() => Draft.Edition = edition.Index); wear.Changed += () => Set(() => Draft.Wear = wear.Index); blank.Changed += () => Set(() => Draft.Type = Draft.Kinds[blank.Index]);
-            kind.Changed += () => Set(() => { if (Now == null) return; bool guessed = Now.Target == Draft.Guess(Now); Now.Kind = Draft.Kinds[kind.Index]; if (guessed) { setting = true; target.Text = Now.Target = Draft.Guess(Now); setting = false; } });
+            kind.Changed += () => Set(() => { if (Now == null) return; bool guessed = Now.Target == Draft.Guess(Now); Now.Kind = Draft.Kinds[kind.Index]; if (Now.Kind == "gameplay") { Now.Pack = ""; pack.Text = ""; } if (guessed) { setting = true; target.Text = Now.Target = Draft.Guess(Now); setting = false; } });
             target.Edited += () => Set(() => { if (Now != null) Now.Target = target.Text; }); pack.Edited += () => Set(() => { if (Now != null) Now.Pack = pack.Text; });
         }
         public override string Heading => L.T("New mod");
@@ -146,7 +146,7 @@ namespace UsmModTool.Gui
         {
             id.Cue = Draft.Suggested == "" ? "author.my_mod" : Draft.Suggested;
             string final = Draft.FinalId; bool fine = final == "" || Json.Id(final), taken = Shell.Data.All.Any(m => m.Id == final); id.Wrong = !fine || taken;
-            var bad = Now == null ? null : Draft.Problem(Now); problem.Text = bad ?? ""; target.Wrong = bad != null; pack.Enabled = Now == null || Now.Kind != "music" && Now.Kind != "pack";
+            var bad = Now == null ? null : Draft.Problem(Now); problem.Text = bad ?? ""; target.Wrong = bad != null; pack.Enabled = Now == null || Now.Kind != "music" && Now.Kind != "pack" && Now.Kind != "gameplay";
             bool named = Draft.Name.Trim() != "" && Draft.Author.Trim() != "" && final != "", files = (!Draft.FromTexMod || Draft.Items.Count != 0) && Draft.Items.All(i => Draft.Problem(i) == null);
             foot.Text = Draft.FromTexMod && Draft.Items.Count == 0 ? L.T("Keep at least one texture.") : !named ? L.T("Write the name and the author.") : !fine ? L.T("Invalid ID. Use lowercase letters, digits, dot, dash or underscore.") : taken ? L.F("The ID “{0}” is already installed.", final) : !files ? L.T("Some files need attention.") : L.F("It will be created as “{0}”.", final);
             foot.ForeColor = named && (!fine || taken || !files) ? Bad : Soft;

@@ -32,7 +32,7 @@ namespace UsmModTool
             return places.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(Path.Combine(p,@"Data\packs\amalga_PC.PAK")))
                 ?? Path.Combine(pc,"Ultimate Spider-Man");
         }
-        internal Workspace(string repo,string testFolder=null)
+        internal Workspace(string repo,string testFolder=null,string modsFolder=null)
         {
             Sandbox = testFolder != null;
             var marker = Path.Combine(repo,"USMProject.edition");
@@ -46,7 +46,7 @@ namespace UsmModTool
             HasRemaster = portable ? edition=="standard" : Sandbox || File.Exists(Path.Combine(repo,@"USMProject\tools\remaster_viewer.inl"));
             var tool = testFolder ?? Path.Combine(repo,"modtool");
             Game = FindGame(repo);
-            Mods = USMProject.ProjectPaths.Mods(testFolder ?? repo);
+            Mods = modsFolder==null ? USMProject.ProjectPaths.Mods(testFolder ?? repo) : Path.GetFullPath(modsFolder);
             var local = testFolder != null ? Path.Combine(testFolder,"local") :
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             StateFile = Path.Combine(USMProject.ProjectPaths.Profile(local),"mods.json");
@@ -223,11 +223,11 @@ namespace UsmModTool
             Directory.Move(path,dest);
             Reload();return Library.All.Single(x=>x.Id==m.Id);
         }
-        internal string Zip(Mod item,bool backup)
+        internal string Zip(Mod item,bool backup,bool share=false)
         {
             var root=backup?Backups:Output;
             Safe.Ensure(root);
-            var path=Safe.Below(root,Safe.Stamp()+"-"+item.Id+".zip");
+            var path=Safe.Below(root,Safe.Stamp()+"-"+item.Id+(share?Package.Extension:".zip"));
             var pkg=item.Example?Samples[item.Id]:Package.Folder(item.PathName);
             pkg.WriteZip(path);
             return path;

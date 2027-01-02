@@ -157,6 +157,8 @@ struct TraversalInput {
     // Null: everything can.
     const std::function<bool(const Point&)>* noncrawlable = nullptr;
     float swing_speed_limit = 0;  // horizontal m/s while on a web, zero for original
+    float jump_height_scale = 1; // Player-initiated jump height multiplier.
+    float move_speed_scale = 1;   // Ground locomotion speed multiplier.
 };
 
 // The stick on a wall as the crawl reads it: the camera-forward component
@@ -276,6 +278,7 @@ struct WalkController {
     // hero_inode+0x70: time in the current jump.
     float time_in_jump = 0;
     bool ability_held = false;
+    bool ability_reserved_for_charge = false;
     // PC jump_state+0x40: reaction of the air-control pushes, zeroed by
     // initiate (PC 0x45A40E).
     Point jets_reaction{};

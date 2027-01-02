@@ -134,6 +134,76 @@ OPENUSM_TEST(ScriptEffects, short_script_burst_survives_a_slow_first_frame) {
     ++entity.shown;
     step(0.1f);
     CHECK_EQ(playing.size(), std::size_t{1});
+
+    entity.visible = false;
+    ++entity.shown;  // show and hide before the next renderer sample
+    step(0.1f);
+    CHECK_EQ(playing.size(), std::size_t{1});
+    CHECK_TRUE(playing.empty() || near(playing.front().live.time, 1.0f / 60.0f));
+    step(0.1f);
+    CHECK_TRUE(playing.empty());
+}
+
+OPENUSM_TEST(ScriptEffects, pre_roll_is_applied_to_restarted_emitters) {
+    using namespace openusm::format::aeps;
+    const auto handle_type = "effects\\aeps\\fx_smoke";
+    MissionWorld world;
+    const auto handle = world.create_entity({},handle_type,std::nullopt);
+    auto& entity = *world.entity(handle);
+    entity.pre_roll = 0.5f;
+    System system;
+    auto& emitter = system.emitters.emplace_back();
+    emitter.end = 1.0f;
+    auto& source = emitter.ops.emplace_back();
+    source.cls = kSrcA;
+    source.keys = {0.0f, 0.9f};
+    const std::vector<std::size_t> effects{0};
+    ParticleEntities particles;
+    const auto sample = [&] {
+        particles.step(world,0,[&](const std::string&) { return &effects; },
+                       [&](std::size_t) { return &system; });
+    };
+    sample();
+    CHECK_EQ(particles.entities().at(handle).playing.size(),std::size_t{1});
+    CHECK_TRUE(near(particles.entities().at(handle).playing.front().live.time,0.5f));
+    ++entity.shown;
+    sample();
+    CHECK_EQ(particles.entities().at(handle).playing.size(),std::size_t{1});
+    CHECK_TRUE(near(particles.entities().at(handle).playing.front().live.time,0.5f));
+}
+
+OPENUSM_TEST(ScriptEffects, camera_flashes_follow_each_entity_instead_of_their_total) {
+    MissionWorld world;
+    CameraFlashes flashes;
+    const auto first = world.create_entity({},"fx\\entities\\fx_cam_flash",std::nullopt);
+    world.entity(first)->visible = false;
+    CHECK_FALSE(flashes.step(world));
+    world.entity(first)->shown = 1;  // pulse between two render frames
+    CHECK_TRUE(flashes.step(world));
+    CHECK_FALSE(flashes.step(world));
+
+    world.destroy_entity({},first);
+    const auto second = world.create_entity({},"effects/FX_CAM_FLASH",std::nullopt);
+    world.entity(second)->visible = false;
+    world.entity(second)->shown = 1;
+    CHECK_TRUE(flashes.step(world));  // the sum is again one
+    world.destroy_entity({},second);
+    CHECK_FALSE(flashes.step(world));  // deleting a finished flash cannot start one
+}
+
+OPENUSM_TEST(ScriptEffects, comic_effects_use_their_own_or_the_owners_layer) {
+    MissionWorld world;
+    const auto owner = world.create_entity({},"person",std::string("actor_a"));
+    const auto member = world.create_entity({},"part",std::nullopt);
+    const auto fx = world.create_entity({},"effects\\aeps\\fx_sparks",std::string("sparks"));
+    world.entity(member)->parent = owner;
+    world.entity(fx)->parent = member;
+    const std::vector<std::vector<std::string>> groups{{"actor_a"},{"sparks"}};
+    CHECK_EQ(effect_cast_list(world,*world.entity(fx),groups),std::uint8_t{3});
+    CHECK_EQ(effect_cast_list(world,*world.entity(fx),{{"actor_a"}}),std::uint8_t{2});
+    CHECK_EQ(effect_cast_list(world,*world.entity(fx),{{}}),std::uint8_t{0});
+    world.entity(owner)->parent = fx;
+    CHECK_EQ(effect_cast_list(world,*world.entity(fx),{}),std::uint8_t{0});
 }
 
 OPENUSM_TEST(ScriptEffectsCorpus, s01_runs_its_storm_its_sparks_and_its_cables) {

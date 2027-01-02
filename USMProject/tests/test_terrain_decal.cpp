@@ -203,6 +203,18 @@ OPENUSM_TEST(TerrainDecal, full_pool_evicts_the_shortest_remaining_non_permanent
     CHECK_EQ(*again.slot, std::size_t{0});
 }
 
+OPENUSM_TEST(TerrainDecal, a_full_pool_keeps_permanent_marks_and_rejects_zero_lifetime) {
+    Plane plane;
+    plane.half = 1000;
+    Pool pool;
+    const auto query = plane.query();
+    CHECK_EQ(pool.create(1,{0,0.2f,0},0,{0,0,0},1,query).outcome,Outcome::InvalidLifetime);
+    for (std::size_t i = 0; i < kPoolSlots; ++i)
+        CHECK_EQ(pool.create(1,{static_cast<float>(i)*5,0.2f,0},kPermanentLifetime,{0,0,0},1,query).outcome,Outcome::Placed);
+    CHECK_EQ(pool.create(2,{0,0.2f,40},5,{0,0,0},1,query).outcome,Outcome::NoCapacity);
+    CHECK_EQ(pool.slots()[0].name,std::uint32_t{1});
+}
+
 OPENUSM_TEST(TerrainDecal, frame_advance_counts_down_fades_and_expires) {
     Plane plane;
     Pool pool;

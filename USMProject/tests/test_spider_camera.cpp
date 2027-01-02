@@ -330,6 +330,20 @@ OPENUSM_TEST(Camera, a_wall_pulls_the_eye_in) {
     CHECK_FALSE(collision.closest({0, 0, -1}, 0.25f).has_value());
 }
 
+OPENUSM_TEST(Camera, the_final_eye_stays_clear_of_marked_walls) {
+    std::vector<Triangle> wall;
+    append_box_surface(wall,{0,0,-2},{{{20,0,0},{0,20,0},{0,0,0.10f}}});
+    FaceMarks marks;
+    for (const auto& face : wall) marks.eye_path.insert(face_key(face));
+    const auto collision = surface_collision({wall,nullptr,nullptr,&marks});
+    auto in = standing({0,1,0});
+    in.shake = {0,0,-1};
+    SpiderCamera camera;
+    camera.sync({{0,2,-4},{0,0,1},{0,1,0}},in);
+    for (int i = 0; i < 90; ++i)
+        CHECK_TRUE(camera.advance(in,1.0f/60,collision).eye[2] > -1.9f);
+}
+
 // 0x4B9F0F / 0x4B9F8F / 0x4B9F08: what each of its two lines meets.
 OPENUSM_TEST(SpiderCamera, box_marks_choose_the_line) {
     std::vector<Triangle> s;

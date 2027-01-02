@@ -372,7 +372,10 @@ void MissionWorld::destroy_entity(const NativeCaller&, EntityHandle handle) {
     callbacks_.erase(std::remove_if(callbacks_.begin(), callbacks_.end(),
                                     [handle](const ScriptCallback& c) { return c.source == handle; }),
                      callbacks_.end());
-    if (boss_ == handle) boss_ = 0;
+    if (boss_ == handle) {
+        boss_ = 0;
+        boss_icon_ = -1;
+    }
     if (third_ == handle) third_ = 0;
 }
 
@@ -1032,6 +1035,7 @@ bool MissionWorld::library_call(const NativeCaller& caller, const LibraryCall& c
         }
         if (is("turn_on_boss_health(num,entity)")) {
             boss_ = call.args.size() > 1 ? call.args[1] : 0;
+            boss_icon_ = boss_ ? retail_ftol(num(call, 0)) : -1;
             return true;
         }
         if (is("turn_on_hero_health(num,entity)")) {
@@ -1049,6 +1053,7 @@ bool MissionWorld::library_call(const NativeCaller& caller, const LibraryCall& c
         }
         if (is("turn_off_boss_health()")) {
             boss_ = 0;
+            boss_icon_ = -1;
             return true;
         }
         if (is("create_sound_inst(str)") || is("create_stompable_music_sound_inst(str)")) {

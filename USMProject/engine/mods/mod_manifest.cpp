@@ -307,7 +307,8 @@ Manifest parse_manifest(std::string_view bytes, const std::string& file) {
               (c.kind=="ui" && ext==".png") || (c.kind=="model" && ext==".glb") ||
               (c.kind=="font" && among(ext,{".ttf",".otf",".png"})) ||
               (c.kind=="pack" && ext==".pcpack") || (c.kind=="text" && ext==".json") ||
-              (c.kind=="sound" && ext==".wav") || (c.kind=="music" && ext==".wav" && c.pack.empty())))
+              (c.kind=="sound" && ext==".wav") || (c.kind=="music" && ext==".wav" && c.pack.empty()) ||
+              (c.kind=="gameplay" && ext==".json" && c.pack.empty() && valid_id(c.target) && lower(c.file)!="mod.json")))
             expected(file,obj.at("file").line,"extensión válida para la clase "+c.kind);
         m.changes.push_back(std::move(c));
     }

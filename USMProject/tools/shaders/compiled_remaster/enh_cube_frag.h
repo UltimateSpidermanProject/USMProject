@@ -1,4 +1,4 @@
-// openusm shader 30a3c5d0ecc22ffe5f6b6bff598ea24138afcc7baf822c499edb31031df3fecc
+// openusm shader dad7b4d48f35e6d1c98da467ff5c408991276fb51498c14f1453fea231dd0d6f
 	// 1011.8.0
 	 #pragma once
 const uint32_t enh_cube_frag[] = {

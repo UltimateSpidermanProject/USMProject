@@ -198,12 +198,13 @@ namespace UsmModTool
                 "texture" => ext == ".png" || ext == ".dds", "ui" => ext == ".png",
                 "font" => ext == ".png" || ext == ".ttf" || ext == ".otf",
                 "model" => ext == ".glb", "text" => ext == ".json", "pack" => ext == ".pcpack",
-                "music" => ext == ".wav" && Pack == "", "sound" => ext == ".wav", _ => false
+                "music" => ext == ".wav" && Pack == "", "sound" => ext == ".wav",
+                "gameplay" => ext == ".json" && Pack == "" && Json.Id(Target), _ => false
             }, L.F("“{0}” does not take the file {1} or that pack.", Kind, File));
             Json.Check(!File.Equals("mod.json", StringComparison.OrdinalIgnoreCase), L.T("mod.json is the manifest of the mod, not a resource."));
-            Limit = (Kind == "pack" ? 256 : Kind == "text" ? 2 : Kind == "font" ? 16 : 64) * Safe.MiB;
+            Limit = Kind == "gameplay" ? 64 * 1024 : (Kind == "pack" ? 256 : Kind == "text" ? 2 : Kind == "font" ? 16 : 64) * Safe.MiB;
         }
-        internal bool Overlaps(Change b) => !(Pack != "" && b.Pack != "" && Pack != b.Pack)
+        internal bool Overlaps(Change b) => Kind != "gameplay" && b.Kind != "gameplay" && !(Pack != "" && b.Pack != "" && Pack != b.Pack)
             && (Kind == "pack" || b.Kind == "pack" || (Kind == b.Kind && Hash == b.Hash));
         internal bool Atlas => Kind == "font" && File.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
     }

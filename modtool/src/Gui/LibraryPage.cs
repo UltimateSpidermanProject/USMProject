@@ -80,7 +80,7 @@ namespace UsmModTool.Gui
             card = Card();
             picture = Put(new Picture_(), card); title = Put(new Note("", Head, Ink), card); line = Put(new Note("", Small, Faint), card);
             main = Button(Look.Primary, null, "", Main, card); edit = Button(Look.Normal, Ic.Code, L.T("Edit JSON"), () => Shell.Edit(Now), card);
-            zip = Button(Look.Normal, Ic.Export, L.T("Export ZIP"), () => Shell.ExportZip(Now), card, true); folder = Button(Look.Normal, Ic.Folder, L.T("Open folder"), () => Shell.Open(Now.PathName), card, true);
+            zip = Button(Look.Normal, Ic.Export, L.T("Export .usmmod"), () => Shell.ExportPackage(Now), card, true); folder = Button(Look.Normal, Ic.Folder, L.T("Open folder"), () => Shell.Open(Now.PathName), card, true);
             remove = Button(Look.Danger, Ic.Remove, L.T("Remove from the library"), () => Shell.Remove(Now), card, true);
             folder.Visible = remove.Visible = !examples;
             sheet = Put(new Sheet(L.T("Detail")) { BackColor = Theme.Panel }, card);

@@ -335,6 +335,12 @@ const Frame& SpiderCamera::advance(const Input& input, float seconds, const Coll
     // The up row starts at world Y every frame (0x4B90B0).
     Frame f{view_.eye, view_.forward, kY};
     shake(seconds, f);
+    // The two retail collision passes run before smoothing and shake.
+    // Keep the final eye on the playable side of the wall too.
+    if (!fixed_ && !input.rider) {
+        Point clear;
+        if (pull_from_hit(clear,target_.position,f.eye,CastFilter::All)) f.eye = steady_eye_ = clear;
+    }
     f.forward = unit(f.forward);
     f.up = detail::fix_up(f.forward, f.up);  // 0x4B96E0
     view_ = f;

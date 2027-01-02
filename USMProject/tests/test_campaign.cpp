@@ -33,6 +33,21 @@ OPENUSM_TEST(Campaign, rhino_chase_goes_straight_to_the_tank_before_venom) {
     CHECK_TRUE(campaign_needs_objective(*tank,*venom));
 }
 
+OPENUSM_TEST(Campaign, intro_and_fight_continue_before_the_city_breaks) {
+    using namespace openusm::world;
+    const auto* intro = find_campaign_chapter("s01_fathers_pride");
+    const auto* workout = find_campaign_chapter("s02_workout");
+    const auto* feeding_opening = find_campaign_chapter("v01_opening_igc");
+    const auto* feeding = find_campaign_chapter("v01_feeding_time");
+    const auto* wolverine = find_campaign_chapter("v02_wolverine");
+    const auto* rhino = find_campaign_chapter("s03_rhino_rampage_enc");
+    CHECK_TRUE(intro && workout && feeding_opening && feeding && wolverine && rhino);
+    CHECK_FALSE(campaign_needs_objective(*intro,*workout));
+    CHECK_TRUE(campaign_needs_objective(*workout,*feeding_opening));
+    CHECK_FALSE(campaign_needs_objective(*feeding,*wolverine));
+    CHECK_TRUE(campaign_needs_objective(*wolverine,*rhino));
+}
+
 OPENUSM_TEST(Campaign, a_city_objective_restores_progress_and_ignores_teleports) {
     using openusm::world::CampaignObjective;
     CampaignObjective task;

@@ -66,12 +66,18 @@ namespace UsmModTool
                 {
                     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                     Application.ThreadException+=(s,e)=>{if(Shell.Now!=null && !Shell.Now.IsDisposed)Shell.Now.Fail(e.Exception);};
-                    var ws=new Workspace(repo);
+                    var install=Option("--install-package",null);
+                    var ws=new Workspace(repo,modsFolder:install==null?null:Option("--mods-root",null));
                     var preferred=ws.Settings["language"];
                     if(!L.Codes.Contains(preferred)) preferred=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
                     L.Code=preferred;
                     ws.Reload();
-                    Application.Run(new Shell(ws));
+                    if (install!=null)
+                    {
+                        Json.Check(Package.IsPackage(install),L.T("Choose a .usmmod package."));
+                        ws.Install(Package.Import(install));
+                    }
+                    else Application.Run(new Shell(ws));
                 }
                 return 0;
             }
@@ -167,6 +173,24 @@ namespace UsmModTool
             ws.Edit(Find(a),item.Raw,true);
             var archive=ws.Zip(Find(a),false);
             Pass(Package.Import(archive).Info.Id==a && Package.Import(Path.Combine(item.PathName,"mod.json")).Info.Id==a,"ida y vuelta por ZIP y mod.json");
+            var sharedPackage=ws.Zip(item,false,share:true);
+            var imported=Package.Import(sharedPackage);
+            Pass(Package.IsPackage(sharedPackage) && imported.Info.Id==a && !imported.Files.ContainsKey("usm-package.json"),
+                 "exporta e importa .usmmod con versión de paquete");
+            var foreignPackage=Path.Combine(root,"legacy.usmmod");
+            File.Copy(archive,foreignPackage);
+            Reject(()=>Package.Import(foreignPackage),".usmmod sin encabezado");
+            var newer=Path.Combine(root,"newer.usmmod");
+            File.Copy(sharedPackage,newer);
+            using (var output=File.Open(newer,FileMode.Open,FileAccess.ReadWrite))
+            using (var zip=new ZipArchive(output,ZipArchiveMode.Update))
+            {
+                zip.GetEntry("usm-package.json").Delete();
+                using (var stream=zip.CreateEntry("usm-package.json").Open())
+                using (var writer=new StreamWriter(stream,Json.Utf8))
+                    writer.Write("{\"format\":\"usmproject.mod\",\"version\":2}");
+            }
+            Reject(()=>Package.Import(newer),".usmmod con versión desconocida");
             Pass(Directory.GetFiles(ws.BackupAll(),"*.zip").Length==lib.All.Count,"respaldo de biblioteca");
             Reject(()=>Json.Parse("{\"x\":1,\"x\":1}"),"clave JSON duplicada");
             Reject(()=>Mod.Parse(item.Raw.Replace("sample.png","../p.png")),"ruta relativa insegura");

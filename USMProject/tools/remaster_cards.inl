@@ -116,7 +116,7 @@
     }
     // Enter, or down on the cross of the pad: the tip has been read.
     bool remaster_close_tip() {
-        if (!ui_new(Part::Messages) || !cards[kTipCard].want || remaster_tips.empty() || cards[kTipCard].shown < 0.5f) return false;
+        if (!options.show_gameplay_hud || !ui_new(Part::Messages) || !cards[kTipCard].want || remaster_tips.empty() || cards[kTipCard].shown < 0.5f) return false;
         remaster_tips.front().closed = true;
         audio.play("ALIASED_SOUND_FE_MM_ACCEPT",1,0,1,AudioLayer::Interface);
         return true;
@@ -153,7 +153,8 @@
             return;
         }
         const bool still = options.hidden && !tips_test;  // pictures for tests: everything in place
-        if (options.show_fps) {
+        const bool fps_visible = gameplay_debug_visible() || (options.show_fps && (options.show_gameplay_hud || front_overlay()));
+        if (fps_visible) {
             std::vector<std::wstring> lines;
             std::wstring key;
             for (const auto& row : fps_lines()) {
@@ -166,11 +167,11 @@
                 static_cast<void>(remaster_draw_card(kFpsCard,{1500,4,416,108},[&](openusm::remaster::Painter& p) { p.fps(lines); }));
             }
         }
-        cards[kFpsCard].want = options.show_fps && remaster();  // retail pages write their own
+        cards[kFpsCard].want = fps_visible && remaster();  // retail pages write their own
         // The tip on screen reads its time away; the next one waits for it to leave.
         // Its time only runs while it is seen: not in a menu, not in a cut.
         auto& tip = cards[kTipCard];
-        const bool cinema = remaster_cinema(), playing = remaster_hud_up && !cinema && !front_overlay();
+        const bool cinema = remaster_cinema(), playing = options.show_gameplay_hud && remaster_hud_up && !cinema && !front_overlay();
         if (playing) tips_clock += dt;
         if (cinema) {
             tip.want = false;
@@ -178,7 +179,7 @@
             // One that was read already does not come back after the cut.
             if (!remaster_tips.empty() && (remaster_tips.front().age >= remaster_tips.front().read ||
                                            remaster_tips.front().age > kTipSeconds-2)) remaster_drop_tip();
-        } else if (remaster_hud_up && !cards[kAskCard].want && !remaster_tips.empty()) {
+        } else if (options.show_gameplay_hud && remaster_hud_up && !cards[kAskCard].want && !remaster_tips.empty()) {
             auto& first = remaster_tips.front();
             first.tip.key=pad_prompts() ? L"\u2193" : L"Enter";
             const auto key = first.tip.title+L"\x1f"+first.tip.body+L"\x1f"+std::to_wstring(width)+L"x"+std::to_wstring(height);
@@ -204,11 +205,17 @@
             else card.shown = std::clamp(card.shown+(still ? (card.want ? 1.0f : -1.0f) : card.want ? dt/in : -dt/out),0.0f,1.0f);
             openusm::render::VulkanViewport::CardPose pose;
             const bool of_hud = i <= kTipCard;
+            const bool hidden = !options.show_gameplay_hud &&
+                (i < kWidgetCard || i == kTipCard || (i == kFpsCard && !front_overlay()));
+            if (hidden) card.shown = 0;
             if (card.shown > 0 && !(of_hud && !remaster_hud_up)) {
                 const float left = 1-card.shown, ease = 1-left*left*left;
                 float grow = 1;
                 pose.x = card.share[0]; pose.y = card.share[1]; pose.w = card.share[2]; pose.h = card.share[3];
                 pose.alpha = std::min(1.0f,card.shown*1.5f);
+                const float inset = hud_margin_share();
+                if (i == kHeroCard || i == kThirdCard || (i == kMapCard && remaster_sink.map_left)) pose.x += inset;
+                if (i == kBossCard || (i == kMapCard && !remaster_sink.map_left) || i == kFpsCard) pose.x -= inset;
                 if (i == kAskCard) {
                     // Past its size and back, like a page slapped on the table.
                     grow = card.want ? 1-0.22f*left*left+0.045f*std::sin(3.14159f*card.shown) : 0.94f+0.06f*card.shown;

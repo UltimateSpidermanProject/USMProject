@@ -1514,12 +1514,23 @@ void Painter::hud(const Hud& v, bool draw_chase) {
         s.rect(x,y-3,w*at,6,mine);
         const float fx = x+w;
         s.stroke(*State::polygon({{fx,y-14},{fx+14,y},{fx,y+14},{fx-14,y}}),kOrange,4);
-        const auto pin = [&](float t, std::uint32_t c, bool below) {
+        const auto pin = [&](float t, std::uint32_t c, bool below, const Image* portrait,
+                             std::optional<State::Portrait>& cache) {
             const float px = x+w*t;
-            s.fill({{px,y+(below ? 4.f : -4.f)},{px+9,y+(below ? 18.f : -18.f)},{px-9,y+(below ? 18.f : -18.f)}},c);
+            if (!portrait || !portrait->width || !portrait->height) {
+                s.fill({{px,y+(below ? 4.f : -4.f)},{px+9,y+(below ? 18.f : -18.f)},{px-9,y+(below ? 18.f : -18.f)}},c);
+                return;
+            }
+            constexpr float radius = 22;
+            const float py = y+(below ? 23.f : -23.f);
+            G::GraphicsPath aperture;
+            aperture.AddEllipse(px-radius,py-radius,2*radius,2*radius);
+            s.circle(px,py,radius+3,0x0B1527);
+            s.image_in(*portrait,aperture,{px-radius,py-radius,2*radius,2*radius},false,&cache);
+            s.ring(px,py,radius,c,3.f);
         };
-        if (v.track->rival >= 0) pin(other,kOrange,true);
-        pin(at,mine,false);
+        if (v.track->rival >= 0) pin(other,kOrange,true,v.track->rival_portrait,s.chase_target);
+        pin(at,mine,false,v.track->hero_portrait,s.chase_hero);
     }
     if (!v.timer.empty()) {
         const State::Anchor small(s,W/2,0,kUi);
@@ -1540,7 +1551,8 @@ void Painter::hud(const Hud& v, bool draw_chase) {
     if (v.objective) {
         const State::Anchor small(s,W,0,kUi);
         const auto& n = *v.objective;
-        constexpr float w = 620, x = W-w-40;
+        constexpr float w = 620;
+        const float x = W-w-40-v.edge_inset/kUi;
         float size = 34;
         auto rows = s.wrap(n.body,size,w-170);
         while (rows.size() > (size > 28 ? 3u : 6u) && size > 25) rows = s.wrap(n.body,size -= 1,w-170);
@@ -1673,6 +1685,21 @@ void Painter::menu(const Menu& v) {
 }
 
 #include "mods_painter.inl" // MODS: shared drawing primitives
+namespace {
+template<class Surface>
+void option_comparison(Surface& s,float x,float y,const OptionComparison& comparison) {
+    const auto card = [&](std::size_t i,const wchar_t* label,const OptionSample& sample) {
+        const float top = y+static_cast<float>(i)*212;
+        s.rect(x,top,520,198,kDeep);
+        s.text(x+14,top+30,ui::tr(label),22,{kSoft,600,At::Left,false,1,false});
+        s.text(x+506,top+30,sample.value,23,{i ? kCyan : kPaper,700,At::Right,false,1,false});
+        s.image(*comparison.captures[i],{x+10,top+42,500,144},!comparison.keep_edges,0.5f);
+        s.frame(x+10,top+42,500,144,i ? kCyan : kLine,1.2f);
+    };
+    card(0,comparison.changed ? L"Antes" : L"Referencia",comparison.before);
+    card(1,comparison.changed ? L"Después" : L"Actual",comparison.after);
+}
+} // namespace
 void Painter::options(const Options& v) {
     // The same page as the menu it opens from: the dark side, the cyan rule and
     // the lit bar over the chosen row; only the columns are its own.
@@ -1681,28 +1708,43 @@ void Painter::options(const Options& v) {
     const State::Anchor small(s,W/2,H/2,kPage);
     s.page_title(v.title);
     const std::uint32_t lit = v.theme == Theme::Venom ? kViolet : kRed;
-    constexpr float y0 = 236, X = 520, AN = 776, step = 76, bar = 60;
-    s.rect(94,y0-10,3,step*static_cast<float>(v.categories.size())+4,kCyan,0.5f);
+    constexpr float y0 = 294, X = 514, AN = 776, step = 72, bar = 58;
+    constexpr float categories_y = 224;
+    s.rect(94,categories_y-10,3,step*static_cast<float>(v.categories.size())+4,kCyan,0.5f);
     for (std::size_t i = 0; i < v.categories.size(); ++i) {
-        const float y = y0+static_cast<float>(i)*step;
+        const float y = categories_y+static_cast<float>(i)*step;
         const bool on = i == v.category;
         if (on) s.chosen(94,y-6,360,bar,v.choosing_category ? lit : kStrip);
-        s.text(128,y+38,v.categories[i].label,s.fit(v.categories[i].label,38,310,on ? 700 : 500,false,26),
+        s.sign(v.categories[i].sign,124,y+22,0.42f,on ? kPaper : kCyan,3,false);
+        s.text(157,y+36,v.categories[i].label,s.fit(ui::tr(v.categories[i].label),34,264,on ? 700 : 500,false,23),
                {on ? 0xFFFFFFu : kPaper,on ? 700 : 500,At::Left,false,1,false});
         s.zone(94,y-6,360,bar,2000+static_cast<int>(i));
     }
-    s.text(X+4,190,v.heading,32,{kCyan,700,At::Left,false,1,false});
-    s.rule(X,208,AN);
-    const bool keys = std::any_of(v.rows.begin(),v.rows.end(),[](const Row& r) { return r.kind == Row::Kind::Keys; });
+    s.text(X+4,178,v.heading,33,{kPaper,700,At::Left,false,1,false});
+    if (v.sections.size() > 1) {
+        const float width = AN/static_cast<float>(v.sections.size());
+        for (std::size_t i=0;i<v.sections.size();++i) {
+            const float left = X+static_cast<float>(i)*width;
+            const bool active = i == v.section;
+            const auto name = ui::tr(v.sections[i].name);
+            s.rect(left,200,width-5,47,active ? kStrip : kDeep,active ? 1.0f : 0.72f);
+            if (active) s.rect(left,244,width-5,3,kCyan);
+            s.word(left+(width-5)/2,231,name,s.fit(name,25,width-17,600,false,17),
+                   {active ? kCyan : kSoft,600,At::Middle,false,1,false});
+            s.zone(left,200,width-5,47,kOptionSectionZone+static_cast<int>(i));
+        }
+    } else s.rule(X,243,AN);
+    const auto end = std::min(v.rows.size(),v.first+v.visible);
+    const bool keys = std::any_of(v.rows.begin()+v.first,v.rows.begin()+end,[](const Row& r) { return r.kind == Row::Kind::Keys; });
     constexpr std::array<float,3> key_x{X+400,X+550,X+700};
     if (keys)
-        for (std::size_t c = 0; c < 3; ++c) s.text(key_x[c],190,v.column_titles[c],26,{kSoft,600,At::Middle,false,1,false});
-    for (std::size_t i = v.first; i < std::min(v.rows.size(),v.first+v.visible); ++i) {
+        for (std::size_t c = 0; c < 3; ++c) s.text(key_x[c],274,v.column_titles[c],22,{kSoft,600,At::Middle,false,1,false});
+    for (std::size_t i = v.first; i < end; ++i) {
         const auto& row = v.rows[i];
         const float y = y0-6+static_cast<float>(i-v.first)*step, cy = y+bar/2;
-        const bool on = i == v.selected && !v.choosing_category;
-        if (on) s.chosen(X,y,AN,bar,lit);
-        else s.rect(X,y+bar+7,AN,1.2f,kLine,0.3f);
+        const bool on = i == v.selected;
+        if (on) s.chosen(X,y,AN,bar,v.choosing_category || !row.enabled ? kStrip : lit);
+        else s.rect(X,y+bar+6,AN,1.2f,kLine,0.3f);
         const auto ink = [&](std::uint32_t c, At at) { return Ink{!row.enabled ? kMuted : c,on ? 700 : 500,at,false,1,false}; };
         const bool has_value = row.kind != Row::Kind::Command;
         const float room = row.kind == Row::Kind::Keys ? 290.0f : row.kind == Row::Kind::Slider ? 330.0f : has_value ? 400.0f : AN-110;
@@ -1742,23 +1784,31 @@ void Painter::options(const Options& v) {
             s.lines({{{X+AN-44,cy-12},{X+AN-32,cy},{X+AN-44,cy+12}}},value,4);
             break;
         }
-        if (row.enabled) s.zone(X,y,AN,bar,row.id);
-        if (row.enabled && row.kind == Row::Kind::Slider) s.zone(X+AN-400-kTrackPast,y,kTrack+2*kTrackPast,bar,kSliderZone+row.id);
+        s.zone(X,y,AN,bar,row.id);
+        if (!v.choosing_category && row.enabled && row.kind == Row::Kind::Slider)
+            s.zone(X+AN-400-kTrackPast,y,kTrack+2*kTrackPast,bar,kSliderZone+row.id);
     }
-    if (v.rows.size() > v.visible) {
-        const float all = step*static_cast<float>(v.visible)-16, n = static_cast<float>(v.rows.size());
-        s.rect(X-26,y0-6,4,all,kLine,0.4f);
-        s.rect(X-26,y0-6+all*static_cast<float>(v.first)/n,4,all*static_cast<float>(v.visible)/n,kCyan);
+    constexpr float DX = 1330, DW = 520;
+    s.rect(1309,152,1,784,kCyan,0.25f);
+    if (!v.help_title.empty()) {
+        const auto title = ui::tr(v.help_title);
+        s.word(DX,178,title,s.fit(title,30,DW,700,false,20),{kPaper,700,At::Left,false,1,false});
+        float bottom = 232;
+        if (v.comparison && v.comparison->captures[0] && v.comparison->captures[1]) {
+            option_comparison(s,DX,213,*v.comparison);
+            s.rule(DX,638,DW);
+            bottom = 674;
+        }
+        for (const auto& line : s.wrap(v.help,27,DW-12,500,false)) {
+            s.draw_line(DX,bottom,line,27,{kPaper,500,At::Left,false,1,false});
+            bottom += 35;
+        }
+        for (const auto& line : s.wrap(v.action,24,DW-12,600,false)) {
+            s.draw_line(DX,bottom+13,line,24,{kCyan,600,At::Left,false,1,false});
+            bottom += 31;
+        }
     }
-    constexpr float DX = 1336, DW = 524;
-    float box_y = 224;
-    if (v.preview) {
-        s.rect(DX-4,226,DW-8,304,kPaper);
-        s.image(*v.preview,{DX,230,DW-16,296},true,0.5f);
-        box_y = 552;
-    }
-    if (!v.help.empty()) s.box(DX,box_y,DW+8,v.help_title,v.help,v.action,v.sign,32,false);
-    if (!v.notice.empty()) s.text(X+8,956,v.notice,30,{kGold,600,At::Left,false,1,false});
+    if (!v.notice.empty()) s.text(X+8,956,v.notice,27,{kGold,600,At::Left,false,1,false});
     s.hints_left(v.hints);
 }
 

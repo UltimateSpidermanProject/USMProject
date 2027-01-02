@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "example_mod_menu",
+  "name": "Mod Menu",
+  "version": "1.2.0",
+  "author": "USMProject",
+  "type": "gameplay",
+  "description": {
+    "en": "Choose a character and adjust jump height during play.",
+    "es": "Elegí un personaje y ajustá la altura de salto en partida."
+  },
+  "tags": [
+    "gameplay",
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "changes": [
+    {
+      "kind": "gameplay",
+      "target": "example_mod_menu",
+      "file": "menu.json"
+    }
+  ]
+}

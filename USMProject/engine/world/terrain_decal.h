@@ -172,7 +172,20 @@ struct Decal {
     std::uint8_t alpha = 255; // render colour byte 3
 };
 
-enum class Outcome { Placed, NoSurface, TooClose, Unsupported };
+enum class Outcome { Placed, NoSurface, TooClose, Unsupported, NoCapacity, InvalidLifetime, MissingModel };
+
+[[nodiscard]] constexpr const char* outcome_name(Outcome result) noexcept {
+    switch (result) {
+    case Outcome::Placed: return "placed";
+    case Outcome::NoSurface: return "no_surface";
+    case Outcome::TooClose: return "too_close";
+    case Outcome::Unsupported: return "unsupported";
+    case Outcome::NoCapacity: return "no_capacity";
+    case Outcome::InvalidLifetime: return "invalid_lifetime";
+    case Outcome::MissingModel: return "missing_model";
+    }
+    return "unknown";
+}
 struct CreateResult {
     Outcome outcome = Outcome::NoSurface;
     std::optional<std::size_t> slot;

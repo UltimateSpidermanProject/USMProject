@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "example_carnage",
+  "name": "Carnage Player",
+  "version": "1.1.0",
+  "author": "USMProject",
+  "type": "gameplay",
+  "description": {
+    "en": "Play as Carnage in the Venom slot with 200 HP and 24 damage per hit.",
+    "es": "Jugá como Carnage en el lugar de Venom, con 200 de vida y 24 de daño por golpe."
+  },
+  "tags": [
+    "gameplay",
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "changes": [
+    {
+      "kind": "gameplay",
+      "target": "carnage",
+      "file": "player.json"
+    }
+  ]
+}

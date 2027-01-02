@@ -297,7 +297,7 @@ namespace UsmModTool.Gui
         }
         internal void ChooseFile()
         {
-            using (var d = new OpenFileDialog { Title = L.T("Import a mod"), Filter = L.T("USMProject mods") + " / TexMod|*.zip;mod.json;*.tpf;texmod.def;texmod.log|TexMod|*.tpf;texmod.def;texmod.log", RestoreDirectory = true, Multiselect = true })
+            using (var d = new OpenFileDialog { Title = L.T("Import a mod"), Filter = L.T("USMProject mods") + " / TexMod|*.usmmod;*.zip;mod.json;*.tpf;texmod.def;texmod.log|TexMod|*.tpf;texmod.def;texmod.log", RestoreDirectory = true, Multiselect = true })
                 if (d.ShowDialog(this) == DialogResult.OK) Dropped(d.FileNames);
         }
         internal void ChooseFolder()
@@ -307,7 +307,7 @@ namespace UsmModTool.Gui
         }
         internal void Dropped(string[] files)
         {
-            bool Package_(string f) => Directory.Exists(f) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Equals("mod.json", StringComparison.OrdinalIgnoreCase);
+            bool Package_(string f) => Directory.Exists(f) || Package.IsArchive(f) || Path.GetFileName(f).Equals("mod.json", StringComparison.OrdinalIgnoreCase);
             var mods = files.Where(Package_).ToArray();
             var other = files.Except(mods).ToArray();
             var tex = other.Where(TexMod.Accepts).ToArray();
@@ -346,7 +346,7 @@ namespace UsmModTool.Gui
         {
             var m = Keeping(() => Ws.Return(folder)); Select(m); Go(Place.Library); Say(L.F("“{0}” is back in the library, off.", m.Title));
         }
-        internal void ExportZip(Mod m) { var path = Ws.Zip(m, false); Say(L.F("ZIP saved: {0}", Path.GetFileName(path)), L.T("Open folder"), () => Open(Path.GetDirectoryName(path))); }
+        internal void ExportPackage(Mod m) { var path = Ws.Zip(m, false, share:true); Say(L.F("Package saved: {0}", Path.GetFileName(path)), L.T("Open folder"), () => Open(Path.GetDirectoryName(path))); }
         internal void BackupAll() { var dir = Ws.BackupAll(); Say(L.T("Copy of the library and of the mod list saved."), L.T("Open folder"), () => Open(dir)); }
         internal void Edit(Mod m)
         {

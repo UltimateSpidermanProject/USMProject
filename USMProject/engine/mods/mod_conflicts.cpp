@@ -3,6 +3,7 @@
 
 namespace openusm::mods {
 bool overlap(const Change& a, const Change& b) {
+    if (a.kind=="gameplay" || b.kind=="gameplay") return false; // separate menus by package
     if (!a.pack.empty() && !b.pack.empty() && a.pack!=b.pack) return false;
     if (a.kind=="pack" || b.kind=="pack") return true;
     return a.kind==b.kind && a.hash==b.hash;

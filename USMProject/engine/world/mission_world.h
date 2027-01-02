@@ -397,6 +397,7 @@ public:
     void set_chase_camera(const ScriptVector3& position, const ScriptVector3& facing);
     [[nodiscard]] EntityHandle chase_camera();
     [[nodiscard]] EntityHandle boss_health_entity() const noexcept { return boss_; }
+    [[nodiscard]] int boss_health_icon() const noexcept { return boss_icon_; }
     // The third health bar: turn_on_third_party_health(num,entity) 0x680090 and
     // turn_off_third_party_health() 0x672B40. `third_party_icon` is its panel in
     // kThirdPartyPanels (0x57195D..0x571A27).
@@ -575,7 +576,7 @@ private:
     std::string costume_;
     CitySettings settings_;     // world/city_settings
     EntityHandle next_handle_ = 0x100, boss_ = 0, third_ = 0;
-    int third_icon_ = 0;
+    int boss_icon_ = -1, third_icon_ = 0;
     std::optional<int> hero_health_type_;
     bool hero_on_ground_ = true;
     std::uint32_t next_list_ = 1, next_tracker_ = 1, next_callback_ = 1, next_sound_ = 1, rand_seed_ = 1;

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <wincodec.h>
 #include "mods_runtime.h"
+#include "bundled_mod_menu.h"
 #include "mods/mod_model.h"
 #include "mods_private_font.h"
 #include "core/file_system.h"
@@ -27,6 +28,40 @@ std::shared_ptr<const Bundle> current=std::make_shared<const Bundle>();
 thread_local std::shared_ptr<const Bundle> gallery_view;
 constexpr std::size_t capacity=384u*1024*1024;
 #include "mods_glb_runtime.inl" // NATIVE: private GLB images
+
+// Materialize the included example in the same library that the manager uses.
+// Publish the complete directory in one move and leave any local copy intact.
+bool install_bundled_menu(const fs::path& folder) {
+    const auto destination=folder/fs::path(bundled::id);
+    if (fs::exists(fs::symlink_status(destination))) return false;
+    fs::create_directories(folder);
+    if (fs::canonical(folder)!=fs::absolute(folder).lexically_normal() ||
+        (GetFileAttributesW(folder.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+    const auto staging=folder/(L".mod-menu-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    if (!CreateDirectoryW(staging.c_str(),nullptr)) return false;
+    const auto clean=[&] {
+        std::error_code ec;
+        fs::remove(staging/"mod.json",ec);
+        fs::remove(staging/"menu.json",ec);
+        fs::remove(staging,ec);
+    };
+    try {
+        const auto write=[&](const char* name, std::string_view content) {
+            std::ofstream file(staging/name,std::ios::binary);
+            file.exceptions(std::ios::failbit | std::ios::badbit);
+            file.write(content.data(),static_cast<std::streamsize>(content.size()));
+            file.close();
+        };
+        write("mod.json",bundled::manifest);
+        write("menu.json",bundled::menu);
+        if (MoveFileExW(staging.c_str(),destination.c_str(),0)) return true;
+    } catch (...) {
+        clean();
+        throw;
+    }
+    clean();
+    return false;
+}
 template<class T> struct Handle {
     T* ptr=nullptr;
     Handle()=default;
@@ -346,7 +381,7 @@ Runtime::~Runtime() {
         try { mark_running(storage,false,hidden); } catch (...) {}
     }
 }
-void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,bool safe) {
+void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,bool safe,bool game_session,bool test_bundle) {
     hidden=invisible;
     disabled=safe;
     edition=mode;
@@ -365,10 +400,33 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
         recover=start_without_mods();
     }
     State state;
+    bool loaded=true;
     try { state=load_state(storage); }
-    catch (const std::exception& e) { message=e.what(); }
+    catch (const std::exception& e) {
+        loaded=false;
+        std::fprintf(stderr,"MODS_START %s\n",e.what());
+    }
     draft=discover(folder,edition,state,recover);
-    apply(true,false);
+    bool seeded=false;
+    const bool found=std::any_of(draft.entries.begin(),draft.entries.end(),
+        [](const Entry& e) { return e.mod.id==bundled::id; });
+    if (game_session && loaded && !recover && (!hidden || test_bundle) && !found) {
+        try {
+            seeded=install_bundled_menu(folder);
+            if (seeded && std::find(state.order.begin(),state.order.end(),bundled::id)==state.order.end()) {
+                state.order.emplace_back(bundled::id);
+                if (std::find(state.enabled.begin(),state.enabled.end(),bundled::id)==state.enabled.end())
+                    state.enabled.emplace_back(bundled::id);
+            }
+            // Another game window can finish installing the example first.
+            if (seeded || fs::exists(folder/fs::path(bundled::id)))
+                draft=discover(folder,edition,state);
+        } catch (const std::exception& e) { std::fprintf(stderr,"MODS_START %s\n",e.what()); }
+    }
+    if (apply(true,false) && seeded) {
+        try { save_state(storage,state,hidden); }
+        catch (const std::exception& e) { std::fprintf(stderr,"MODS_START %s\n",e.what()); }
+    }
 }
 void Runtime::restore() { draft=snapshot()->library; }
 bool Runtime::apply(bool models,bool rescan) {
@@ -408,6 +466,9 @@ bool Runtime::apply(bool models,bool rescan) {
             const auto prior_glb=b->glb;
             const auto prior_font=b->remaster_font;
             const auto bytes_before=b->bytes;
+            const auto menus_before=b->gameplay.size();
+            const auto players_before=b->players;
+            std::set<std::string> menu_targets;
             try {
                 for (const auto& c : e.mod.changes) {
                     const auto id=key(e,c);
@@ -416,7 +477,57 @@ bool Runtime::apply(bool models,bool rescan) {
                     b->stamps[id]=stamp;
                     if (stamp.second>capacity-b->bytes) throw std::runtime_error("Memoria insuficiente para "+c.file);
                     const auto ext=lower(file.extension().u8string());
-                    if (c.kind=="texture" || c.kind=="ui" || (c.kind=="font" && ext==".png")) {
+                    if (c.kind=="gameplay") {
+                        if (b->gameplay.size()>=128 || !menu_targets.insert(c.target).second)
+                            throw std::runtime_error("Too many gameplay menus or repeated menu ID: "+c.target);
+                        auto data=read_data(e.dir,c.file,file_limit(c.kind));
+                        auto config=parse_gameplay_config(data,c.file);
+                        if (e.applied()) {
+                            for (std::size_t i=0; i<b->players.size(); ++i) {
+                                for (auto& bind : config.players[i].attack_binds) bind.owner = e.mod.id;
+                                b->players[i].overlay(config.players[i]);
+                            }
+                            if (config.menu) {
+                                auto& menu=*config.menu;
+                                using A=GameplayAction;
+                                auto& items=menu.items;
+                                const auto add_option=[&](A action,int value,const char* en,const char* es) {
+                                    if (items.size()<32 && std::none_of(items.begin(),items.end(),[&](const auto& item) {
+                                            return item.action==action && item.value==value;
+                                        })) items.push_back({GameplayLabel{{{"en",en},{"es",es}}},action,value});
+                                };
+                                if (e.mod.id==bundled::id) {
+                                    // Upgrade the installed v1 menu in memory. Its JSON stays editable.
+                                    items.erase(std::remove_if(items.begin(),items.end(),[](const auto& item) {
+                                        const auto& name=item.label.get("en");
+                                        return (item.action==A::AddHealth && item.value==25 && name=="Add 25 HP") ||
+                                            (item.action==A::RestoreHealth && name=="Restore health") ||
+                                            (item.action==A::ToggleInvincibility && name=="Invincibility") ||
+                                            (item.action==A::SwitchCharacter && !item.model &&
+                                             name==(item.value ? "Play as Venom" : "Play as Spider-Man"));
+                                    }),items.end());
+                                    if (std::none_of(items.begin(),items.end(),[](const auto& item) {
+                                            return item.action==A::BrowseCharacters;
+                                        }))
+                                        items.insert(items.begin(),{GameplayLabel{{{"en","Characters and bosses"},
+                                                                                    {"es","Personajes y jefes"}}},A::BrowseCharacters});
+                                    add_option(A::AdjustJumpHeight,25,"Increase jump height (+25%)","Subir altura de salto (+25%)");
+                                    add_option(A::AdjustJumpHeight,-25,"Decrease jump height (-25%)","Bajar altura de salto (-25%)");
+                                    add_option(A::SetJumpHeight,0,"Restore profile jump height","Restaurar altura de salto");
+                                } else if (e.mod.id=="example_debug_tools") {
+                                    items.erase(std::remove_if(items.begin(),items.end(),[](const auto& item) {
+                                        return item.action==A::ReturnToBugle;
+                                    }),items.end());
+                                    add_option(A::BrowseInteriors,0,"Interior teleport","Traslado a interiores");
+                                    add_option(A::AdjustHealth,25,"Add 25 HP","Sumar 25 de vida");
+                                    add_option(A::AdjustHealth,-25,"Remove 25 HP","Quitar 25 de vida");
+                                    add_option(A::RestoreHealth,0,"Restore health","Restaurar vida");
+                                }
+                                b->gameplay.push_back({e.mod.id,c.target,std::move(menu)});
+                            }
+                        }
+                        b->bytes+=data.size();
+                    } else if (c.kind=="texture" || c.kind=="ui" || (c.kind=="font" && ext==".png")) {
                         if (c.kind=="font")
                             b->tables[id]=read_data(e.dir,fs::u8path(c.file).replace_extension(".txt").generic_u8string(),262144);
                         if (c.kind=="texture") b->textures=true;
@@ -484,6 +595,8 @@ bool Runtime::apply(bool models,bool rescan) {
                 b->sounds=prior_sounds;
                 for (const auto& c : e.mod.changes) { b->images.erase(key(e,c)); b->tables.erase(key(e,c)); }
                 b->bytes=bytes_before;
+                b->gameplay.resize(menus_before);
+                b->players=players_before;
                 if (prior!=old->library.entries.end()) throw std::runtime_error(e.mod.name+": "+ex.what());
                 e.fixed.push_back({Level::error,ex.what()});
                 e.issue(Level::error,ex.what());

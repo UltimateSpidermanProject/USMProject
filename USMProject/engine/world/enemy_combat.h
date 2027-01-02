@@ -154,6 +154,7 @@ struct ChainChoiceInput {
     float distance = 0.0f;      // 3D distance
     bool has_als = true;        // ALS layer 0 present (vtable+0x14)
     std::uint32_t current_category = 0;  // ALS layer-0 category
+    std::optional<float> predicted_distance;  // some bosses check the target at wind-up end
 };
 
 // Weight of one chain (0 if rejected). first move = moves[chain.moves[0]].

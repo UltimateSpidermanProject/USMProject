@@ -13,41 +13,22 @@ vec2 pass_motion() {
     vec2 a = now.xy / now.w, b = before.xy / before.w;
     return (b - a) * vec2(0.5, -0.5);
 }
-// Relief from the drawing itself: dark lines sink (Mikkelsen's surface gradient).
-vec3 relief(vec3 n, uint slot, vec2 uv, float depth_metres) {
-    vec2 ux = dFdx(uv), uy = dFdy(uv);
-    float h = luma(pick(slot, uv).rgb);
-    float hx = luma(textureGrad(tex[nonuniformEXT(slot)], uv + ux, ux, uy).rgb) - h;
-    float hy = luma(textureGrad(tex[nonuniformEXT(slot)], uv + uy, ux, uy).rgb) - h;
-    vec3 px = dFdx(world), py = dFdy(world), r1 = cross(py, n), r2 = cross(n, px);
-    float det = dot(px, r1);
-    vec3 slope = sign(det) * (hx * r1 + hy * r2) * depth_metres;
-    return normalize(abs(det) * n - slope);
-}
-// Building alpha is the wall mask. Recess the panes without treating the
-// light inside each room or its reflection as part of the surface.
-float facade_height(uint slot, vec2 at, vec2 dx, vec2 dy, bool windows) {
-    vec4 wall = textureGrad(tex[nonuniformEXT(slot)], at, dx, dy);
-    float stone = 0.075 * smoothstep(0.04, 0.72, luma(wall.rgb));
-    return windows ? (0.11 + stone) * wall.a : stone;
-}
-vec3 facade_normal(vec3 n, DrawInfo d, vec2 uv, vec2 dx, vec2 dy, vec3 px, vec3 py, float fade) {
-    // Centre the gradient on the feature and grow the kernel with the
-    // texture footprint. Use the same mip at all four points.
-    vec2 texel = 1.0 / vec2(textureSize(tex[nonuniformEXT(d.diffuse)], 0));
+// Locally derived height, sampled at the same footprint on both axes.
+vec3 facade_normal(vec3 n, DrawInfo d, uint height_map, vec2 uv, vec2 dx, vec2 dy,
+                   vec3 px, vec3 py, float fade) {
+    vec2 texel = 1.0 / vec2(textureSize(tex[nonuniformEXT(height_map)], 0));
     vec2 radius = max(texel, sqrt(dx * dx + dy * dy) * 0.65);
     vec2 border = min(radius + 0.5 * texel, vec2(0.5));
     if ((d.flags & kClampU) != 0u) uv.x = clamp(uv.x, border.x, 1.0 - border.x);
     if ((d.flags & kClampV) != 0u) uv.y = clamp(uv.y, border.y, 1.0 - border.y);
-    bool windows = (d.flags & kWindowMap) != 0u;
     vec2 x = vec2(radius.x, 0.0), y = vec2(0.0, radius.y);
-    vec2 dh = 0.5 / radius * vec2(
-        facade_height(d.diffuse, uv + x, dx, dy, windows) - facade_height(d.diffuse, uv - x, dx, dy, windows),
-        facade_height(d.diffuse, uv + y, dx, dy, windows) - facade_height(d.diffuse, uv - y, dx, dy, windows));
+    vec2 dh = 0.032 / radius * vec2(
+        textureGrad(tex[nonuniformEXT(height_map)], uv + x, dx, dy).r - textureGrad(tex[nonuniformEXT(height_map)], uv - x, dx, dy).r,
+        textureGrad(tex[nonuniformEXT(height_map)], uv + y, dx, dy).r - textureGrad(tex[nonuniformEXT(height_map)], uv - y, dx, dy).r);
     vec3 r1 = cross(py, n), r2 = cross(n, px);
     float det = dot(px, r1);
-    vec3 slope = (dot(dh, dx) * r1 + dot(dh, dy) * r2) * sign(det) / max(abs(det), 1e-9);
-    // Bound the slopes at ink outlines and narrow UV islands.
+    if (abs(det) < 1e-9) return n;
+    vec3 slope = (dot(dh, dx) * r1 + dot(dh, dy) * r2) / det;
     return normalize(n - slope * (fade * inversesqrt(1.0 + 1.8 * dot(slope, slope))));
 }
 vec2 ripple(vec2 p) {
@@ -117,20 +98,16 @@ void main() {
         normal_out = vec4(0.0, 1.0, 0.0, float(surface));
         return;
     }
-    bool detailed = (d.flags & kTextured) != 0u && distance < 90.0 && S.mode.x > 1.5;
-    bool facade = (d.flags & (kTextured | kBuildingLight | kSilhouette)) == (kTextured | kBuildingLight)
-                  && abs(flat_normal.y) < 0.65;
-    if (facade && distance < 110.0) {
+    uint height_map = uint(d.spare3);
+    bool facade = height_map != 0u && (d.flags & (kCharacter | kSilhouette)) == 0u;
+    if (facade && distance < 110.0 && !car && surface != kWater && surface != kPerson && surface != kSymbiote) {
         float fade = (1.0 - smoothstep(28.0, 110.0, distance)) * (1.0 - smoothstep(0.18, 0.85, p.window));
-        n = facade_normal(flat_normal, d, texcoord, dx, dy, px, py, fade);
-    } else if (detailed && !car && surface != kPerson && surface != kSymbiote && surface != kWater) {
-        float fade = 1.0 - smoothstep(35.0, 90.0, distance);
-        n = normalize(mix(flat_normal, relief(flat_normal, d.diffuse, texcoord, surface == kGround ? 0.020 : 0.035), fade * (1.0 - p.window)));
+        n = facade_normal(flat_normal, d, height_map, texcoord, dx, dy, px, py, fade);
     }
     if (p.window > 0.05 && !car) {
         gloss = p.window * 0.92;
         surface = kGlass;
-        if (!facade) n = flat_normal;
+        n = mix(n, flat_normal, smoothstep(0.05, 0.75, p.window));
     }
     if (surface == kMetal) gloss = 0.40;
     if (surface == kCarPaint) gloss = 0.60;

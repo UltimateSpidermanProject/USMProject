@@ -121,6 +121,19 @@ PoseRig make_pose_rig(const std::vector<PcrigJoint>& joints) {
         rig.bind.push_back(joint.bind);
         rig.inverse_bind.push_back(joint.inverse_bind);
     }
+    const auto bone_name = [](std::string name) {
+        for (auto& c : name) c = c == '_' ? ' ' : c >= 'a' && c <= 'z' ? static_cast<char>(c-'a'+'A') : c;
+        return name.rfind("BIP01 ",0) == 0 ? name.substr(6) : name;
+    };
+    std::vector<std::string> names;
+    for (const auto& joint : joints) names.push_back(bone_name(joint.name));
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        auto other = names[i];
+        if (other.rfind("L ",0) == 0 || other.rfind("R ",0) == 0)
+            other[0] = other[0] == 'L' ? 'R' : 'L';
+        const auto match = other == names[i] ? names.end() : std::find(names.begin(),names.end(),other);
+        rig.mirrored_joints.push_back(match == names.end() ? i : static_cast<std::size_t>(match-names.begin()));
+    }
     return rig;
 }
 
@@ -182,6 +195,24 @@ std::vector<std::array<float, 16>> pose_deformation(const PoseRig& rig, const st
         out[i] = multiply(rig.inverse_bind[i],world[i]);
     }
     return out;
+}
+
+void mirror_pose(const PoseRig& rig, std::vector<JointPose>& pose) {
+    if (pose.size() != rig.mirrored_joints.size()) return;
+    const auto deformation = pose_deformation(rig,pose);
+    std::vector<Matrix> world(pose.size());
+    for (const auto i : rig.order) {
+        auto reflected = deformation[rig.mirrored_joints[i]];
+        // Conjugate the mesh-space deformation by X reflection.
+        for (std::size_t k = 1; k < 4; ++k) {
+            reflected[k] = -reflected[k];
+            reflected[4*k] = -reflected[4*k];
+        }
+        world[i] = multiply(rig.bind[i],reflected);
+        const auto parent = rig.parents[i];
+        pose[i] = from_matrix(parent < 0 ? world[i]
+            : multiply(world[i],inverse_rigid(world[static_cast<std::size_t>(parent)])));
+    }
 }
 
 SkinnedVertex skin_vertex(const PcanimPreview& clip, const std::vector<std::array<float, 16>>& deformation,

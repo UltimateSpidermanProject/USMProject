@@ -140,13 +140,14 @@ constexpr float kSelectedScale = 1.2f;              // 0x3F99999A
 // Global text ids (GLOBALTEXT, type 48) used by the root Load 0x63B2E0.
 constexpr std::array<unsigned,9> kRootLabels{275, 260, 258, 259, 273, 263, 297, 265, 261};
 constexpr unsigned kExitGameLabel = 266, kGamePaused = 253, kNoWay = 254, kOkay = 255;
-constexpr unsigned kBodyExitMission = 267, kBodyUnlockables = 270;
+constexpr unsigned kBodyExitMission = 267;
 constexpr unsigned kBodySpideyToVenom = 271, kBodyVenomToSpidey = 272;
 constexpr unsigned kMessageLogHeader = 274;          // 0x63D7DF push 0x112
 constexpr unsigned kControllerVenom = 117, kControllerSpidey = 118;  // 0x61EB8D / 0x61EBD7
 
 constexpr int kRootSlots = 10;  // b0 wraps 0..9; 9 is the blank "resume" slot
 constexpr int kPhotoSlot = kRootSlots;
+inline constexpr int kPhotoPosition = 6;
 
 // One root text, as the root Draw 0x61BF80 sets it.
 struct RootText {

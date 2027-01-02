@@ -81,7 +81,7 @@ struct CitySceneryJob {
                 const auto pack = read_pack_image(path);
                 disk_ms = ms_since(started);
                 started = std::chrono::steady_clock::now();
-                const auto sector = decode_city_sector(pack,*assets,name,variant,texture_mode,false);
+                const auto sector = decode_city_sector(pack,*assets,name,variant,texture_mode,false,nullptr,false);
                 decode_ms = ms_since(started);
                 started = std::chrono::steady_clock::now();
                 if (!cancelled.load(std::memory_order_relaxed)) join(sector.scene);
@@ -148,7 +148,7 @@ struct CitySceneryJob {
         std::vector<std::optional<std::size_t>> picture_of(scene.textures.size());
         std::vector<const openusm::format::DdsImage*> pictures;
 #ifdef OPENUSM_HAS_VULKAN
-        const auto building_mips = scene_material_mipmaps(scene);
+        const auto building_mips = scene_texture_policy(scene).mipmaps;
         std::vector<bool> mipmapped;
 #endif
         const auto use = [&](std::optional<std::size_t>& slot) {
@@ -159,7 +159,7 @@ struct CitySceneryJob {
                 to = pictures.size();
                 pictures.push_back(rows.pixels(scene.textures[*slot]));
 #ifdef OPENUSM_HAS_VULKAN
-                mipmapped.push_back(building_mips[*slot]);
+                mipmapped.push_back(assets->generate_building_mips && building_mips[*slot]);
 #endif
             }
             slot = to;

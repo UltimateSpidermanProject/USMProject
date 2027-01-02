@@ -1,4 +1,4 @@
-// openusm shader 78b03d1dbd18b99fe59466a69ca1c78dd5219b3c78e0f9b8f227e8468ce9541a
+// openusm shader 74070e8ed37348bc99fcfc652a939a166953531b9b950134fbbbfa0ac04443a9
 	// 1011.8.0
 	 #pragma once
 const uint32_t enh_effect_frag[] = {

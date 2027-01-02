@@ -173,6 +173,21 @@ OPENUSM_TEST(Canvas, hud_edges_preserve_clips_and_restore_centred_coordinates) {
     }
 }
 
+OPENUSM_TEST(Canvas, extra_margin_moves_edges_but_keeps_the_centre) {
+    Canvas canvas(1000, 1.0f);
+    const auto centre = canvas.origin_x();
+    canvas.set_edge_inset(100);
+    {
+        const Canvas::ScopedAnchor left(canvas, Canvas::Edge::Left);
+        CHECK_EQ(canvas.origin_x(), 100.0f);
+    }
+    {
+        const Canvas::ScopedAnchor right(canvas, Canvas::Edge::Right);
+        CHECK_EQ(canvas.origin_x(), 260.0f);
+    }
+    CHECK_EQ(canvas.origin_x(), centre);
+}
+
 OPENUSM_TEST(Canvas, scaled_canvas_draws_layout_units_at_display_resolution) {
     Canvas canvas(854, 2.25f);
     CHECK_EQ(canvas.pixel_width(), 1922u);

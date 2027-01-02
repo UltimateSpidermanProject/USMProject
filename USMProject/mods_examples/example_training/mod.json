@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "example_training",
+  "name": "Training Menu",
+  "version": "1.0.0",
+  "author": "USMProject",
+  "type": "gameplay",
+  "description": {
+    "en": "A minimal practice menu demonstrating parameterized healing and independent menus.",
+    "es": "Un menú mínimo de práctica con recuperación de salud e invencibilidad."
+  },
+  "tags": [
+    "gameplay",
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "changes": [
+    {
+      "kind": "gameplay",
+      "target": "example_training",
+      "file": "menu.json"
+    }
+  ]
+}

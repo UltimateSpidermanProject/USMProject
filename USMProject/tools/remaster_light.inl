@@ -407,8 +407,12 @@
             for (int i = 0; i < 3; ++i)
                 at[i] = sum[group][i]/count[group] + torch.presented_forward[i]*(group ? 0.34f : 0.46f);
             at[1] += group ? -0.30f : 0.12f;
-            const float power = intensity*(group ? 1.2f : 1.9f);
-            out.lights.push_back({at, group ? 5.0f : 8.0f, {power,0.32f*power,0.045f*power}});
+            // The lower aura casts onto the roof during the conversation.
+            // Use a shorter reach for the moving flight trail.
+            const bool hovering = group && !torch.actor_moving;
+            const float power = intensity*(hovering ? 2.0f : group ? 1.2f : 1.9f);
+            const float reach = hovering ? 7.0f : group ? 5.0f : 8.0f;
+            out.lights.push_back({at,reach,{power,0.32f*power,0.045f*power}});
         }
     }
     // Lamps near the camera: the game's own light entities.
@@ -462,7 +466,8 @@
     void light_target_options(openusm::render::Enhanced& out) const {
         out.scale = picture_scale();
         out.volumetric_fog = options.resources[resource_settings::VolumetricFog] != 0;
-        out.shadow_blur = options.resources[resource_settings::ShadowBlur] != 0;
+        out.shadows = options.shadow_detail != 0;
+        out.shadow_blur = out.shadows && options.resources[resource_settings::ShadowBlur] != 0;
         out.full_bloom = options.resources[resource_settings::FullBloom] != 0;
     }
     void prepare_city_targets() {
@@ -488,13 +493,13 @@
             light_index_scene();
             // The menu uses the Remaster's raster lighting. Reserve costly
             // ray structures for gameplay and cinematics.
-            out.level = remaster_world ? 1u : level;
+            out.level = remaster_world && !city->igc ? 1u : level;
         }
         out.rim = body_rim(kRimRemaster);
         light_target_options(out);
         out.automatic_scale = !options.picture_scale && render_stages::on(render_stages::Budget) &&
-            !render_stages::FixedIgcFrame::current &&
-            (!options.hidden || options.frontend_benchmark || options.play_probe_benchmark);
+            !render_stages::FixedIgcFrame::current;
+        out.hold_scale = pause_over_world() || remaster_world || photo_active();
         const auto eye = camera_eye();
         out.eye = {eye[0],eye[1],eye[2]};
         out.seconds = static_cast<float>(GetTickCount64()%3600000)*0.001f;

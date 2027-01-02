@@ -354,7 +354,7 @@ struct LaunchAxes {
 // the launcher leaves. The gravity phase is seeded as in 0x459B70. A
 // two-phase type launches its phase two here; request_jump runs phase one.
 void retail_launch(WalkController& body, const JumpProfile& profile, jump::JumpType type,
-                   const LaunchAxes& axes) {
+                   const LaunchAxes& axes, float height_scale = 1.0f) {
     using J = jump::JumpType;
     const auto traits = jump::jump_type_traits(type);
     if (!body.profiled_jump) body.jump_gravity_multiplier = profile.normal;
@@ -378,7 +378,7 @@ void retail_launch(WalkController& body, const JumpProfile& profile, jump::JumpT
     ctx.surface_normal = axes.surface_normal;
     ctx.gravity_multiplier = body.jump_gravity_multiplier;
     const auto [height,distance] = jump_heights(profile,type);
-    ctx.height = height;
+    ctx.height = height*height_scale;
     ctx.distance = distance;
     ctx.swing_y_bias = profile.swing_jump_y_bias;
     ctx.swing_vel_mul = profile.swing_jump_vel_mul;
@@ -468,6 +468,7 @@ void request_jump(WalkController& body, const TraversalInput& input, jump::JumpT
         ctx.stick = axes.stick;
         ctx.surface_normal = axes.surface_normal;
         std::tie(ctx.height,ctx.distance) = jump_heights(profile,type);
+        ctx.height *= input.jump_height_scale;
         const auto result = jump::initiate_launch(ctx);
         const auto velocity = jump::launch_velocity(result,profile.mass);
         body.momentum = {velocity[0],0,velocity[2]};
@@ -480,7 +481,7 @@ void request_jump(WalkController& body, const TraversalInput& input, jump::JumpT
     }
     if (!jump::jump_type_traits(type).two_phase || !input.action_done) {
         if (type == J::WallRun) axes.actor_up = {0,1,0};
-        retail_launch(body,profile,type,axes);
+        retail_launch(body,profile,type,axes,input.jump_height_scale);
         return;
     }
     body.wind_up = w;
@@ -1284,10 +1285,14 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
     const float landing_probe = input.floor_offset > 0 ? input.floor_offset+kStandingProbe : 0.002f;
     const auto forward = normalized(planar_input(input.forward));
     const auto move = planar_input(input.movement);
-    const bool web_pressed = !input.venom && input.ability && !web_held;
-    web_held = !input.venom && input.ability;
+    const bool can_charge=input.jump_profile && input.jump_profile->allow_super_jump;
+    const bool can_swing=input.swing && input.swing->allow_swing && input.jump_profile;
     const bool ability_pressed = input.ability && !ability_held;
     ability_held = input.ability;
+    if (!input.ability || !can_charge || !can_swing) ability_reserved_for_charge=false;
+    else if (ability_pressed) ability_reserved_for_charge=grounded;
+    const bool web_pressed = (!input.venom || can_swing) && input.ability && !web_held;
+    web_held = (!input.venom || can_swing) && input.ability;
     static const JumpProfile kSwingDefaults{};
     const auto& swing_profile = input.jump_profile ? *input.jump_profile : kSwingDefaults;
     if (swing.attached) {
@@ -1394,7 +1399,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             const auto stick = type == J::SuperJumpWall ? surface_stick(input,w.up) : move;
             LaunchAxes axes{stick,w.up,w.forward,w.surface_normal};
             wind_up.reset();
-            retail_launch(*this,*input.jump_profile,type,axes);
+            retail_launch(*this,*input.jump_profile,type,axes,input.jump_height_scale);
             air_control_on = true;
             air_control_pending = false;
             charged_leap = type == J::SuperJumpRun || type == J::SuperJumpWall;
@@ -1764,7 +1769,7 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
     const bool wall_jump = wall_normal && (input.jump || web_jump);
     if (wall_jump && !input.jump_profile) {
         momentum = scaled(*wall_normal, 5);
-        vertical_speed = 5;
+        vertical_speed = 5*std::sqrt(input.jump_height_scale);
     }
     if (grounded || wall_jump) charged_leap = variable_jump = profiled_jump = false;
     if (wall_jump && input.jump_profile) {
@@ -1784,15 +1789,15 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         if (wind_up) return;
     }
     wall_normal.reset();
-    if (input.venom && input.jump_profile && input.jump_profile->allow_super_jump) {
+    if (can_charge && grounded) {
         // Type 15, jump_super_jump_run (45/120): phase two is the ground
         // launcher (0x44AD40 with an upright actor). The native charge is gone.
-        if (ability_pressed && grounded && !launched) {
+        if (ability_pressed && !launched) {
             request_jump(*this,input,jump::JumpType::SuperJumpRun,{move,up,actor_forward});
             if (wind_up) return;
             charged_leap = true;
         }
-    } else if (input.swing && input.swing->allow_swing && input.jump_profile) {
+    } else if (can_swing) {
         // Retail: from the ground the web button is jump type 9 (to_swing,
         // Ground launcher); the swing attaches in the air (swing_state
         // activation 0x47DA60 + setup_new_web 0x4783B0).
@@ -1804,7 +1809,8 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         // check avoids playing Jump_To_Swing into empty sky. Do not keep
         // the proposal: the real cast has to be valid from its new position.
         swing.no_swing_timer += seconds;
-        if ((web_pressed && grounded) || (input.ability && !grounded && swing.no_swing_timer > 0.2f)) {
+        if (!ability_reserved_for_charge && ((web_pressed && grounded) ||
+                (input.ability && !grounded && swing.no_swing_timer > 0.2f))) {
             SwingAnchorQuery query;
             query.position = origin(up,input.floor_offset);
             query.forward = actor_forward;
@@ -1858,28 +1864,13 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
             if (wind_up) return;
         }
     }
-    const auto launch = [&](float height,float distance) {
-        // SOURCE_CODE: PC calculate_force_vector derives the horizontal
-        // component from the distance and the airtime of the vertical component.
-        // The force uses the physics multiplier in effect at take-off: the
-        // normal one after a ground activation, the running phase value in the
-        // air. PC 0x4599C0 then seeds jump_gravity_initial for apply_jets.
-        // PC 0x44ABC2: the force direction is the stick vector with its
-        // magnitude. INFERENCE: the scale returned by vtable +0x4C is 1.
-        // PC 0x459DF8 / 0x459E8E: jump types 1, 2 and 3 use scale 1.0
-        // (0x91F6F4), and frame_advance_jump_type_specifics enables air
-        // control on their first frame (0x469EA3).
-        (void)height;
-        (void)distance;
-        retail_launch(*this,*input.jump_profile,jump::JumpType::Run,{move,up,forward});
-    };
     if (input.jump && grounded && !launched) {
         // PC_EXE: jump_params (0x958CD0) has no standing ground jump; index 1,
         // jump_run_height/distance, is the ground jump. A standing jump keeps
         // the height and has no horizontal travel.
         if (input.jump_profile)
-            launch(input.jump_profile->run_height,directional ? input.jump_profile->run_distance : 0.0f);
-        else vertical_speed = 7.2f;  // NATIVE: no BASE_AI jump rows
+            retail_launch(*this,*input.jump_profile,jump::JumpType::Run,{move,up,forward},input.jump_height_scale);
+        else vertical_speed = 7.2f*std::sqrt(input.jump_height_scale);  // NATIVE: no BASE_AI jump rows
         jump_launch_speed = vertical_speed;
         charged_leap = false;
         // Retail tutorial text 57 (S02): holding the jump button longer makes
@@ -1898,9 +1889,9 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
         air_jump_fired = true;
         if (input.jump_profile) {
             retail_launch(*this,*input.jump_profile,jump::double_jump_type(!directional),
-                          {move,up,directional ? normalized(move) : forward});
+                          {move,up,directional ? normalized(move) : forward},input.jump_height_scale);
         } else {
-            vertical_speed = 7.8f;
+            vertical_speed = 7.8f*std::sqrt(input.jump_height_scale);
             const auto heading = directional ? normalized(move) : forward;
             momentum = offset(momentum,heading,std::max(0.0f,5.0f-dot(momentum,heading)));
         }
@@ -1957,13 +1948,15 @@ void WalkController::step_traversal(CollisionSurface surface, const TraversalInp
     // pulls toward a wall the stick has no jets here.
     if (retail_air && !wall_flight()) apply_jets_horizontal(*this,move,*input.jump_profile,seconds);
     const bool coasting = !grounded && std::hypot(momentum[0],momentum[2]) > 2.5f;
-    auto drive = web_anchor || retail_air ? momentum : offset(momentum,move,coasting ? 2.5f : 6.0f);
+    auto drive = web_anchor || retail_air ? momentum :
+        offset(momentum,move,grounded ? 6.0f*input.move_speed_scale : coasting ? 2.5f : 6.0f);
     // Retail ground locomotion: the walk / run clip's root motion through the
     // 0x20A mocomp (see TraversalInput::root_motion), no stick speed and no
     // separate acceleration code.
     if (grounded && !web_anchor && !retail_air && input.root_motion) {
         const auto& r = *input.root_motion;
-        drive = {momentum[0]+r[0]/seconds,momentum[1],momentum[2]+r[2]/seconds};
+        const float speed=input.move_speed_scale/seconds;
+        drive = {momentum[0]+r[0]*speed,momentum[1],momentum[2]+r[2]*speed};
     }
     float gravity = kGravity;
     if (web_anchor)

@@ -120,6 +120,7 @@ struct PointTrigger {
     float radius_sq = 0;      // +0x04
     Vec3 offset{};            // +0x08
     bool relative = false;    // +0x14: through the owner's matrix
+    [[nodiscard]] Vec3 center(const Pose& owner) const noexcept;
     [[nodiscard]] bool contains(const Pose& owner, const Vec3& point) const noexcept;  // 0x4E0120
 };
 

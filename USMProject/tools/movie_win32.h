@@ -16,7 +16,11 @@ public:
     BinkMovie(const BinkMovie&) = delete;
     BinkMovie& operator=(const BinkMovie&) = delete;
 
-    bool open(const std::filesystem::path& install, const wchar_t* name);
+    bool open(const std::filesystem::path& install, const wchar_t* name,
+              const std::filesystem::path& cache = {}, unsigned view_width = 0, unsigned view_height = 0);
+    bool using_cached_picture() const noexcept;
+    // Offline verification can wait for queued preprocessing to finish.
+    static void wait_for_movie_cache();
     bool is_open() const { return state != nullptr; }
     void release();
     void mute();

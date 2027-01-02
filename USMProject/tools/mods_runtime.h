@@ -1,6 +1,7 @@
 // NATIVE: immutable mod data. Only the UI thread publishes or changes settings.
 #pragma once
 #include "mods/mod_library.h"
+#include "mods/mod_gameplay.h"
 #include "mods/mod_material.h"
 #include "format/dds_image.h"
 #include "mods/mod_music.h"
@@ -21,6 +22,12 @@ inline pathfs::path profile_directory(const pathfs::path& base) {
 using Bytes=std::vector<std::uint8_t>;
 struct Bundle {
     Library library;
+    struct Gameplay {
+        std::string mod_id, target;
+        GameplayMenu menu;
+    };
+    std::vector<Gameplay> gameplay;
+    GameplayPlayers players;
     GlbPacks glb; // NATIVE: keyed by pack, mesh and section
     std::shared_ptr<const std::string> remaster_font;
     std::map<std::string,std::shared_ptr<const Image>> images;
@@ -63,7 +70,7 @@ public:
     Library draft;
     std::string message;
     ~Runtime();
-    void start(const pathfs::path& root,const std::string& mode,bool invisible,bool safe);
+    void start(const pathfs::path& root,const std::string& mode,bool invisible,bool safe,bool game_session=false,bool test_bundle=false);
     bool apply(bool models,bool rescan=true);
     bool changed(unsigned long long now);
     void create(const pathfs::path& test_folder={}); // MODS: optional isolated test library

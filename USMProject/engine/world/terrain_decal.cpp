@@ -165,6 +165,10 @@ std::uint8_t fade_alpha(float remaining, float lifetime) {
 CreateResult Pool::create(std::uint32_t name, const Vec3& position, float lifetime, const Vec3& direction,
                           float radius, const SegmentQuery& query) {
     CreateResult result;
+    if (!std::isfinite(lifetime) || (lifetime <= 0 && lifetime != kPermanentLifetime)) {
+        result.outcome = Outcome::InvalidLifetime;
+        return result;
+    }
     const auto hit = probe_surface(position, kProbeHalfExtent, query);
     if (!hit) return result;
     // d. too close to a live decal (0x4EB648..0x4EB6E2).
@@ -193,32 +197,37 @@ CreateResult Pool::create(std::uint32_t name, const Vec3& position, float lifeti
     decal.transform[13] = decal.position[1];
     decal.transform[14] = decal.position[2];
     // i. slot choice (0x4EC1D8..0x4EC211).
-    std::size_t chosen = 0;
+    std::optional<std::size_t> chosen;
     float best = kNoCandidate;
     for (std::size_t i = 0; i < slots_.size(); ++i) {
         if (!slots_[i].active) {
             chosen = i;
             break;
         }
-        if (!slots_[i].permanent && slots_[i].remaining < best) {
+        if (!slots_[i].permanent && (!chosen || slots_[i].remaining < best)) {
             best = slots_[i].remaining;
             chosen = i;
         }
     }
-    result.evicted = slots_[chosen].active;
+    if (!chosen) {
+        result.outcome = Outcome::NoCapacity;
+        return result;
+    }
+    result.evicted = slots_[*chosen].active;
     decal.active = true;
     decal.remaining = decal.lifetime = lifetime;
     decal.permanent = lifetime == kPermanentLifetime;
     // INFERENCE: a new entity renders with alpha 255 until the next frame
     // advance writes the fade byte (the same value at remaining == lifetime).
     decal.alpha = 255;
-    slots_[chosen] = decal;
+    slots_[*chosen] = decal;
     result.outcome = Outcome::Placed;
     result.slot = chosen;
     return result;
 }
 
 void Pool::frame_advance(float dt) {
+    if (!(dt > 0) || !std::isfinite(dt)) return;
     for (auto& slot : slots_) {
         if (slot.permanent) continue;  // +0xD: no count down, no fade
         if (slot.active) slot.remaining -= dt;

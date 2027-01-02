@@ -45,6 +45,7 @@ struct Zone { float left, top, right, bottom; int id; };
 inline constexpr int kPreviousTabZone = 1900, kNextTabZone = 1901;
 inline constexpr int kWearSuitZone = -101, kWornSuitZone = -102, kTurnSuitZone = -103;
 inline constexpr int kSliderZone = 3000;  // + the row: the track of its slider
+inline constexpr int kOptionSectionZone = 4000;
 
 struct Health {
     float value = 1, recent = 0;  // recent: the trail of the last hits
@@ -60,7 +61,12 @@ struct Dialog {
     bool left_selected = false;
     Sign sign = Sign::Warning;
 };
-struct Track { float hero = 0, rival = -1; Theme theme = Theme::Spider; };
+struct Track {
+    float hero = 0, rival = -1;
+    Theme theme = Theme::Spider;
+    const Image* hero_portrait = nullptr;
+    const Image* rival_portrait = nullptr;
+};
 struct ChaseTrack {
     float progress = 0;
     float reveal = 0;
@@ -74,6 +80,7 @@ struct Hud {
     std::optional<Health> hero, boss, third;  // third: an ally's, painted under the hero's
     bool room_for_boss = false;  // the boss bar is painted apart, keep its place
     float retail_above = 0;      // the objective goes below this, under retail widgets
+    float edge_inset = 0;        // extra horizontal margin in layout units
     float map_space = 0;         // width beside the minimap in layout units, zero when hidden
     bool map_left = true;
     std::optional<Note> objective;
@@ -108,6 +115,27 @@ struct Menu {
 };
 
 struct Category { std::wstring label; Sign sign = Sign::None; };
+enum class OptionExample {
+    City, Light, Shadow, Outline, Detail, Distance, Sky, Fog, Rain, Traffic, Pedestrians, Glow,
+    Screen, Smooth, Frames, Sync, Memory, Hud, Margin, MapSide, Map, Caption, FineText, FineArt, Enemy, Hero, Boss, Timer,
+    Menus, Gallery, Loading, Dialog, Audio, Vibration, TurnX, TurnY, Sensitivity, Keys, Speed, Language, Unlocks
+};
+struct OptionSample {
+    std::wstring value;
+    float amount = 0;
+    unsigned mode = 0;
+    std::array<std::wstring,3> keys{};
+    bool operator==(const OptionSample& other) const {
+        return value == other.value && amount == other.amount && mode == other.mode && keys == other.keys;
+    }
+};
+struct OptionComparison {
+    OptionExample example = OptionExample::City;
+    OptionSample before, after;
+    std::array<const Image*,2> captures{};
+    bool keep_edges = false, changed = false;
+};
+struct OptionSection { const wchar_t* name; std::size_t first, count; };
 struct Options {
     std::wstring title, heading;
     std::vector<Category> categories;
@@ -120,7 +148,9 @@ struct Options {
     Theme theme = Theme::Spider;
     std::wstring help_title, help, action, notice;
     Sign sign = Sign::Info;
-    const Image* preview = nullptr;
+    std::vector<OptionSection> sections;
+    std::size_t section = 0;
+    std::optional<OptionComparison> comparison;
     std::vector<Hint> hints;
 };
 

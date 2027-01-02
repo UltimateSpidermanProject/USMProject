@@ -1,4 +1,4 @@
-// openusm shader 9d473c9c9e9fdc0fa411101500b50e9aac3dbeadbfaf7d13ac1e673a76b9f280
+// openusm shader 850b231a8fd0e80a52cdf5382ab2226472558067d359889791190fc061db40ae
 	// 1011.8.0
 	 #pragma once
 const uint32_t enh_rain_frag[] = {

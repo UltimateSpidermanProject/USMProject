@@ -15,6 +15,7 @@ namespace openusm::render {
 struct Capture {
     std::uint32_t width = 0, height = 0;
     std::vector<std::uint8_t> bgra;
+    bool whole_view = false; // Include the HUD's screen-edge regions in a settings preview.
 };
 
 // NATIVE: a distant district for the card (tools/vulkan_scenery.inl). The first
@@ -29,11 +30,17 @@ struct SceneryModel {
 
 class VulkanViewport {
 public:
-    using TextureKey = std::pair<std::wstring,std::size_t>;
+    struct TextureKey {
+        std::wstring pack;
+        std::size_t row;
+        bool hd=false, height=false, cinematic=false;
+        unsigned base_drop=0;
+    };
     struct SceneImage {
         const format::DdsImage* pixels;
         std::optional<TextureKey> key; // Stable across scene updates for immutable images.
         bool mipmapped=false; // Only textures used exclusively by buildings.
+        unsigned base_drop=0;
     };
     // Launcher probe. Enumerates display-capable adapters without creating a window.
     static void list_gpus();
@@ -92,7 +99,7 @@ public:
     // Small pictures over the overlay (a tip, a question): painted once, they
     // appear and leave by their pose alone. `x`, `y`, `w`, `h` in shares of the window.
     // The first kUnderFade of them go dark with the picture, the rest do not.
-    static constexpr std::size_t kCards = 9, kUnderFade = 6;
+    static constexpr std::size_t kCards = 9, kUnderFade = 6, kMovieCaption = kCards;
     struct CardPose { float x = 0, y = 0, w = 0, h = 0, alpha = 0, dim = 0; };  // dim: how dark everything behind gets
     void set_card(std::size_t card, const format::DdsImage& image);
     void set_card_pose(std::size_t card, const CardPose& pose);
@@ -111,7 +118,10 @@ public:
     void set_wipe(const Wipe& wipe);
     void invalidate_frozen_world();
     bool has_frozen_world(std::uint32_t width, std::uint32_t height) const;
-    bool render(std::uint32_t width, std::uint32_t height, const Frame& frame, Capture* capture);
+    // Prepare the target and return its actual size for pixel-based camera regions.
+    std::array<std::uint32_t,2> prepare_frame_extent(std::uint32_t width, std::uint32_t height);
+    bool render(std::uint32_t width, std::uint32_t height, const Frame& frame, Capture* capture,
+                Capture* world_preview = nullptr);
     // CPU milliseconds spent in the phases of the last render() call.
     struct Timing {
         double wait = 0, upload = 0, record = 0, present = 0;

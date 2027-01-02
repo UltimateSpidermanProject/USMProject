@@ -194,6 +194,8 @@ float chain_weight(const ComboChain& chain, const combo::ComboTable& table, cons
     const auto* first = chain_move(chain, 0, table);
     if (!first) return 0.0f;
     if (!(chain.select_min_distance <= in.distance && in.distance <= chain.select_max_distance)) return 0.0f;
+    if (in.predicted_distance &&
+        !(*in.predicted_distance >= chain.min_attack_distance && *in.predicted_distance <= chain.max_attack_distance)) return 0.0f;
     if (!(first->range_horizontal_min <= in.horizontal && in.horizontal <= first->range_horizontal_max)) return 0.0f;
     if (!(first->range_vertical_min <= in.dy && in.dy <= first->range_vertical_max)) return 0.0f;  // signed dy
     if (!first->links.empty()) {

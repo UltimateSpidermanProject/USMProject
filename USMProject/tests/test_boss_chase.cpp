@@ -627,3 +627,24 @@ OPENUSM_TEST(BossChase, sable_finds_her_way_round_the_plaza) {
     for (; frames < 90 && !plaza.alarmed; ++frames) plaza.tick(in, 2);
     CHECK_TRUE(frames >= 60 && frames <= 62);
 }
+
+OPENUSM_TEST(Rhino, exposure_handles_exact_timer_ticks_and_keeps_the_back_reachable) {
+    using namespace openusm::world::ai;
+    RhinoInode rhino;
+    BossSenses in;
+    in.dt=0.125f;
+    in.target_alive=true;
+    in.target={4,0,0};
+    rhino.window_delay=in.dt;
+    CHECK_TRUE(rhino.tick(in));
+    CHECK_TRUE(rhino.window);
+    const auto open=rhino.idle_order(in);
+    CHECK_TRUE(open.stop);
+    CHECK_FALSE(open.face_target);
+    rhino.window_left=in.dt;
+    CHECK_TRUE(rhino.tick(in));
+    CHECK_FALSE(rhino.window);
+    const auto closed=rhino.idle_order(in);
+    CHECK_TRUE(closed.face_target);
+    CHECK_TRUE(closed.go.has_value());
+}

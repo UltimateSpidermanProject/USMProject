@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "example_debug_tools",
+  "name": "Debug Tools",
+  "version": "1.1.0",
+  "author": "USMProject",
+  "type": "gameplay",
+  "description": {
+    "en": "Inspect the game, adjust player health, change weather and visit interiors.",
+    "es": "Inspeccioná el juego, ajustá la vida, cambiá el clima y visitá interiores."
+  },
+  "tags": [
+    "gameplay",
+    "example"
+  ],
+  "editions": [
+    "original",
+    "remaster"
+  ],
+  "changes": [
+    {
+      "kind": "gameplay",
+      "target": "example_debug_tools",
+      "file": "menu.json"
+    }
+  ]
+}

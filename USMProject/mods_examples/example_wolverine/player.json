@@ -1,0 +1,46 @@
+{
+  "api": 1,
+  "players": {
+    "spiderman": {
+      "model": "PK_V02_WOLVERINE:wolverine",
+      "moveset": "native",
+      "can_swing": false,
+      "can_wall_crawl": false,
+      "can_super_jump": false,
+      "can_feed": false,
+      "hunger": false,
+      "attacks": {
+        "punch": "w_clawslashrt",
+        "kick": "w_sidekick",
+        "special": "w_slideattack",
+        "swing": "w_twoslasha"
+      },
+      "attack_binds": [
+        {
+          "id": "advancing_slash",
+          "label": {
+            "en": "Wolverine advancing slash",
+            "es": "Corte frontal de Wolverine"
+          },
+          "clip": "w_twoslashfwda",
+          "key": "K",
+          "pad": "LB",
+          "damage": 25,
+          "reach": 4
+        },
+        {
+          "id": "berserker_slash",
+          "label": {
+            "en": "Wolverine berserker slash",
+            "es": "Furia de Wolverine"
+          },
+          "clip": "w_attackrage1a",
+          "key": "L",
+          "pad": "R3",
+          "damage": 34,
+          "reach": 3
+        }
+      ]
+    }
+  }
+}

@@ -24,6 +24,60 @@
         mods.draft.resolve([&](const auto& c){return mods_catalog.known(c);});
         frontend->dirty=true;
     }
+    std::unique_ptr<void,decltype(&CloseHandle)> mods_import_job{nullptr,CloseHandle};
+    void mods_import_notice(const char* message, bool success) {
+        mods.message=message;
+        if (frontend && mods_open) {
+            frontend->dirty=true;
+            mods_sound(success?"accept":"error");
+            if (!remaster()) mods_notice(mods_say(message));
+        }
+    }
+    void mods_import_package() {
+        if (options.hidden || mods_import_job) return;
+        wchar_t executable[32768]{};
+        const auto length=GetModuleFileNameW(nullptr,executable,static_cast<DWORD>(std::size(executable)));
+        if (!length || length>=std::size(executable)) return;
+        auto folder=std::filesystem::path(executable).parent_path();
+        std::filesystem::path tool;
+        for (int level=0; level<3; ++level,folder=folder.parent_path()) {
+            const auto candidate=folder/L"modtool/bin/USMProjectMods.exe";
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(candidate,ec)) { tool=candidate; break; }
+        }
+        if (tool.empty()) {
+            mods_import_notice("NO SE ENCONTRÓ LA MOD TOOL",false);
+            return;
+        }
+        const auto selected=browse_pack(window,L"USMProject Mods",nullptr,L"USMProject mods (*.usmmod)\0*.usmmod\0");
+        if (!selected) return;
+        // Both paths end in a filename component. Windows paths cannot have
+        // quotes, and the final dot keeps a trailing slash from escaping one.
+        const auto parameters=L"--install-package \""+*selected+L"\" --mods-root \""+(mods.folder/L".").wstring()+L"\"";
+        SHELLEXECUTEINFOW launch{};
+        launch.cbSize=sizeof(launch);
+        launch.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
+        launch.hwnd=window;
+        launch.lpFile=tool.c_str();
+        launch.lpParameters=parameters.c_str();
+        launch.nShow=SW_SHOWNORMAL;
+        if (ShellExecuteExW(&launch) && launch.hProcess) mods_import_job.reset(launch.hProcess);
+        else mods_import_notice("NO SE PUDO IMPORTAR EL MOD",false);
+    }
+    void mods_import_poll() {
+        if (!mods_import_job || WaitForSingleObject(mods_import_job.get(),0)==WAIT_TIMEOUT) return;
+        DWORD code=1;
+        const bool success=GetExitCodeProcess(mods_import_job.get(),&code) && code==0;
+        mods_import_job.reset();
+        if (success && mods_open) {
+            mods.draft=openusm::mods::discover(mods.folder,ui_any()?"remaster":"original",mods.draft.state());
+            mods_filter=mods_selected=mods_detail=0;
+            mods_conflicts=false;
+            mods.draft.resolve([&](const auto& change){return mods_catalog.known(change);});
+            mods_catalog_start();
+        }
+        mods_import_notice(success?"MOD IMPORTADO":"NO SE PUDO IMPORTAR EL MOD",success);
+    }
     bool mods_open=false, mods_conflicts=false;
     std::size_t mods_selected=0, mods_filter=0, mods_detail=0, mods_tool=0;
     // Remaster has two rows of actions below the list. The red highlight
@@ -269,6 +323,10 @@
             }
             return false;
         }
+        if (key=='I' && (remaster() || mods_ui.running || (!mods_ui.box && !mods_sliding()))) {
+            mods_import_package();
+            return true;
+        }
         if (!remaster() && !mods_ui.running) {
             mods_ui.device=ModsDevice::Keys;
             return mods_retail_key(key);
@@ -345,7 +403,8 @@
                 mods_selected=row;
                 if (click) mods_key(VK_SPACE);
             }
-        } else if (click && sy<48 && sx>520) mods_key(VK_ESCAPE);
+        } else if (click && sy>=13 && sy<45 && sx>=385 && sx<513) mods_key('I');
+        else if (click && sy<48 && sx>520) mods_key(VK_ESCAPE);
         frontend->dirty=true;
         return true;
     }
@@ -393,7 +452,9 @@
         if (mods_selected>=ids.size()) mods_selected=0;
         label(mods_say(mods_filter_name(mods_filter))+"   "+std::to_string(ids.empty()?0:mods_selected+1)+" / "+std::to_string(ids.size()),
               204,21,148,0.75f,cyan);
-        label(mods_say("MODO EDICIÓN")+"   "+mods_say(mods.draft.editing?"SÍ":"NO"),366,22,148,0.57f,cyan);
+        label(mods_say("MODO EDICIÓN")+"   "+mods_say(mods.draft.editing?"SÍ":"NO"),18,40,176,0.57f,cyan);
+        rect(385,13,128,32,0xff24334bu);
+        label(std::string(pad_prompts()?"Y  ":"I  ")+mods_say("IMPORTAR MOD"),391,21,117);
         label(mods_say("ESC")+" / B   "+mods_say("VOLVER"),522,21,102);
         if (ids.empty()) {
             mods_on_tools=true;

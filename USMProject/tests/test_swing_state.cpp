@@ -790,6 +790,32 @@ OPENUSM_TEST(SwingAnchor, walk_controller_attaches_after_the_lockout_and_leaves_
     CHECK_TRUE(body.swing.no_swing_timer < dt*2);
 }
 
+OPENUSM_TEST(SwingAnchor, shared_ability_uses_ground_charge_and_air_swing) {
+    using namespace openusm::world;
+    auto scene=wall_scene();
+    append_box_surface(scene,{0,19,0},{{{45,0,0},{0,1,0},{0,0,45}}});
+    JumpProfile profile{};
+    profile.allow_super_jump=true;
+    profile.type_height[static_cast<std::size_t>(jump::JumpType::SuperJumpRun)]=4;
+    SwingParams swing;
+    TraversalInput input{{},{0,0,1},false,false,true};
+    input.jump_profile=&profile;
+    input.swing=&swing;
+    WalkController body;
+    body.position={0,20,0};
+    body.grounded=true;
+    constexpr float dt=1.0f/120;
+    body.step_traversal(scene,input,dt);
+    CHECK_EQ(int(body.jump_type),int(jump::JumpType::SuperJumpRun));
+    for (int i=0; i<30; ++i) body.step_traversal(scene,input,dt);
+    CHECK_FALSE(body.swing.attached);
+    input.ability=false;
+    body.step_traversal(scene,input,dt);
+    input.ability=true;
+    for (int i=0; i<30 && !body.swing.attached; ++i) body.step_traversal(scene,input,dt);
+    CHECK_TRUE(body.swing.attached);
+}
+
 OPENUSM_TEST(SwingAnchor, walk_controller_swings_by_the_pelvis_and_needs_the_button_to_stick) {
     using namespace openusm::world;
     const auto scene = wall_scene();

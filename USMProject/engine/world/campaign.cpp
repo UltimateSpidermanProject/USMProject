@@ -8,10 +8,12 @@ namespace openusm::world {
 
 bool campaign_needs_objective(const CampaignChapter& current, const CampaignChapter& next) noexcept {
     using Kind = CampaignChapter::Kind;
-    // Rhino's pursuit and the fight at the tank are one encounter. This
-    // predicate also validates CITY1 in older saves that already point to S04.
-    if (std::string_view(current.script) == "s03_rhino_rampage_enc" &&
-        std::string_view(next.script) == "s04_rhino_beatdown") return false;
+    const std::string_view from = current.script, to = next.script;
+    // These mission boundaries stay in the story. Use the same rule when
+    // restoring old saves that planned a city objective between them.
+    if ((from == "s01_fathers_pride" && to == "s02_workout") ||
+        (from == "v01_feeding_time" && to == "v02_wolverine") ||
+        (from == "s03_rhino_rampage_enc" && to == "s04_rhino_beatdown")) return false;
     return city_break_after(current.script) || (current.kind != Kind::Opening && next.kind != Kind::Closing);
 }
 
@@ -139,9 +141,8 @@ bool CampaignProgress::step(const CampaignInput& input, float seconds) {
 const CampaignBossGauge* campaign_boss_gauge(std::string_view script) {
     // SOURCE_CODE + PCPACK_DIRECTORY: each of these mission scripts calls
     // turn_on_boss_health(num,entity) (docs/raw/MISSION_SCRIPT_CONTRAST.md), and
-    // the named pack is the one that carries the HG_boss_<name> panel. V08
-    // switches to HG_BOSS_ELECTRO_NOSUIT for its second fight; NATIVE: the
-    // chapter loads one panel, so both fights show the first.
+    // the named pack is the one that carries the starting HG_boss_<name> panel.
+    // The V08 viewer also loads the panel for its second fight.
     static const std::vector<std::pair<const char*,CampaignBossGauge>> table{
         {"s01_fathers_pride",{"S01_GAMEPLAY_PACK","HG_BOSS_VENOM","VENOM"}},
         {"s02_workout",{"S02_SHOCKER_PACK","HG_BOSS_SHOCKER","SHOCKER"}},

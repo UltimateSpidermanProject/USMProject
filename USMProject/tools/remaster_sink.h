@@ -115,10 +115,10 @@ struct RemasterSink {
         out.sign = failure ? openusm::remaster::Sign::Warning : openusm::remaster::Sign::Info;
         view.dialog = std::move(out);
     }
-    void race(float hero, float other, std::string_view hero_icon, std::string_view rival_icon) {
+    void race(float hero, float other, std::string_view hero_icon,
+              const openusm::format::DdsImage* hero_portrait, const openusm::format::DdsImage* rival_portrait) {
         const bool dark = hero_icon.find("venom") != std::string_view::npos;
-        view.track = openusm::remaster::Track{hero,other,theme(dark)};
-        static_cast<void>(rival_icon);
+        view.track = openusm::remaster::Track{hero,other,theme(dark),hero_portrait,rival_portrait};
     }
     void chase(float progress, float slide, bool dark, const openusm::format::DdsImage* hero,
                const openusm::format::DdsImage* quarry, bool unknown_quarry) {
