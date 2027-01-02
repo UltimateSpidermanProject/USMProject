@@ -52,9 +52,13 @@
         speak(L::Spanish);
 
         mods.folder=many/"_vacio";
-        fs::create_directories(mods.folder);
+        const auto preview=mods.folder/"installed-in-an-older-release"/"mod.json";
+        fs::create_directories(preview.parent_path());
+        std::ofstream(preview,std::ios::binary)
+            <<R"({"format":1,"id":"example_mod_menu","name":"Preview","author":"Test","version":"1.0","type":"texture","changes":[]})";
         mods.draft={};
         mods_enter();
+        if (!mods_list().empty() || !fs::is_regular_file(preview)) fail("The Mods menu exposed a development example");
         across("vacio");
         mods_key(VK_DOWN);
         if (mods_ui.empty!=1) fail("The empty page did not move");

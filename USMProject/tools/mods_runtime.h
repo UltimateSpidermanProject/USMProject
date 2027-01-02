@@ -64,7 +64,7 @@ class Runtime {
     bool hidden=true, disabled=false, marked=false;
     std::string edition;
     bool gameplay_probe=false;
-    Library scan(const State& state,bool recover=false) const;
+    Library scan(const std::string& mode,const State& state,bool recover=false) const;
     unsigned long long poll_at=0, changed_at=0;
     std::size_t signature=0;
 public:
@@ -76,6 +76,7 @@ public:
     bool apply(bool models,bool rescan=true);
     bool changed(unsigned long long now);
     void create(const pathfs::path& test_folder={}); // MODS: optional isolated test library
+    void rescan_draft(const std::string& mode);
     void restore();
     void rollback(std::shared_ptr<const Bundle> prior);
 };

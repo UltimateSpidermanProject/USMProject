@@ -64,7 +64,7 @@ The portable launcher checks for stable releases and downloads updates in the ba
 
 ## [Modding wiki](docs/modding/README.md)
 
-Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. Try the [example packs](USMProject/mods_examples/README.md) or press F7 in game to open the included [Mod Menu](docs/modding/gameplay.html).
+Open **`Mods.cmd`** to install a sample pack, change load order or check for conflicts. You can toggle mods from the in-game menu. Try the public [example packs](USMProject/mods_examples/README.md). Press F7 in game to open a menu provided by an enabled [gameplay mod](docs/modding/gameplay.html).
 
 [![USMProject Mods showing the installed mod library, conflicts and a texture preview](docs/media/mod-manager.png)](docs/modding/README.md)
 

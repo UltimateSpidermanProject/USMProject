@@ -381,9 +381,12 @@ Runtime::~Runtime() {
         try { mark_running(storage,false,hidden); } catch (...) {}
     }
 }
-Library Runtime::scan(const State& state,bool recover) const {
-    if (gameplay_probe) return discover(folder,edition,state,recover);
-    return discover(folder,edition,state,recover,{},bundled::preview_ids);
+Library Runtime::scan(const std::string& mode,const State& state,bool recover) const {
+    if (gameplay_probe) return discover(folder,mode,state,recover);
+    return discover(folder,mode,state,recover,{},bundled::preview_ids);
+}
+void Runtime::rescan_draft(const std::string& mode) {
+    draft=scan(mode,draft.state());
 }
 void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,bool safe,bool test_bundle) {
     hidden=invisible;
@@ -411,7 +414,7 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
         loaded=false;
         std::fprintf(stderr,"MODS_START %s\n",e.what());
     }
-    draft=scan(state,recover);
+    draft=scan(edition,state,recover);
     bool seeded=false;
     const bool found=std::any_of(draft.entries.begin(),draft.entries.end(),
         [](const Entry& e) { return e.mod.id==bundled::id; });
@@ -425,7 +428,7 @@ void Runtime::start(const fs::path& root,const std::string& mode,bool invisible,
             }
             // Another game window can finish installing the example first.
             if (seeded || fs::exists(folder/fs::path(bundled::id)))
-                draft=scan(state);
+                draft=scan(edition,state);
         } catch (const std::exception& e) { std::fprintf(stderr,"MODS_START %s\n",e.what()); }
     }
     if (apply(true,false) && seeded) {
@@ -439,7 +442,7 @@ bool Runtime::apply(bool models,bool rescan) {
     try {
         const auto old=snapshot();
         if (rescan) {
-            auto next=scan(draft.state());
+            auto next=scan(edition,draft.state());
             // A partially saved manifest has no valid id. Match the directory
             // too, so an editor's failed save cannot silently unload a skin.
             for (const auto& e : next.entries) if (e.broken() && e.mod.id.empty()) {
@@ -706,7 +709,7 @@ void Runtime::create(const fs::path& test_folder) {
                 <<"\",\n  \"author\": \"Autor\",\n  \"version\": \"1.0\",\n  \"type\": \"texture\",\n"
                 <<"  \"description\": \"Mi primer mod\",\n  \"changes\": []\n}\n";
             f.close();
-            draft=scan(draft.state());
+            rescan_draft(edition);
             message="Creado "+name;
             return;
         }

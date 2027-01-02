@@ -70,7 +70,7 @@
         const bool success=GetExitCodeProcess(mods_import_job.get(),&code) && code==0;
         mods_import_job.reset();
         if (success && mods_open) {
-            mods.draft=openusm::mods::discover(mods.folder,ui_any()?"remaster":"original",mods.draft.state());
+            mods.rescan_draft(ui_any()?"remaster":"original");
             mods_filter=mods_selected=mods_detail=0;
             mods_conflicts=false;
             mods.draft.resolve([&](const auto& change){return mods_catalog.known(change);});
@@ -247,7 +247,7 @@
         mods.restore();
         mods.message.clear();
         mods_sound("accept");
-        mods.draft=openusm::mods::discover(mods.folder,ui_any()?"remaster":"original",mods.draft.state());
+        mods.rescan_draft(ui_any()?"remaster":"original");
         if (!mods.draft.entries.empty()) {
             mods_catalog_start();
             mods.draft.resolve([&](const auto& c){return mods_catalog.known(c);});
