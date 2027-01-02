@@ -13,10 +13,10 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check the version and source
@@ -37,7 +37,7 @@ jobs:
         run: /usr/bin/python3 scripts/release.py fetch "$RUNNER_TEMP/inputs"
       - name: Build the Bink-only movie SDK
         run: bash scripts/build_movie_sdk.sh "$RUNNER_TEMP/inputs/assets/ffmpeg-8.1.4.tar.xz" "$RUNNER_TEMP/inputs/sdk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: build-inputs
           path: |
@@ -45,7 +45,7 @@ jobs:
             ${{ runner.temp }}/inputs/GameIcon.ico
           if-no-files-found: error
           retention-days: 5
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bundle-dependencies
           path: ${{ runner.temp }}/inputs/assets
@@ -67,10 +67,10 @@ jobs:
       OPENUSM_NO_PAUSE: '1'
       EDITION: ${{ matrix.edition }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8
         with:
           name: build-inputs
           path: ${{ runner.temp }}/inputs
@@ -93,7 +93,7 @@ jobs:
           powershell.exe -NoProfile -File .\modtool\build.ps1 -Test
           if ($LASTEXITCODE) { throw 'Mod manager tests failed' }
           .\scripts\package_windows.ps1 -Destination "$env:RUNNER_TEMP\package" -Original:$original
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bundle-${{ matrix.edition }}
           path: ${{ runner.temp }}/package/*.zip
@@ -106,10 +106,10 @@ jobs:
     timeout-minutes: 10
     environment: ${{ github.event_name == 'push' && 'release-signing' || 'release-preview' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8
         with:
           pattern: bundle-*
           merge-multiple: true
@@ -131,7 +131,7 @@ jobs:
         run: .\scripts\release_assets.ps1 -Directory "$env:RUNNER_TEMP\assets" -Mode Sign
       - name: Check all seven digests and the asset list
         run: python scripts/release.py verify "$env:RUNNER_TEMP\assets"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: github.event_name == 'push'
         with:
           name: signed-release
@@ -147,10 +147,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8
         with:
           name: signed-release
           path: ${{ runner.temp }}/assets
