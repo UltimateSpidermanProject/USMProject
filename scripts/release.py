@@ -49,7 +49,8 @@ def check_tag():
     require(env["GITHUB_EVENT_NAME"] == "push" and env["GITHUB_REF"] == f"refs/tags/{tag}"
             and env["GITHUB_REPOSITORY"] == REPO, "Push a tag matching launcher/version.txt")
     sha = env["GITHUB_SHA"]
-    for ref in ("heads/main", "tags/" + tag):
+    # A fully qualified ref also resolves an annotated release tag.
+    for ref in ("refs/heads/main", "refs/tags/" + tag):
         require(api("commits/" + ref)["sha"] == sha, f"{ref} must point to the release commit")
     require(current > version(api("releases/latest")["tag_name"]), "Choose a newer version")
     return tag
